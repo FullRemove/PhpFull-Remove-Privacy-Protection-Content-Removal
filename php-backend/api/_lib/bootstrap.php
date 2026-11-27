@@ -12,14 +12,43 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === 'bootstrap.php') {
 
 require_once __DIR__ . '/audit.php';
 
+if (!function_exists('mb_strlen')) {
+    function mb_strlen(string $string, ?string $encoding = null): int
+    {
+        return strlen($string);
+    }
+}
+
+if (!function_exists('mb_substr')) {
+    function mb_substr(string $string, int $start, ?int $length = null, ?string $encoding = null): string
+    {
+        return $length === null ? substr($string, $start) : substr($string, $start, $length);
+    }
+}
+
+if (!function_exists('mb_strtolower')) {
+    function mb_strtolower(string $string, ?string $encoding = null): string
+    {
+        return strtolower($string);
+    }
+}
+
 function app_config(): array
 {
     static $cfg = null;
     if ($cfg === null) {
-        $rootConfig = dirname(__DIR__, 2) . '/config.php';
+        $baseDir = dirname(__DIR__, 2);
+        $rootConfig = $baseDir . '/config.php';
+        $localConfig = $baseDir . '/config.local.php';
         $cfg = file_exists($rootConfig) ? require $rootConfig : [];
         if (!is_array($cfg)) {
             $cfg = [];
+        }
+        if (file_exists($localConfig)) {
+            $override = require $localConfig;
+            if (is_array($override)) {
+                $cfg = array_merge($cfg, $override);
+            }
         }
     }
     return $cfg;
@@ -31,11 +60,22 @@ function cfg(string $key, mixed $default = ''): mixed
     return $all[$key] ?? $default;
 }
 
+function is_config_placeholder(): bool
+{
+    $dbName = trim((string) cfg('DB_NAME', ''));
+    $dbUser = trim((string) cfg('DB_USER', ''));
+    return $dbName === '' || $dbName === 'u000000000_fullremove' || $dbUser === '' || $dbUser === 'u000000000_admin';
+}
+
 function db(): PDO
 {
     static $pdo = null;
     if ($pdo instanceof PDO) {
         return $pdo;
+    }
+
+    if (!extension_loaded('pdo_mysql')) {
+        throw new RuntimeException('PHP pdo_mysql extension is not enabled on this server.');
     }
 
     $host = (string) cfg('DB_HOST', 'localhost');
@@ -56,19 +96,41 @@ function db(): PDO
 
 function send_security_headers(): void
 {
-    header('X-Content-Type-Options: nosniff');
-    header('Referrer-Policy: strict-origin-when-cross-origin');
+    if (!headers_sent()) {
+        header('X-Content-Type-Options: nosniff');
+        header('Referrer-Policy: strict-origin-when-cross-origin');
+    }
 }
 
-function json_response(array $payload, int $status = 200): never
+function json_response(array $payload, int $status = 200): void
 {
     send_security_headers();
-    http_response_code($status);
-    header('Content-Type: application/json; charset=utf-8');
-    header('Cache-Control: no-store, no-cache, must-revalidate');
+    if (!headers_sent()) {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+    }
     echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     exit;
 }
+
+set_exception_handler(static function (Throwable $e): void {
+    error_log('[Full Remove PHP] ' . $e->getMessage());
+    $msg = 'Server error while processing request.';
+    if ($e instanceof PDOException) {
+        $sqlState = (string) ($e->getCode() ?? '');
+        if ($sqlState === '42S02' || str_contains($e->getMessage(), '42S02')) {
+            $msg = 'Database tables are not initialized. Import schema.sql into Hostinger phpMyAdmin.';
+        } elseif (is_config_placeholder()) {
+            $msg = 'Database credentials in config.php are still set to placeholder values.';
+        } else {
+            $msg = 'Database connection failed. Verify DB_HOST, DB_NAME, DB_USER, and DB_PASS in config.php.';
+        }
+    } elseif ($e instanceof RuntimeException && str_contains($e->getMessage(), 'pdo_mysql')) {
+        $msg = $e->getMessage();
+    }
+    json_response(['ok' => false, 'error' => $msg], 500);
+});
 
 function require_method(string ...$allowed): string
 {
@@ -167,7 +229,20 @@ function get_bearer_or_cookie_token(): string
     if (!empty($_COOKIE['fr_session'])) {
         return trim((string) $_COOKIE['fr_session']);
     }
-    $authHeader = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+    $authHeader = (string) (
+        $_SERVER['HTTP_AUTHORIZATION']
+        ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
+        ?? $_SERVER['HTTP_X_AUTHORIZATION']
+        ?? ''
+    );
+    if ($authHeader === '' && function_exists('getallheaders')) {
+        foreach (getallheaders() as $name => $value) {
+            if (strtolower((string) $name) === 'authorization') {
+                $authHeader = (string) $value;
+                break;
+            }
+        }
+    }
     if (preg_match('/^Bearer\s+(.+)$/i', trim($authHeader), $m)) {
         return trim($m[1]);
     }

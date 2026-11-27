@@ -34,11 +34,15 @@ import {
   filterAndSortCases,
   filterStaffCasesQueue,
   getNextCaseActions,
+  type AuditActivitySummaryStats,
+  type AuditDailyActivityPoint,
   type InquiryRecord,
   type ProtectionCase,
+  type StaffAuditEntryRecord,
   type StaffQueueStatusFilter,
 } from '../lib/caseLogic';
 import { generateSingleCaseCertificatePdfBlob, triggerBlobDownload } from '../lib/caseReportPdf';
+import { AuditActivityChartSection } from './AuditActivityChartSection';
 import { BrandLogoMark } from './BrandLogoMark';
 import { PortalLanguageSwitcher } from './PortalLanguageSwitcher';
 import { QuickJumpModal } from './QuickJumpModal';
@@ -126,9 +130,58 @@ export function StaffPage({
   const [invEmail, setInvEmail] = useState('');
   const [invRole, setInvRole] = useState<'admin' | 'analyst' | 'viewer'>('analyst');
 
+  // 30-day audit_logs D3 activity chart & entries state
+  const [auditDays, setAuditDays] = useState<AuditDailyActivityPoint[]>([]);
+  const [auditEntries, setAuditEntries] = useState<StaffAuditEntryRecord[]>([]);
+  const [auditSummary, setAuditSummary] = useState<AuditActivitySummaryStats | null>(null);
+  const [auditCategories, setAuditCategories] = useState<string[]>([]);
+  const [auditCategory, setAuditCategory] = useState<string>('all');
+  const [auditLoading, setAuditLoading] = useState<boolean>(true);
+  const [auditError, setAuditError] = useState<string | null>(null);
+
   const t = PORTAL_TRANSLATIONS[lang];
   const langRef = useRef<LangCode>(lang);
   langRef.current = lang;
+  const auditCategoryRef = useRef<string>(auditCategory);
+  auditCategoryRef.current = auditCategory;
+
+  const loadAuditActivity = useCallback(
+    async (categoryOverride?: string) => {
+      const targetCategory = categoryOverride ?? auditCategoryRef.current;
+      setAuditLoading(true);
+      setAuditError(null);
+      try {
+        const res = await authFetch(
+          `/api/staff/audit-activity.php?days=30&category=${encodeURIComponent(targetCategory)}`
+        );
+        if (res.status === 401 || res.status === 403) {
+          onNavigate('/login');
+          return;
+        }
+        if (!res.ok) {
+          setAuditError(PORTAL_TRANSLATIONS[langRef.current].staff.auditActivity.errorText);
+          return;
+        }
+        const json = (await res.json()) as {
+          days?: AuditDailyActivityPoint[];
+          entries?: StaffAuditEntryRecord[];
+          summary?: AuditActivitySummaryStats;
+          categories?: string[];
+        };
+        setAuditDays(Array.isArray(json.days) ? json.days : []);
+        setAuditEntries(Array.isArray(json.entries) ? json.entries : []);
+        setAuditSummary(json.summary ?? null);
+        if (Array.isArray(json.categories)) {
+          setAuditCategories(json.categories);
+        }
+      } catch {
+        setAuditError(PORTAL_TRANSLATIONS[langRef.current].staff.auditActivity.errorText);
+      } finally {
+        setAuditLoading(false);
+      }
+    },
+    [onNavigate]
+  );
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -140,16 +193,21 @@ export function StaffPage({
       }
       const json = (await res.json()) as StaffWorkspaceData;
       setData(json);
+      void loadAuditActivity(auditCategoryRef.current);
     } catch {
       setBanner({ kind: 'error', text: PORTAL_TRANSLATIONS[langRef.current].staff.loadError });
     } finally {
       setLoading(false);
     }
-  }, [onNavigate]);
+  }, [loadAuditActivity, onNavigate]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    loadAuditActivity(auditCategory);
+  }, [auditCategory, loadAuditActivity]);
 
   useEffect(() => {
     const handleShortcut = (e: KeyboardEvent) => {
@@ -178,6 +236,25 @@ export function StaffPage({
     () => computePlatformAnalyticsBreakdown(data?.cases || []),
     [data?.cases]
   );
+
+  const auditActorDisplayNames = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (!data) return map;
+    if (data.user?.email && data.user?.name) {
+      map[data.user.email.toLowerCase()] = data.user.name;
+    }
+    for (const s of data.staff || []) {
+      if (s.email && s.display_name) {
+        map[s.email.toLowerCase()] = s.display_name;
+      }
+    }
+    for (const c of data.cases || []) {
+      if (c.customer_email && c.customer_name && !map[c.customer_email.toLowerCase()]) {
+        map[c.customer_email.toLowerCase()] = c.customer_name;
+      }
+    }
+    return map;
+  }, [data]);
 
   const selectedCase = useMemo(
     () => data?.cases.find((c) => c.id === selectedCaseId) || null,
@@ -676,7 +753,22 @@ export function StaffPage({
                 </div>
 
                 {tab === 'cases' && (
-                  <div className="space-y-4">
+                  <div className="space-y-6">
+                    <AuditActivityChartSection
+                      days={auditDays}
+                      summary={auditSummary}
+                      entries={auditEntries}
+                      actorDisplayNames={auditActorDisplayNames}
+                      categories={auditCategories}
+                      selectedCategory={auditCategory}
+                      onChangeCategory={setAuditCategory}
+                      loading={auditLoading}
+                      error={auditError}
+                      onRefresh={() => loadAuditActivity(auditCategory)}
+                      labels={t.staff.auditActivity}
+                    />
+
+                    <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCE7F2] bg-white px-4 py-3 text-xs shadow-xs">
                       <div className="flex flex-wrap items-center gap-4 text-slate-600">
                         <span>
@@ -965,6 +1057,7 @@ export function StaffPage({
                           )}
                         </tbody>
                       </table>
+                    </div>
                     </div>
                   </div>
                 )}

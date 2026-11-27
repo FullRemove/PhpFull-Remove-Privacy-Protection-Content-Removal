@@ -7,6 +7,8 @@ declare(strict_types=1);
  * SECURITY:
  * - Never expose this file to the browser (blocked via .htaccess and direct-access guard below).
  * - Fill in your Hostinger MySQL credentials from hPanel -> Databases -> Management.
+ * - Tip: you may place overrides in a sibling `config.local.php` (also blocked by .htaccess)
+ *   so future `dist/` uploads never overwrite your live credentials.
  * - Keep GEMINI_API_KEY, VAULT_KEY, and SMTP_PASS strictly server-side here.
  */
 

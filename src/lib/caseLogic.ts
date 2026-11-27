@@ -3233,4 +3233,323 @@ export function pickDefaultActiveCaseForUpload(cases: ProtectionCase[]): Protect
   )[0];
 }
 
+export type AuditSeverityLevel = 'info' | 'warning' | 'critical';
+
+export interface AuditDailyActivityPoint {
+  date: string;
+  total: number;
+  info: number;
+  warning: number;
+  critical: number;
+  deniedOrFailed: number;
+}
+
+export interface AuditActivitySummaryStats {
+  windowDays: number;
+  startDate: string;
+  endDate: string;
+  totalEvents: number;
+  activeDays: number;
+  dailyAverage: number;
+  peakDay: string | null;
+  peakCount: number;
+  infoCount: number;
+  warningCount: number;
+  criticalCount: number;
+  deniedOrFailedCount: number;
+}
+
+export interface AuditThirtyDayActivitySeries {
+  days: AuditDailyActivityPoint[];
+  summary: AuditActivitySummaryStats;
+}
+
+export function resolveAuditEventCategoryKey(
+  ev: Pick<AuditEventRecord, 'action' | 'entity_type' | 'category'>
+): string {
+  if (ev.category && ev.category.trim().length > 0) {
+    return ev.category.trim().toLowerCase();
+  }
+  const a = String(ev.action || '').toLowerCase();
+  const e = String(ev.entity_type || '').toLowerCase();
+
+  if (
+    e === 'auth' ||
+    a.includes('login') ||
+    a.includes('authenticated') ||
+    a.includes('signed_out') ||
+    a.includes('session')
+  ) {
+    return 'auth';
+  }
+  if (
+    a.includes('deleted') ||
+    a.includes('revoked') ||
+    a.includes('erasure') ||
+    a.includes('purged')
+  ) {
+    return 'deletion';
+  }
+  if (e === 'payment' || a.includes('payment') || a.includes('invoice') || a.includes('package')) {
+    return 'payment_billing';
+  }
+  if (
+    e === 'platform_role' ||
+    e === 'staff_member' ||
+    e === 'staff_invitation' ||
+    e === 'customer' ||
+    a.includes('role') ||
+    a.includes('access_') ||
+    a.includes('permission_denied') ||
+    a.includes('suspended')
+  ) {
+    return 'security_role';
+  }
+  if (
+    e === 'support' ||
+    e === 'data_request' ||
+    e === 'user' ||
+    a.includes('privacy') ||
+    a.includes('support')
+  ) {
+    return 'support_privacy';
+  }
+  if (e === 'case' || e === 'inquiry') {
+    return 'case_workflow';
+  }
+  return 'system_modification';
+}
+
+export function resolveAuditEventSeverity(
+  ev: Pick<AuditEventRecord, 'action' | 'severity' | 'outcome'>
+): AuditSeverityLevel {
+  if (ev.severity === 'critical' || ev.severity === 'warning' || ev.severity === 'info') {
+    return ev.severity;
+  }
+  const a = String(ev.action || '').toLowerCase();
+  const outcome = String(ev.outcome || 'success').toLowerCase();
+
+  if (
+    a.includes('deleted') ||
+    a.includes('purged') ||
+    a.includes('erasure') ||
+    a.includes('sessions_revoked') ||
+    a.includes('suspended') ||
+    a.includes('platform_role_granted') ||
+    a.includes('staff_role_updated') ||
+    a.includes('privacy_deletion_completed')
+  ) {
+    return 'critical';
+  }
+  if (
+    outcome !== 'success' ||
+    a.includes('failed') ||
+    a.includes('blocked') ||
+    a.includes('denied') ||
+    a.includes('rejected') ||
+    a.includes('disputed') ||
+    a.includes('revoked')
+  ) {
+    return 'warning';
+  }
+  return 'info';
+}
+
+export function summarizeAuditDailySeries(
+  days: AuditDailyActivityPoint[],
+  windowDays: number
+): AuditActivitySummaryStats {
+  let totalEvents = 0;
+  let activeDays = 0;
+  let peakDay: string | null = null;
+  let peakCount = 0;
+  let infoCount = 0;
+  let warningCount = 0;
+  let criticalCount = 0;
+  let deniedOrFailedCount = 0;
+
+  for (const d of days) {
+    totalEvents += d.total;
+    if (d.total > 0) activeDays += 1;
+    if (d.total > peakCount) {
+      peakCount = d.total;
+      peakDay = d.date;
+    }
+    infoCount += d.info;
+    warningCount += d.warning;
+    criticalCount += d.critical;
+    deniedOrFailedCount += d.deniedOrFailed;
+  }
+
+  const safeWindow = Math.max(1, days.length || windowDays);
+  const dailyAverage = Math.round((totalEvents / safeWindow) * 10) / 10;
+
+  return {
+    windowDays: safeWindow,
+    startDate: days[0]?.date || '',
+    endDate: days[days.length - 1]?.date || '',
+    totalEvents,
+    activeDays,
+    dailyAverage,
+    peakDay,
+    peakCount,
+    infoCount,
+    warningCount,
+    criticalCount,
+    deniedOrFailedCount,
+  };
+}
+
+export function buildThirtyDayAuditSeries(
+  events: AuditEventRecord[],
+  opts: {
+    nowMs?: number;
+    windowDays?: number;
+    category?: string;
+  } = {}
+): AuditThirtyDayActivitySeries {
+  const nowMs = typeof opts.nowMs === 'number' && Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+  const windowDays = Math.max(1, Math.min(90, Math.round(opts.windowDays ?? 30)));
+  const categoryFilter = String(opts.category || 'all').trim().toLowerCase();
+
+  const endUtc = new Date(nowMs);
+  const endDayMidnightMs = Date.UTC(
+    endUtc.getUTCFullYear(),
+    endUtc.getUTCMonth(),
+    endUtc.getUTCDate()
+  );
+
+  const dayMap = new Map<string, AuditDailyActivityPoint>();
+  const orderedDates: string[] = [];
+
+  for (let offset = windowDays - 1; offset >= 0; offset--) {
+    const dayStr = new Date(endDayMidnightMs - offset * 86400000).toISOString().slice(0, 10);
+    orderedDates.push(dayStr);
+    dayMap.set(dayStr, {
+      date: dayStr,
+      total: 0,
+      info: 0,
+      warning: 0,
+      critical: 0,
+      deniedOrFailed: 0,
+    });
+  }
+
+  for (const ev of events) {
+    if (!ev || !ev.created_at) continue;
+    const ms = new Date(ev.created_at).getTime();
+    if (Number.isNaN(ms)) continue;
+    const dayKey = new Date(ms).toISOString().slice(0, 10);
+    const bucket = dayMap.get(dayKey);
+    if (!bucket) continue;
+
+    if (categoryFilter !== '' && categoryFilter !== 'all') {
+      if (resolveAuditEventCategoryKey(ev) !== categoryFilter) {
+        continue;
+      }
+    }
+
+    const sev = resolveAuditEventSeverity(ev);
+    const outcome = String(ev.outcome || 'success').toLowerCase();
+
+    bucket.total += 1;
+    if (sev === 'critical') {
+      bucket.critical += 1;
+    } else if (sev === 'warning') {
+      bucket.warning += 1;
+    } else {
+      bucket.info += 1;
+    }
+    if (outcome !== 'success') {
+      bucket.deniedOrFailed += 1;
+    }
+  }
+
+  const days = orderedDates.map((d) => dayMap.get(d)!);
+  return {
+    days,
+    summary: summarizeAuditDailySeries(days, windowDays),
+  };
+}
+
+export function computeAuditChartNiceMax(maxTotal: number): number {
+  if (!Number.isFinite(maxTotal) || maxTotal <= 0) return 4;
+  if (maxTotal <= 4) return 4;
+  if (maxTotal <= 10) return Math.ceil(maxTotal / 2) * 2;
+  if (maxTotal <= 50) return Math.ceil(maxTotal / 5) * 5;
+  return Math.ceil(maxTotal / 10) * 10;
+}
+
+export interface StaffAuditEntryRecord {
+  id: string;
+  actor: string;
+  actor_role?: string;
+  action: string;
+  category?: string;
+  severity?: 'info' | 'warning' | 'critical' | string;
+  outcome?: 'success' | 'failure' | 'denied' | string;
+  entity_type: string;
+  entity_id: string;
+  organization_name: string;
+  created_at: string;
+}
+
+export function sanitizeAuditEntryForStaff(ev: AuditEventRecord): StaffAuditEntryRecord {
+  return {
+    id: ev.id,
+    actor: ev.actor,
+    actor_role: ev.actor_role,
+    action: ev.action,
+    category: resolveAuditEventCategoryKey(ev),
+    severity: resolveAuditEventSeverity(ev),
+    outcome: ev.outcome || 'success',
+    entity_type: ev.entity_type,
+    entity_id: ev.entity_id,
+    organization_name: ev.organization_name,
+    created_at: ev.created_at,
+  };
+}
+
+export function filterStaffAuditEntriesByActorOrAction(
+  entries: StaffAuditEntryRecord[],
+  opts: {
+    query?: string;
+    category?: string;
+    actorDisplayNames?: Record<string, string>;
+  } = {}
+): StaffAuditEntryRecord[] {
+  const categoryFilter = String(opts.category || 'all').trim().toLowerCase();
+  const rawQuery = String(opts.query || '').trim().toLowerCase();
+  const normalizedSpaceQuery = rawQuery.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  const actorMap = opts.actorDisplayNames || {};
+
+  return entries.filter((entry) => {
+    if (!entry) return false;
+    if (categoryFilter && categoryFilter !== 'all') {
+      if (resolveAuditEventCategoryKey(entry) !== categoryFilter) {
+        return false;
+      }
+    }
+    if (!rawQuery) {
+      return true;
+    }
+
+    const actorEmail = String(entry.actor || '').toLowerCase();
+    const actorLocalUsername = actorEmail.includes('@') ? actorEmail.split('@')[0] : actorEmail;
+    const displayName = String(actorMap[actorEmail] || '').toLowerCase();
+    const rawAction = String(entry.action || '').toLowerCase();
+    const spacedAction = rawAction.replace(/_/g, ' ');
+
+    const haystacks = [actorEmail, actorLocalUsername, displayName, rawAction, spacedAction];
+
+    return haystacks.some(
+      (h) =>
+        h.length > 0 &&
+        (h.includes(rawQuery) || (normalizedSpaceQuery.length > 0 && h.includes(normalizedSpaceQuery)))
+    );
+  });
+}
+
+
+
 

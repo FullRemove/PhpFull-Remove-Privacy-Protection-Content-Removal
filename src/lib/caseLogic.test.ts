@@ -13,12 +13,14 @@ import {
   buildSingleCaseCertificateData,
   buildStaffQueueCsv,
   buildWorkspaceCaseActivityLog,
+  buildThirtyDayAuditSeries,
   canCustomerRequestRecheck,
   CASE_SCENARIO_TEMPLATES,
   classifyAuditCategory,
   classifyCaseTransitionAlert,
   classifyHttpCheckResult,
   classifyPreviewFileKind,
+  computeAuditChartNiceMax,
   computeCasePendingPriority,
   computeCaseJourneyTimeline,
   computeCaseProgression,
@@ -38,6 +40,7 @@ import {
   filterAndSortCases,
   filterAndSortInvoices,
   filterCaseActivityLogEntries,
+  filterStaffAuditEntriesByActorOrAction,
   filterStaffCasesQueue,
   filterWorkspaceCases,
   formatCurrencyUsd,
@@ -56,8 +59,12 @@ import {
   mergeActivityEventsIdempotent,
   mergeWorkspaceToastAlerts,
   pickDefaultActiveCaseForUpload,
+  resolveAuditEventCategoryKey,
+  resolveAuditEventSeverity,
   resolveCaseActivityVisualStatus,
+  sanitizeAuditEntryForStaff,
   SERVICE_PACKAGES,
+  summarizeAuditDailySeries,
   summarizeCaseActivityLog,
   summarizeWatchlistSweep,
   validateCaseInput,
@@ -1478,3 +1485,264 @@ test('classifyAuditCategory and filterActivityEvents handle auth, RBAC denial, a
   assert.equal(filterActivityEvents(logs, { query: 'critical', category: 'all' })[0].id, 'aud-101');
   assert.equal(filterActivityEvents(logs, { query: 'failure', category: 'security_role' })[0].id, 'aud-102');
 });
+
+test('buildThirtyDayAuditSeries zero-fills 30 UTC days, buckets severities, excludes out-of-window events, and filters by category', () => {
+  const nowMs = new Date('2026-11-27T18:00:00.000Z').getTime();
+  const sampleAuditEvents: AuditEventRecord[] = [
+    // Today (2026-11-27): 2 info + 1 warning (failed auth)
+    {
+      id: 'a-1',
+      actor: 'ops@fremove.com',
+      action: 'user_authenticated',
+      entity_type: 'auth',
+      entity_id: 'owner',
+      organization_name: 'Full Remove Operations',
+      details: {},
+      created_at: '2026-11-27T09:15:00.000Z',
+    },
+    {
+      id: 'a-2',
+      actor: 'amina@fremove.com',
+      action: 'case_status_updated',
+      entity_type: 'case',
+      entity_id: 'FR-2026-1041',
+      organization_name: 'Sara Studio Protection',
+      details: {},
+      created_at: '2026-11-27T11:30:00.000Z',
+    },
+    {
+      id: 'a-3',
+      actor: 'unknown@example.com',
+      action: 'user_login_failed',
+      outcome: 'failure',
+      entity_type: 'auth',
+      entity_id: 'unknown@example.com',
+      organization_name: 'Unknown',
+      details: {},
+      created_at: '2026-11-27T12:00:00.000Z',
+    },
+    // Peak day (2026-11-20): 3 events + 1 critical (case_deleted)
+    {
+      id: 'a-4',
+      actor: 'ops@fremove.com',
+      action: 'case_deleted',
+      entity_type: 'case',
+      entity_id: 'FR-2026-1009',
+      organization_name: 'Demo Client',
+      details: {},
+      created_at: '2026-11-20T14:00:00.000Z',
+    },
+    {
+      id: 'a-5',
+      actor: 'ops@fremove.com',
+      action: 'payment_review_approved',
+      entity_type: 'payment',
+      entity_id: 'pay-9',
+      organization_name: 'Demo Client',
+      details: {},
+      created_at: '2026-11-20T15:00:00.000Z',
+    },
+    {
+      id: 'a-6',
+      actor: 'amina@fremove.com',
+      action: 'case_submitted_to_platform',
+      entity_type: 'case',
+      entity_id: 'FR-2026-1041',
+      organization_name: 'Sara Studio Protection',
+      details: {},
+      created_at: '2026-11-20T16:00:00.000Z',
+    },
+    {
+      id: 'a-7',
+      actor: 'amina@fremove.com',
+      action: 'case_verification_added',
+      entity_type: 'case',
+      entity_id: 'FR-2026-1041',
+      organization_name: 'Sara Studio Protection',
+      details: {},
+      created_at: '2026-11-20T17:00:00.000Z',
+    },
+    // Boundary earliest day inside 30-day window (2026-10-29)
+    {
+      id: 'a-8',
+      actor: 'ops@fremove.com',
+      action: 'platform_role_granted',
+      entity_type: 'platform_role',
+      entity_id: 'auditor@fremove.com',
+      organization_name: 'Full Remove Operations',
+      details: {},
+      created_at: '2026-10-29T00:05:00.000Z',
+    },
+    // Out-of-window (31 days ago: 2026-10-28) -> must be excluded
+    {
+      id: 'a-old',
+      actor: 'ops@fremove.com',
+      action: 'user_authenticated',
+      entity_type: 'auth',
+      entity_id: 'owner',
+      organization_name: 'Full Remove Operations',
+      details: {},
+      created_at: '2026-10-28T23:59:00.000Z',
+    },
+  ];
+
+  const series = buildThirtyDayAuditSeries(sampleAuditEvents, { nowMs });
+  assert.equal(series.days.length, 30);
+  assert.equal(series.days[0].date, '2026-10-29');
+  assert.equal(series.days[29].date, '2026-11-27');
+
+  assert.equal(series.summary.totalEvents, 8);
+  assert.equal(series.summary.activeDays, 3);
+  assert.equal(series.summary.peakDay, '2026-11-20');
+  assert.equal(series.summary.peakCount, 4);
+  assert.equal(series.summary.infoCount, 5);
+  assert.equal(series.summary.warningCount, 1);
+  assert.equal(series.summary.criticalCount, 2); // case_deleted + platform_role_granted
+  assert.equal(series.summary.deniedOrFailedCount, 1);
+  assert.equal(series.summary.dailyAverage, 0.3);
+
+  const peakBucket = series.days.find((d) => d.date === '2026-11-20')!;
+  assert.deepEqual(peakBucket, {
+    date: '2026-11-20',
+    total: 4,
+    info: 3,
+    warning: 0,
+    critical: 1,
+    deniedOrFailed: 0,
+  });
+
+  // Zero-filled empty day check
+  const emptyDay = series.days.find((d) => d.date === '2026-11-15')!;
+  assert.equal(emptyDay.total, 0);
+
+  // Category filter
+  const authOnly = buildThirtyDayAuditSeries(sampleAuditEvents, { nowMs, category: 'auth' });
+  assert.equal(authOnly.summary.totalEvents, 2);
+  assert.equal(authOnly.summary.warningCount, 1);
+
+  assert.equal(resolveAuditEventCategoryKey(sampleAuditEvents[7]), 'security_role');
+  assert.equal(resolveAuditEventSeverity(sampleAuditEvents[3]), 'critical');
+  assert.equal(computeAuditChartNiceMax(0), 4);
+  assert.equal(computeAuditChartNiceMax(7), 8);
+  assert.equal(computeAuditChartNiceMax(23), 25);
+
+  const summaryCheck = summarizeAuditDailySeries(series.days, 30);
+  assert.equal(summaryCheck.startDate, '2026-10-29');
+  assert.equal(summaryCheck.endDate, '2026-11-27');
+});
+
+test('sanitizeAuditEntryForStaff and filterStaffAuditEntriesByActorOrAction filter real-time by username, display name, or action type', () => {
+  const fullRecords: AuditEventRecord[] = [
+    {
+      id: 'aud-f1',
+      actor: 'ops@fremove.com',
+      actor_role: 'operations_admin',
+      action: 'platform_role_granted',
+      category: 'security_role',
+      severity: 'critical',
+      outcome: 'success',
+      entity_type: 'platform_role',
+      entity_id: 'tariq@fremove.com',
+      organization_name: 'Full Remove Operations',
+      ip_address: '198.51.100.12',
+      user_agent: 'Mozilla/5.0',
+      details: { secret_token: 'redacted' },
+      created_at: '2026-11-26T10:00:00.000Z',
+    },
+    {
+      id: 'aud-f2',
+      actor: 'amina@fremove.com',
+      actor_role: 'case_manager',
+      action: 'case_submitted_to_platform',
+      category: 'case_workflow',
+      severity: 'info',
+      outcome: 'success',
+      entity_type: 'case',
+      entity_id: 'FR-2026-1041',
+      organization_name: 'Sara Studio Protection',
+      details: {},
+      created_at: '2026-11-26T12:00:00.000Z',
+    },
+    {
+      id: 'aud-f3',
+      actor: 'unknown@example.com',
+      actor_role: 'anonymous',
+      action: 'user_login_failed',
+      category: 'auth',
+      severity: 'warning',
+      outcome: 'failure',
+      entity_type: 'auth',
+      entity_id: 'unknown@example.com',
+      organization_name: 'External',
+      details: {},
+      created_at: '2026-11-25T08:00:00.000Z',
+    },
+  ];
+
+  const sanitized = fullRecords.map((r) => sanitizeAuditEntryForStaff(r));
+  assert.equal('ip_address' in sanitized[0], false);
+  assert.equal('user_agent' in sanitized[0], false);
+  assert.equal('details' in sanitized[0], false);
+
+  const actorDisplayNames = {
+    'ops@fremove.com': 'Dara Barzani',
+    'amina@fremove.com': 'Amina Rashid',
+  };
+
+  // Empty query returns all
+  assert.equal(
+    filterStaffAuditEntriesByActorOrAction(sanitized, { query: '', actorDisplayNames }).length,
+    3
+  );
+
+  // Filter by email local username
+  const byLocalUser = filterStaffAuditEntriesByActorOrAction(sanitized, {
+    query: 'amina',
+    actorDisplayNames,
+  });
+  assert.deepEqual(
+    byLocalUser.map((e) => e.id),
+    ['aud-f2']
+  );
+
+  // Filter by staff display name
+  const byDisplayName = filterStaffAuditEntriesByActorOrAction(sanitized, {
+    query: 'Barzani',
+    actorDisplayNames,
+  });
+  assert.deepEqual(
+    byDisplayName.map((e) => e.id),
+    ['aud-f1']
+  );
+
+  // Filter by raw snake_case action
+  const byRawAction = filterStaffAuditEntriesByActorOrAction(sanitized, {
+    query: 'user_login_failed',
+    actorDisplayNames,
+  });
+  assert.deepEqual(
+    byRawAction.map((e) => e.id),
+    ['aud-f3']
+  );
+
+  // Filter by spaced/human-readable action phrase
+  const bySpacedAction = filterStaffAuditEntriesByActorOrAction(sanitized, {
+    query: 'submitted to platform',
+    actorDisplayNames,
+  });
+  assert.deepEqual(
+    bySpacedAction.map((e) => e.id),
+    ['aud-f2']
+  );
+
+  // Combined category + username filter
+  assert.equal(
+    filterStaffAuditEntriesByActorOrAction(sanitized, {
+      query: 'amina',
+      category: 'auth',
+      actorDisplayNames,
+    }).length,
+    0
+  );
+});
+

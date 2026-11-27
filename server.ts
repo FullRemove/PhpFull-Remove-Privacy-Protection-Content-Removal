@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
 import {
   applyCaseTransition,
+  buildThirtyDayAuditSeries,
   canCustomerRequestRecheck,
   classifyHttpCheckResult,
   computeCaseSla,
@@ -17,12 +18,15 @@ import {
   computePlatformAnalyticsBreakdown,
   computePlatformOverview,
   computeVerificationSealCode,
+  filterStaffAuditEntriesByActorOrAction,
   getInquiryTrackingCode,
   getServiceByCode,
   hasPlatformPermission,
   isPublicHttpUrlSafe,
   isReappearedSweepFinding,
   normalizeTrackingCode,
+  resolveAuditEventCategoryKey,
+  sanitizeAuditEntryForStaff,
   summarizeWatchlistSweep,
   validateCaseInput,
   validateEmail,
@@ -836,7 +840,11 @@ function createSeedStore(): StoreData {
       {
         id: 'aud-1',
         actor: 'ops@fremove.com',
+        actor_role: 'operations_admin',
         action: 'payment_review_approved',
+        category: 'payment_billing',
+        severity: 'info',
+        outcome: 'success',
         entity_type: 'payment',
         entity_id: 'pay-1',
         organization_name: 'Sara Studio Protection',
@@ -846,12 +854,58 @@ function createSeedStore(): StoreData {
       {
         id: 'aud-2',
         actor: 'amina@fremove.com',
+        actor_role: 'case_manager',
         action: 'case_submitted_to_platform',
+        category: 'case_workflow',
+        severity: 'info',
+        outcome: 'success',
         entity_type: 'case',
         entity_id: 'FR-2026-1041',
         organization_name: 'Sara Studio Protection',
         details: { platform: 'Instagram', external_reference: 'IG-88412' },
         created_at: daysAgo(1),
+      },
+      {
+        id: 'aud-seed-3',
+        actor: 'ops@fremove.com',
+        actor_role: 'operations_admin',
+        action: 'platform_role_granted',
+        category: 'security_role',
+        severity: 'critical',
+        outcome: 'success',
+        entity_type: 'platform_role',
+        entity_id: 'tariq@fremove.com',
+        organization_name: 'Full Remove Operations',
+        details: { role: 'auditor' },
+        created_at: daysAgo(20),
+      },
+      {
+        id: 'aud-seed-4',
+        actor: 'sara@example.com',
+        actor_role: 'customer',
+        action: 'user_login_failed',
+        category: 'auth',
+        severity: 'warning',
+        outcome: 'failure',
+        entity_type: 'auth',
+        entity_id: 'sara@example.com',
+        organization_name: 'Sara Studio Protection',
+        details: { reason: 'expired_otp' },
+        created_at: daysAgo(11),
+      },
+      {
+        id: 'aud-seed-5',
+        actor: 'amina@fremove.com',
+        actor_role: 'case_manager',
+        action: 'case_verification_added',
+        category: 'case_workflow',
+        severity: 'info',
+        outcome: 'success',
+        entity_type: 'case',
+        entity_id: 'FR-2026-1022',
+        organization_name: 'Sara Studio Protection',
+        details: { result: 'confirmed_removed' },
+        created_at: daysAgo(6),
       },
     ],
     visitorSessions: [
@@ -1154,6 +1208,7 @@ async function startServer() {
       '/api/billing-instant-checkout.php': '/api/billing/instant-checkout',
       '/api/support.php': '/api/support',
       '/api/staff/workspace.php': '/api/staff/workspace',
+      '/api/staff/audit-activity.php': '/api/staff/audit-activity',
       '/api/staff/cases-bulk-action.php': '/api/staff/cases/bulk-action',
       '/api/staff/watchlist-sweep.php': '/api/staff/watchlist/sweep',
       '/api/staff/invitations.php': '/api/staff/invitations',
@@ -2339,6 +2394,65 @@ async function startServer() {
       inquiries: store.inquiries,
       staff: store.staffMembers,
       invitations: store.invitations,
+    });
+  });
+
+  app.get('/api/staff/audit-activity', (req, res) => {
+    const store = loadStore();
+    const user = requireStaff(req, res, store);
+    if (!user) return;
+
+    const rawDays = Number(req.query.days ?? 30);
+    const windowDays = Number.isFinite(rawDays) ? Math.max(7, Math.min(90, Math.round(rawDays))) : 30;
+    const category = String(req.query.category || 'all').trim().toLowerCase() || 'all';
+    const rawSearch = String(req.query.q || '').trim();
+
+    const endUtc = new Date();
+    const endDayMidnightMs = Date.UTC(
+      endUtc.getUTCFullYear(),
+      endUtc.getUTCMonth(),
+      endUtc.getUTCDate()
+    );
+    const windowStartMs = endDayMidnightMs - (windowDays - 1) * 86400000;
+
+    const actorDisplayNames: Record<string, string> = {};
+    for (const u of Object.values(store.users)) {
+      if (u?.email && u?.name) actorDisplayNames[u.email.toLowerCase()] = u.name;
+    }
+    for (const s of store.staffMembers) {
+      if (s?.email && s?.display_name) actorDisplayNames[s.email.toLowerCase()] = s.display_name;
+    }
+
+    const sanitizedWindow = store.auditLog
+      .filter((ev) => {
+        const ms = new Date(ev.created_at).getTime();
+        return !Number.isNaN(ms) && ms >= windowStartMs;
+      })
+      .map((ev) => sanitizeAuditEntryForStaff(ev));
+
+    const filteredEntries = filterStaffAuditEntriesByActorOrAction(sanitizedWindow, {
+      query: rawSearch,
+      category,
+      actorDisplayNames,
+    }).sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+    const series = buildThirtyDayAuditSeries(filteredEntries as AuditEventRecord[], {
+      windowDays,
+      category,
+    });
+
+    const categories = Array.from(
+      new Set(sanitizedWindow.map((ev) => resolveAuditEventCategoryKey(ev)))
+    ).sort();
+
+    res.json({
+      ok: true,
+      windowDays,
+      category,
+      categories,
+      days: series.days,
+      entries: filteredEntries.slice(0, 500),
+      summary: series.summary,
     });
   });
 

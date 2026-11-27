@@ -33,7 +33,12 @@
   "sessions": {
     "970673fe65dd7f690c299a4ddfedea57a668bcdc1988bd72": "sara@example.com",
     "665f6fc68ef5e02a773191459491385b36b54baaeb0673d8": "ops@fremove.com",
-    "f0228306ed4aefec3fc97ce490cd6a5adc79b9d24c89b208": "ops@fremove.com"
+    "f0228306ed4aefec3fc97ce490cd6a5adc79b9d24c89b208": "ops@fremove.com",
+    "b5c5e8099f8d1621e9d820c476b23fcf1b644b1388c26dde": "ops@fremove.com",
+    "8a578d0e6f9d2afa897ad1d31fd7596bce29222e2df2bfd9": "ops@fremove.com",
+    "3d4c3eeb93a097603d750d44d872ce387c6fbbf47a79323f": "ops@fremove.com",
+    "605dd8c57d15d527333c5d5f066221b7ea840353c6485be2": "ops@fremove.com",
+    "149a123ca4585936e4843cfeb9e46896384e685a55b5136a": "ops@fremove.com"
   },
   "authCodes": {},
   "inquiries": [
@@ -528,6 +533,90 @@
   ],
   "auditLog": [
     {
+      "id": "aud-79cdf1d7",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-27T22:51:56.052Z"
+    },
+    {
+      "id": "aud-914d37dc",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-27T22:51:06.199Z"
+    },
+    {
+      "id": "aud-5b246c16",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-27T22:49:10.494Z"
+    },
+    {
+      "id": "aud-b300d1e3",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-27T22:47:47.289Z"
+    },
+    {
+      "id": "aud-42510ea5",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-27T22:44:37.007Z"
+    },
+    {
+      "id": "aud-d2351d95",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-27T22:42:49.597Z"
+    },
+    {
+      "id": "aud-e5b1f0e5",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-27T22:40:22.648Z"
+    },
+    {
       "id": "aud-1ba425c5",
       "actor": "ops@fremove.com",
       "action": "user_authenticated",
@@ -579,7 +668,11 @@
     {
       "id": "aud-1",
       "actor": "ops@fremove.com",
+      "actor_role": "operations_admin",
       "action": "payment_review_approved",
+      "category": "payment_billing",
+      "severity": "info",
+      "outcome": "success",
       "entity_type": "payment",
       "entity_id": "pay-1",
       "organization_name": "Sara Studio Protection",
@@ -592,7 +685,11 @@
     {
       "id": "aud-2",
       "actor": "amina@fremove.com",
+      "actor_role": "case_manager",
       "action": "case_submitted_to_platform",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
       "entity_type": "case",
       "entity_id": "FR-2026-1041",
       "organization_name": "Sara Studio Protection",
@@ -601,9 +698,285 @@
         "external_reference": "IG-88412"
       },
       "created_at": "2026-11-26T22:05:12.058Z"
+    },
+    {
+      "id": "aud-hist-01",
+      "actor": "ops@fremove.com",
+      "actor_role": "operations_admin",
+      "action": "user_authenticated",
+      "category": "auth",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "otp"
+      },
+      "created_at": "2026-10-31T09:12:00.000Z"
+    },
+    {
+      "id": "aud-hist-02",
+      "actor": "sara@example.com",
+      "actor_role": "customer",
+      "action": "user_authenticated",
+      "category": "auth",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "auth",
+      "entity_id": "customer",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "method": "otp"
+      },
+      "created_at": "2026-11-02T11:20:00.000Z"
+    },
+    {
+      "id": "aud-hist-03",
+      "actor": "amina@fremove.com",
+      "actor_role": "case_manager",
+      "action": "case_status_updated",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "FR-2026-1019",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "status": "reviewing"
+      },
+      "created_at": "2026-11-04T14:40:00.000Z"
+    },
+    {
+      "id": "aud-hist-04",
+      "actor": "ops@fremove.com",
+      "actor_role": "operations_admin",
+      "action": "platform_role_granted",
+      "category": "security_role",
+      "severity": "critical",
+      "outcome": "success",
+      "entity_type": "platform_role",
+      "entity_id": "tariq@fremove.com",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "role": "auditor"
+      },
+      "created_at": "2026-11-07T08:16:58.131Z"
+    },
+    {
+      "id": "aud-hist-05",
+      "actor": "unknown@example.com",
+      "actor_role": "anonymous",
+      "action": "user_login_failed",
+      "category": "auth",
+      "severity": "warning",
+      "outcome": "failure",
+      "entity_type": "auth",
+      "entity_id": "unknown@example.com",
+      "organization_name": "External",
+      "details": {
+        "reason": "invalid_otp"
+      },
+      "created_at": "2026-11-09T16:05:00.000Z"
+    },
+    {
+      "id": "aud-hist-06",
+      "actor": "sara@example.com",
+      "actor_role": "customer",
+      "action": "evidence_uploaded",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "FR-2026-1022",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "file_name": "campaign-raw.png"
+      },
+      "created_at": "2026-11-12T10:15:00.000Z"
+    },
+    {
+      "id": "aud-hist-07",
+      "actor": "amina@fremove.com",
+      "actor_role": "case_manager",
+      "action": "case_submitted_to_platform",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "FR-2026-1022",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "platform": "Facebook",
+        "external_reference": "FB-DMCA-4920"
+      },
+      "created_at": "2026-11-14T09:30:00.000Z"
+    },
+    {
+      "id": "aud-hist-08",
+      "actor": "ops@fremove.com",
+      "actor_role": "operations_admin",
+      "action": "staff_role_updated",
+      "category": "security_role",
+      "severity": "critical",
+      "outcome": "success",
+      "entity_type": "staff_member",
+      "entity_id": "amina@fremove.com",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "role": "analyst"
+      },
+      "created_at": "2026-11-14T15:10:00.000Z"
+    },
+    {
+      "id": "aud-hist-09",
+      "actor": "tariq@fremove.com",
+      "actor_role": "auditor",
+      "action": "platform_permission_denied",
+      "category": "security_role",
+      "severity": "warning",
+      "outcome": "denied",
+      "entity_type": "platform_action",
+      "entity_id": "payment_review",
+      "organization_name": "Central Operations",
+      "details": {
+        "required_permission": "write_payments"
+      },
+      "created_at": "2026-11-16T11:45:00.000Z"
+    },
+    {
+      "id": "aud-hist-10",
+      "actor": "noor@example.com",
+      "actor_role": "customer",
+      "action": "user_authenticated",
+      "category": "auth",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "auth",
+      "entity_id": "customer",
+      "organization_name": "Al-Mansoor Media",
+      "details": {
+        "method": "otp"
+      },
+      "created_at": "2026-11-18T08:40:00.000Z"
+    },
+    {
+      "id": "aud-hist-11",
+      "actor": "noor@example.com",
+      "actor_role": "customer",
+      "action": "data_request_created",
+      "category": "support_privacy",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "data_request",
+      "entity_id": "dr-1",
+      "organization_name": "Al-Mansoor Media",
+      "details": {
+        "type": "export"
+      },
+      "created_at": "2026-11-18T09:10:00.000Z"
+    },
+    {
+      "id": "aud-hist-12",
+      "actor": "amina@fremove.com",
+      "actor_role": "case_manager",
+      "action": "case_verification_added",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "FR-2026-1022",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "result": "confirmed_removed"
+      },
+      "created_at": "2026-11-21T13:22:00.000Z"
+    },
+    {
+      "id": "aud-hist-13",
+      "actor": "ops@fremove.com",
+      "actor_role": "operations_admin",
+      "action": "case_status_updated",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "FR-2026-1022",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "status": "resolved"
+      },
+      "created_at": "2026-11-21T13:25:00.000Z"
+    },
+    {
+      "id": "aud-hist-14",
+      "actor": "ops@fremove.com",
+      "actor_role": "operations_admin",
+      "action": "user_sessions_revoked",
+      "category": "deletion",
+      "severity": "critical",
+      "outcome": "success",
+      "entity_type": "user",
+      "entity_id": "demo-old@example.com",
+      "organization_name": "Demo Account",
+      "details": {
+        "revoked_count": 2
+      },
+      "created_at": "2026-11-24T17:00:00.000Z"
+    },
+    {
+      "id": "aud-hist-15",
+      "actor": "amina@fremove.com",
+      "actor_role": "case_manager",
+      "action": "case_needs_information",
+      "category": "case_workflow",
+      "severity": "warning",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "FR-2026-1038",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "status": "needs_information"
+      },
+      "created_at": "2026-11-25T10:30:00.000Z"
+    },
+    {
+      "id": "aud-hist-16",
+      "actor": "ops@fremove.com",
+      "actor_role": "operations_admin",
+      "action": "watchlist_sweep_completed",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "watchlist",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "checked": 2
+      },
+      "created_at": "2026-11-26T14:15:00.000Z"
     }
   ],
   "visitorSessions": [
+    {
+      "id": "vis-83eebe53",
+      "visitor_key": "v-buoftk20",
+      "session_key": "s-5g0ofs6k",
+      "ip_address": "151.236.170.154",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Windows",
+      "referrer_domain": "aistudio.google.com",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 3,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-27T22:44:31.867Z",
+      "last_seen_at": "2026-11-27T22:49:20.575Z"
+    },
     {
       "id": "vis-cc61b365",
       "visitor_key": "v-ilw0qhob",

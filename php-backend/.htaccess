@@ -1,7 +1,9 @@
-Options -Indexes
+# Block directory listings safely across LiteSpeed & Apache without requiring AllowOverride Options
+IndexIgnore *
+DirectoryIndex index.html
 
-# Block direct web access to server configuration, SQL schema, and internal files
-<FilesMatch "^(config\.php|schema\.sql|\.env.*|\.master\.key|composer\.(json|lock))$">
+# Block direct web access to server configuration, SQL schema, vault keys, and internal files
+<FilesMatch "^(config(\.local)?\.php|schema\.sql|\.env.*|\.master\.key|composer\.(json|lock)|.*\.enc)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
@@ -16,15 +18,18 @@ Options -Indexes
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
 </IfModule>
 
+<IfModule mod_setenvif.c>
+  SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+</IfModule>
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteBase /
 
   # Block direct access to internal PHP library and encrypted vault directories
-  RewriteRule ^api/_lib/ - [F,L]
-  RewriteRule ^vault/ - [F,L]
+  RewriteRule ^api/_lib(/|$) - [F,L,NC]
+  RewriteRule ^vault(/|$) - [F,L,NC]
 
-  # Pass Authorization header through Apache/FastCGI to PHP
+  # Pass Authorization header through LiteSpeed / Apache FastCGI / CGI to PHP
   RewriteCond %{HTTP:Authorization} .
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
@@ -32,6 +37,10 @@ Options -Indexes
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
+
+  # Do not rewrite missing API scripts or static asset paths to index.html
+  RewriteCond %{REQUEST_URI} !(?:^|/)api(?:/|$) [NC]
+  RewriteCond %{REQUEST_URI} !\.(?:js|mjs|css|map|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|json|php|enc)$ [NC]
 
   # React SPA client-side routing fallback
   RewriteRule ^ index.html [L]

@@ -5,7 +5,7 @@ SET NAMES utf8mb4;
 SET time_zone = '+00:00';
 
 CREATE TABLE IF NOT EXISTS `users` (
-  `email` VARCHAR(255) NOT NULL,
+  `email` VARCHAR(191) NOT NULL,
   `name` VARCHAR(160) NOT NULL,
   `phone` VARCHAR(40) NOT NULL DEFAULT '',
   `workspace_name` VARCHAR(200) DEFAULT NULL,
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS `users` (
 
 CREATE TABLE IF NOT EXISTS `sessions` (
   `token` VARCHAR(128) NOT NULL,
-  `user_email` VARCHAR(255) NOT NULL,
+  `user_email` VARCHAR(191) NOT NULL,
   `expires_at` BIGINT NOT NULL,
   `created_at` VARCHAR(40) NOT NULL,
   PRIMARY KEY (`token`),
@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS `sessions` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `auth_codes` (
-  `email` VARCHAR(255) NOT NULL,
+  `email` VARCHAR(191) NOT NULL,
   `code` VARCHAR(16) NOT NULL,
   `expires_at` BIGINT NOT NULL,
   PRIMARY KEY (`email`)
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS `rate_limits` (
 CREATE TABLE IF NOT EXISTS `inquiries` (
   `id` VARCHAR(64) NOT NULL,
   `name` VARCHAR(160) NOT NULL,
-  `email` VARCHAR(255) NOT NULL,
+  `email` VARCHAR(191) NOT NULL,
   `interest` VARCHAR(255) NOT NULL,
   `message` TEXT NOT NULL,
   `language` VARCHAR(16) NOT NULL DEFAULT 'en',
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS `inquiries` (
 CREATE TABLE IF NOT EXISTS `cases` (
   `id` VARCHAR(64) NOT NULL,
   `case_number` VARCHAR(64) NOT NULL,
-  `customer_email` VARCHAR(255) NOT NULL,
+  `customer_email` VARCHAR(191) NOT NULL,
   `customer_name` VARCHAR(160) NOT NULL,
   `title` VARCHAR(255) NOT NULL,
   `platform` VARCHAR(120) NOT NULL,
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS `cases` (
   `description` TEXT NOT NULL,
   `status` VARCHAR(40) NOT NULL DEFAULT 'submitted',
   `service_code` VARCHAR(64) DEFAULT NULL,
-  `assigned_to` VARCHAR(255) DEFAULT NULL,
+  `assigned_to` VARCHAR(191) DEFAULT NULL,
   `monitoring_enabled` TINYINT(1) NOT NULL DEFAULT 0,
   `last_monitored_at` VARCHAR(40) DEFAULT NULL,
   `mirrors_json` LONGTEXT DEFAULT NULL,
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS `case_evidence` (
   `file_size_bytes` INT DEFAULT NULL,
   `notes` TEXT DEFAULT NULL,
   `uploaded_by_role` ENUM('customer', 'staff') NOT NULL,
-  `uploaded_by_email` VARCHAR(255) NOT NULL,
+  `uploaded_by_email` VARCHAR(191) NOT NULL,
   `created_at` VARCHAR(40) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_ev_case` (`case_id`)
@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS `case_messages` (
   `id` VARCHAR(64) NOT NULL,
   `case_id` VARCHAR(64) NOT NULL,
   `sender_role` ENUM('customer', 'staff') NOT NULL,
-  `sender_email` VARCHAR(255) NOT NULL,
+  `sender_email` VARCHAR(191) NOT NULL,
   `message` TEXT NOT NULL,
   `created_at` VARCHAR(40) NOT NULL,
   PRIMARY KEY (`id`),
@@ -147,7 +147,7 @@ CREATE TABLE IF NOT EXISTS `case_verifications` (
 
 CREATE TABLE IF NOT EXISTS `notifications` (
   `id` VARCHAR(64) NOT NULL,
-  `user_email` VARCHAR(255) NOT NULL,
+  `user_email` VARCHAR(191) NOT NULL,
   `title` VARCHAR(255) NOT NULL,
   `body` TEXT NOT NULL,
   `is_read` TINYINT(1) NOT NULL DEFAULT 0,
@@ -161,7 +161,7 @@ CREATE TABLE IF NOT EXISTS `invoices` (
   `invoice_number` VARCHAR(64) NOT NULL,
   `case_id` VARCHAR(64) NOT NULL,
   `case_number` VARCHAR(64) NOT NULL,
-  `customer_email` VARCHAR(255) NOT NULL,
+  `customer_email` VARCHAR(191) NOT NULL,
   `service_code` VARCHAR(64) NOT NULL,
   `service_name` VARCHAR(255) NOT NULL,
   `amount_usd` DECIMAL(10, 2) NOT NULL,
@@ -176,14 +176,14 @@ CREATE TABLE IF NOT EXISTS `payments` (
   `id` VARCHAR(64) NOT NULL,
   `invoice_id` VARCHAR(64) NOT NULL,
   `invoice_number` VARCHAR(64) NOT NULL,
-  `customer_email` VARCHAR(255) NOT NULL,
+  `customer_email` VARCHAR(191) NOT NULL,
   `method` VARCHAR(32) NOT NULL,
   `reference` VARCHAR(160) NOT NULL,
   `amount_usd` DECIMAL(10, 2) NOT NULL,
   `status` ENUM('pending_review', 'approved', 'rejected') NOT NULL DEFAULT 'pending_review',
   `whatsapp_status` ENUM('none', 'opened', 'sent_confirmed') NOT NULL DEFAULT 'none',
   `admin_note` TEXT DEFAULT NULL,
-  `reviewed_by` VARCHAR(255) DEFAULT NULL,
+  `reviewed_by` VARCHAR(191) DEFAULT NULL,
   `reviewed_at` VARCHAR(40) DEFAULT NULL,
   `submitted_at` VARCHAR(40) NOT NULL,
   PRIMARY KEY (`id`),
@@ -194,7 +194,7 @@ CREATE TABLE IF NOT EXISTS `payments` (
 CREATE TABLE IF NOT EXISTS `support_tickets` (
   `id` VARCHAR(64) NOT NULL,
   `ticket_number` VARCHAR(64) NOT NULL,
-  `customer_email` VARCHAR(255) NOT NULL,
+  `customer_email` VARCHAR(191) NOT NULL,
   `subject` VARCHAR(255) NOT NULL,
   `category` VARCHAR(64) NOT NULL,
   `priority` VARCHAR(32) NOT NULL,
@@ -210,7 +210,7 @@ CREATE TABLE IF NOT EXISTS `support_messages` (
   `id` VARCHAR(64) NOT NULL,
   `ticket_id` VARCHAR(64) NOT NULL,
   `sender_role` ENUM('customer', 'staff') NOT NULL,
-  `sender_email` VARCHAR(255) NOT NULL,
+  `sender_email` VARCHAR(191) NOT NULL,
   `visibility` ENUM('customer', 'internal') NOT NULL DEFAULT 'customer',
   `message` TEXT NOT NULL,
   `created_at` VARCHAR(40) NOT NULL,
@@ -220,7 +220,7 @@ CREATE TABLE IF NOT EXISTS `support_messages` (
 
 CREATE TABLE IF NOT EXISTS `data_requests` (
   `id` VARCHAR(64) NOT NULL,
-  `user_email` VARCHAR(255) NOT NULL,
+  `user_email` VARCHAR(191) NOT NULL,
   `type` ENUM('export', 'deletion') NOT NULL,
   `notes` TEXT NOT NULL,
   `admin_note` TEXT DEFAULT NULL,
@@ -232,7 +232,7 @@ CREATE TABLE IF NOT EXISTS `data_requests` (
 
 CREATE TABLE IF NOT EXISTS `staff_members` (
   `id` VARCHAR(64) NOT NULL,
-  `email` VARCHAR(255) NOT NULL,
+  `email` VARCHAR(191) NOT NULL,
   `display_name` VARCHAR(160) NOT NULL,
   `role` ENUM('owner', 'admin', 'analyst', 'viewer') NOT NULL DEFAULT 'analyst',
   `status` ENUM('active', 'suspended') NOT NULL DEFAULT 'active',
@@ -242,7 +242,7 @@ CREATE TABLE IF NOT EXISTS `staff_members` (
 
 CREATE TABLE IF NOT EXISTS `staff_invitations` (
   `id` VARCHAR(64) NOT NULL,
-  `invited_email` VARCHAR(255) NOT NULL,
+  `invited_email` VARCHAR(191) NOT NULL,
   `role` ENUM('admin', 'analyst', 'viewer') NOT NULL DEFAULT 'analyst',
   `expires_at` VARCHAR(40) NOT NULL,
   `created_at` VARCHAR(40) NOT NULL,
@@ -251,10 +251,10 @@ CREATE TABLE IF NOT EXISTS `staff_invitations` (
 
 CREATE TABLE IF NOT EXISTS `platform_roles` (
   `id` VARCHAR(64) NOT NULL,
-  `email` VARCHAR(255) NOT NULL,
+  `email` VARCHAR(191) NOT NULL,
   `role` VARCHAR(40) NOT NULL,
   `status` ENUM('active', 'suspended') NOT NULL DEFAULT 'active',
-  `granted_by` VARCHAR(255) NOT NULL,
+  `granted_by` VARCHAR(191) NOT NULL,
   `created_at` VARCHAR(40) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_platform_role_email` (`email`)
@@ -262,7 +262,7 @@ CREATE TABLE IF NOT EXISTS `platform_roles` (
 
 CREATE TABLE IF NOT EXISTS `audit_logs` (
   `id` VARCHAR(64) NOT NULL,
-  `actor` VARCHAR(255) NOT NULL,
+  `actor` VARCHAR(191) NOT NULL,
   `actor_role` VARCHAR(64) NOT NULL DEFAULT 'anonymous',
   `action` VARCHAR(120) NOT NULL,
   `category` VARCHAR(48) NOT NULL DEFAULT 'system_modification',
@@ -395,7 +395,15 @@ INSERT IGNORE INTO `data_requests` (`id`, `user_email`, `type`, `notes`, `status
 
 INSERT IGNORE INTO `audit_logs` (`id`, `actor`, `actor_role`, `action`, `category`, `severity`, `outcome`, `entity_type`, `entity_id`, `organization_name`, `ip_address`, `user_agent`, `request_method`, `request_path`, `details_json`, `created_at`) VALUES
 ('aud-1', 'ops@fremove.com', 'operations_admin', 'payment_review_approved', 'payment_billing', 'info', 'success', 'payment', 'pay-1', 'Sara Studio Protection', '127.0.0.1', 'Seed', 'POST', '/api/platform/operations.php', '{"invoice_number":"INV-2026-1001","previous_status":"pending_review","new_status":"approved","amount_usd":150}', DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 4 DAY), '%Y-%m-%dT%H:%i:%s.000Z')),
-('aud-2', 'amina@fremove.com', 'case_manager', 'case_submitted_to_platform', 'case_workflow', 'info', 'success', 'case', 'FR-2026-1041', 'Sara Studio Protection', '127.0.0.1', 'Seed', 'POST', '/api/staff/case-submissions.php', '{"platform":"Instagram","external_reference":"IG-88412"}', DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY), '%Y-%m-%dT%H:%i:%s.000Z'));
+('aud-2', 'amina@fremove.com', 'case_manager', 'case_submitted_to_platform', 'case_workflow', 'info', 'success', 'case', 'FR-2026-1041', 'Sara Studio Protection', '127.0.0.1', 'Seed', 'POST', '/api/staff/case-submissions.php', '{"platform":"Instagram","external_reference":"IG-88412"}', DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY), '%Y-%m-%dT%H:%i:%s.000Z')),
+('aud-seed-03', 'ops@fremove.com', 'operations_admin', 'platform_role_granted', 'security_role', 'critical', 'success', 'platform_role', 'tariq@fremove.com', 'Full Remove Operations', '127.0.0.1', 'Seed', 'POST', '/api/platform/operations.php', '{"role":"auditor"}', DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 20 DAY), '%Y-%m-%dT%H:%i:%s.000Z')),
+('aud-seed-04', 'sara@example.com', 'customer', 'user_authenticated', 'auth', 'info', 'success', 'auth', 'customer', 'Sara Studio Protection', '185.94.210.14', 'Seed', 'POST', '/api/auth/verify.php', '{"method":"otp"}', DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 DAY), '%Y-%m-%dT%H:%i:%s.000Z')),
+('aud-seed-05', 'amina@fremove.com', 'case_manager', 'case_status_updated', 'case_workflow', 'info', 'success', 'case', 'FR-2026-1022', 'Sara Studio Protection', '127.0.0.1', 'Seed', 'POST', '/api/staff/case-action.php', '{"status":"resolved"}', DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 6 DAY), '%Y-%m-%dT%H:%i:%s.000Z')),
+('aud-seed-06', 'sara@example.com', 'customer', 'user_login_failed', 'auth', 'warning', 'failure', 'auth', 'sara@example.com', 'Sara Studio Protection', '185.94.210.14', 'Seed', 'POST', '/api/auth/verify.php', '{"reason":"expired_otp"}', DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 11 DAY), '%Y-%m-%dT%H:%i:%s.000Z')),
+('aud-seed-07', 'noor@example.com', 'customer', 'case_submitted', 'case_workflow', 'info', 'success', 'case', 'FR-2026-1040', 'Al-Mansoor Media', '94.200.45.88', 'Seed', 'POST', '/api/cases.php', '{"platform":"TikTok"}', DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 3 DAY), '%Y-%m-%dT%H:%i:%s.000Z')),
+('aud-seed-08', 'tariq@fremove.com', 'auditor', 'platform_permission_denied', 'security_role', 'warning', 'denied', 'platform_action', 'staff_role_updated', 'Central Operations', '82.132.214.19', 'Seed', 'POST', '/api/platform/operations.php', '{"required_permission":"write_roles"}', DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 9 DAY), '%Y-%m-%dT%H:%i:%s.000Z')),
+('aud-seed-09', 'ops@fremove.com', 'operations_admin', 'watchlist_sweep_completed', 'case_workflow', 'info', 'success', 'case', 'watchlist', 'Full Remove Operations', '127.0.0.1', 'Seed', 'POST', '/api/staff/watchlist-sweep.php', '{"checked":2}', DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 2 DAY), '%Y-%m-%dT%H:%i:%s.000Z')),
+('aud-seed-10', 'ops@fremove.com', 'operations_admin', 'user_sessions_revoked', 'deletion', 'critical', 'success', 'user', 'sara@example.com', 'Sara Studio Protection', '127.0.0.1', 'Seed', 'POST', '/api/platform/operations.php', '{"revoked_count":1}', DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 18 DAY), '%Y-%m-%dT%H:%i:%s.000Z'));
 
 INSERT IGNORE INTO `visitor_sessions` (`id`, `visitor_key`, `session_key`, `ip_address`, `country_code`, `region`, `city`, `device_type`, `browser`, `operating_system`, `referrer_domain`, `landing_page`, `last_page`, `page_views`, `inquiry_submitted`, `started_at`, `last_seen_at`) VALUES
 ('vis-1', 'v84f91a2', 's112c8e1', '185.94.210.14', 'IQ', 'Erbil', 'Erbil', 'desktop', 'Chrome 131', 'macOS', 'google.com', '/', '/#pricing', 4, 1, DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 14 MINUTE), '%Y-%m-%dT%H:%i:%s.000Z'), DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(), INTERVAL 2 MINUTE), '%Y-%m-%dT%H:%i:%s.000Z')),
