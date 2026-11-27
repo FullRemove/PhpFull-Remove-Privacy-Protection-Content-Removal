@@ -1,0 +1,31 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/_lib/bootstrap.php';
+require_once dirname(__DIR__) . '/_lib/domain.php';
+require_method('GET');
+
+$user = require_staff();
+$pdo = db();
+
+$cases = fetch_all_cases(false);
+$stats = compute_case_stats($cases);
+$inquiries = $pdo->query('SELECT * FROM inquiries ORDER BY created_at DESC')->fetchAll();
+$staff = $pdo->query('SELECT * FROM staff_members')->fetchAll();
+$invitations = $pdo->query('SELECT * FROM staff_invitations ORDER BY created_at DESC')->fetchAll();
+
+json_response([
+    'organization' => ['name' => 'Full Remove Operations'],
+    'current_role' => $user['role'],
+    'user' => $user,
+    'totals' => [
+        'total' => $stats['total'],
+        'open' => $stats['inProgress'],
+        'needs_information' => $stats['needsAttention'],
+        'resolved' => $stats['resolved'],
+    ],
+    'cases' => $cases,
+    'inquiries' => $inquiries,
+    'staff' => $staff,
+    'invitations' => $invitations,
+]);

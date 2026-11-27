@@ -1,0 +1,49 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Full Remove — Server Configuration (Hostinger PHP 8+ & MySQL)
+ *
+ * SECURITY:
+ * - Never expose this file to the browser (blocked via .htaccess and direct-access guard below).
+ * - Fill in your Hostinger MySQL credentials from hPanel -> Databases -> Management.
+ * - Keep GEMINI_API_KEY, VAULT_KEY, and SMTP_PASS strictly server-side here.
+ */
+
+if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === 'config.php') {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=utf-8');
+    exit('Direct access to config.php is forbidden.');
+}
+
+return [
+    // MySQL Database Credentials (Hostinger hPanel -> Databases)
+    'DB_HOST' => 'localhost',
+    'DB_PORT' => '3306',
+    'DB_NAME' => 'u000000000_fullremove',
+    'DB_USER' => 'u000000000_admin',
+    'DB_PASS' => '',
+    'DB_CHARSET' => 'utf8mb4',
+
+    // Server-side API Keys (never exposed to frontend JavaScript)
+    'GEMINI_API_KEY' => '',
+
+    // AES-256-GCM Evidence Vault Passphrase (recommended: 32+ random characters)
+    // If left blank, a random master key is automatically generated in /vault/.master.key
+    'VAULT_KEY' => '',
+
+    // Optional SMTP Settings for Email OTP Codes (Hostinger Email: smtp.hostinger.com:465)
+    'SMTP_HOST' => '',
+    'SMTP_PORT' => 465,
+    'SMTP_SECURE' => true,
+    'SMTP_USER' => '',
+    'SMTP_PASS' => '',
+    'FROM_EMAIL' => '',
+
+    // Set both to false before launching publicly in production
+    'ALLOW_DEMO_LOGIN' => true,
+    'ALLOW_DEV_LOGIN_CODE' => true,
+
+    // Encrypted evidence vault directory (absolute path or relative to public_html)
+    'VAULT_DIR' => __DIR__ . '/vault',
+];
