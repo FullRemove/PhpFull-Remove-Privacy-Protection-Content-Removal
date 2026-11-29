@@ -138,3 +138,74 @@ test('createZipArchiveFromDirectory preserves dotfiles like .htaccess at archive
 
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 });
+
+function readPngDimensions(filePath: string): { width: number; height: number } {
+  const buf = fs.readFileSync(filePath);
+  const pngSignature = '89504e470d0a1a0a';
+  assert.equal(buf.subarray(0, 8).toString('hex'), pngSignature, `${filePath} must be a valid PNG`);
+  assert.equal(buf.subarray(12, 16).toString('ascii'), 'IHDR', `${filePath} must have IHDR chunk`);
+  return {
+    width: buf.readUInt32BE(16),
+    height: buf.readUInt32BE(20),
+  };
+}
+
+test('public/manifest.json, PWA icons, and index.html metadata meet installability requirements', () => {
+  const publicDir = path.join(ROOT_DIR, 'public');
+  const manifestPath = path.join(publicDir, 'manifest.json');
+  assert.equal(fs.existsSync(manifestPath), true, 'public/manifest.json must exist');
+
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  assert.equal(manifest.id, '/');
+  assert.equal(manifest.start_url, '/');
+  assert.equal(manifest.scope, '/');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(typeof manifest.name === 'string' && manifest.name.length > 0);
+  assert.ok(
+    typeof manifest.short_name === 'string' &&
+      manifest.short_name.length > 0 &&
+      manifest.short_name.length <= 12,
+    'short_name should stay concise (<= 12 chars) to avoid home screen truncation'
+  );
+  assert.match(manifest.theme_color, /^#[0-9A-Fa-f]{6}$/);
+  assert.match(manifest.background_color, /^#[0-9A-Fa-f]{6}$/);
+
+  const icons: Array<{ src: string; sizes: string; type: string; purpose?: string }> = manifest.icons || [];
+  assert.ok(icons.length >= 5, 'manifest must define complete any + maskable icon entries');
+
+  for (const icon of icons) {
+    assert.ok(icon.src.startsWith('/'), `icon src must start with /: ${icon.src}`);
+    const rel = icon.src.replace(/^\/+/, '');
+    const iconFile = path.join(publicDir, rel);
+    assert.equal(fs.existsSync(iconFile), true, `Referenced icon file missing: public/${rel}`);
+    assert.notEqual(icon.purpose, 'any maskable', 'Never combine "any maskable" on one icon entry');
+    if (icon.type === 'image/png') {
+      const [wStr, hStr] = icon.sizes.split('x');
+      const dims = readPngDimensions(iconFile);
+      assert.equal(dims.width, Number(wStr), `Width mismatch for ${rel}`);
+      assert.equal(dims.height, Number(hStr), `Height mismatch for ${rel}`);
+    }
+  }
+
+  const anySizes = new Set(icons.filter((i) => i.purpose === 'any').map((i) => i.sizes));
+  const maskableSizes = new Set(icons.filter((i) => i.purpose === 'maskable').map((i) => i.sizes));
+  assert.ok(anySizes.has('192x192') && anySizes.has('512x512'), '192x192 and 512x512 "any" icons required');
+  assert.ok(
+    maskableSizes.has('192x192') && maskableSizes.has('512x512'),
+    '192x192 and 512x512 "maskable" icons required'
+  );
+
+  // Verify iOS apple-touch-icon.png (180x180 PNG) and index.html tags
+  const appleTouchPath = path.join(publicDir, 'apple-touch-icon.png');
+  assert.equal(fs.existsSync(appleTouchPath), true, 'public/apple-touch-icon.png must exist');
+  assert.deepEqual(readPngDimensions(appleTouchPath), { width: 180, height: 180 });
+
+  const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+  assert.ok(indexHtml.includes('<link rel="manifest" href="/manifest.json"'), 'index.html must link /manifest.json');
+  assert.ok(
+    indexHtml.includes('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"'),
+    'index.html must link 180x180 apple-touch-icon.png'
+  );
+  assert.ok(indexHtml.includes('name="theme-color"'), 'index.html must set theme-color');
+});
+

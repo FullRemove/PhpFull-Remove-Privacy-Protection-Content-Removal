@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { SITE_TRANSLATIONS, type LangCode } from '../data/translations';
 import { BrandLogoMark } from './BrandLogoMark';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface LandingHeaderProps {
   lang: LangCode;
@@ -111,6 +112,8 @@ export function LandingHeader({
             ))}
           </div>
 
+          <PWAInstallButton lang={lang} compact />
+
           <button
             type="button"
             onClick={() => onNavigate('/login')}
@@ -174,16 +177,19 @@ export function LandingHeader({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  onNavigate('/login');
-                }}
-                className="rounded-lg bg-[#07142B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0E2448] cursor-pointer"
-              >
-                {copy.nav.getStarted}
-              </button>
+              <div className="flex items-center gap-2">
+                <PWAInstallButton lang={lang} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onNavigate('/login');
+                  }}
+                  className="rounded-lg bg-[#07142B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0E2448] cursor-pointer"
+                >
+                  {copy.nav.getStarted}
+                </button>
+              </div>
             </div>
           </div>
         </div>

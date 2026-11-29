@@ -80,7 +80,8 @@
     "3526b964974a79594c9bbe8c5e122b2ecf713ba475527664": "ops@fremove.com",
     "f52fc00c0d29e4792dd962898948b1f6c33fe63fee6b7994": "ops@fremove.com",
     "d5dd7d72c3f1f85e0d6bc8e2183dc242514d55d05d2bdc0d": "sara@example.com",
-    "4b68162f4ad3d24d0a3f9c007c9f011c311e8519730c8fde": "sara@example.com"
+    "4b68162f4ad3d24d0a3f9c007c9f011c311e8519730c8fde": "sara@example.com",
+    "b0012ce296ed7dbcebde8f79ed4e81aa3f7a1b8db8c89dfb": "ops@fremove.com"
   },
   "authCodes": {},
   "inquiries": [
@@ -633,6 +634,18 @@
     }
   ],
   "auditLog": [
+    {
+      "id": "aud-949dfc2b",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:27:54.236Z"
+    },
     {
       "id": "aud-65e8204c",
       "actor": "sara@example.com",
@@ -1934,6 +1947,82 @@
     }
   ],
   "visitorSessions": [
+    {
+      "id": "vis-e32d1b9c",
+      "visitor_key": "v-7vli49nc",
+      "session_key": "s-avh2ndli",
+      "ip_address": "127.0.0.1",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Linux",
+      "referrer_domain": "Direct",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 1,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-29T16:28:15.549Z",
+      "last_seen_at": "2026-11-29T16:28:15.549Z"
+    },
+    {
+      "id": "vis-203bb4d9",
+      "visitor_key": "v-p5bsqmep",
+      "session_key": "s-t2wba2le",
+      "ip_address": "127.0.0.1",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Linux",
+      "referrer_domain": "Direct",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 1,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-29T16:27:01.397Z",
+      "last_seen_at": "2026-11-29T16:27:01.397Z"
+    },
+    {
+      "id": "vis-eccbe023",
+      "visitor_key": "v-nvpwqje9",
+      "session_key": "s-a1ydlyyd",
+      "ip_address": "127.0.0.1",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Linux",
+      "referrer_domain": "Direct",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 1,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-29T16:20:19.459Z",
+      "last_seen_at": "2026-11-29T16:20:19.459Z"
+    },
+    {
+      "id": "vis-853ecf62",
+      "visitor_key": "v-6etgk79b",
+      "session_key": "s-tjdcyfw1",
+      "ip_address": "127.0.0.1",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Linux",
+      "referrer_domain": "Direct",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 1,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-29T16:19:27.948Z",
+      "last_seen_at": "2026-11-29T16:19:27.948Z"
+    },
     {
       "id": "vis-e57fca8b",
       "visitor_key": "v-xuv7lto5",

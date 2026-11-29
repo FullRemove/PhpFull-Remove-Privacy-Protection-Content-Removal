@@ -50,6 +50,7 @@ import { generateSingleCaseCertificatePdfBlob, triggerBlobDownload } from '../li
 import { AuditActivityChartSection } from './AuditActivityChartSection';
 import { BrandLogoMark } from './BrandLogoMark';
 import { PortalLanguageSwitcher } from './PortalLanguageSwitcher';
+import { PWAInstallButton } from './PWAInstallButton';
 import { QuickJumpModal } from './QuickJumpModal';
 import { TakedownNoticeModal } from './TakedownNoticeModal';
 
@@ -777,6 +778,7 @@ export function StaffPage({
                 ⌘K
               </kbd>
             </button>
+            <PWAInstallButton lang={lang} compact />
             {onChangeLang && <PortalLanguageSwitcher lang={lang} onChange={onChangeLang} />}
             <button
               type="button"

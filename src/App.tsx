@@ -8,6 +8,8 @@ import { StaffPage } from './components/StaffPage';
 import { PlatformOpsPage } from './components/PlatformOpsPage';
 import { LegalPage } from './components/LegalPage';
 import { PublicVerifyPage } from './components/PublicVerifyPage';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 
 function normalizePath(pathname: string): string {
   const clean = pathname.replace(/\.html$/, '');
@@ -80,8 +82,16 @@ export default function App() {
     }
   };
 
+  let content = (
+    <LandingPage
+      lang={lang}
+      onChangeLang={handleLanguageChange}
+      onNavigate={navigate}
+    />
+  );
+
   if (route === '/login') {
-    return (
+    content = (
       <LoginPage
         lang={lang}
         onChangeLang={handleLanguageChange}
@@ -97,50 +107,40 @@ export default function App() {
         }}
       />
     );
-  }
-
-  if (route === '/workspace') {
-    return (
+  } else if (route === '/workspace') {
+    content = (
       <WorkspacePage
         lang={lang}
         onChangeLang={handleLanguageChange}
         onNavigate={navigate}
       />
     );
-  }
-
-  if (route === '/staff') {
-    return (
+  } else if (route === '/staff') {
+    content = (
       <StaffPage
         lang={lang}
         onChangeLang={handleLanguageChange}
         onNavigate={navigate}
       />
     );
-  }
-
-  if (route === '/platform-ops') {
-    return (
+  } else if (route === '/platform-ops') {
+    content = (
       <PlatformOpsPage
         lang={lang}
         onChangeLang={handleLanguageChange}
         onNavigate={navigate}
       />
     );
-  }
-
-  if (route === '/verify') {
-    return (
+  } else if (route === '/verify') {
+    content = (
       <PublicVerifyPage
         lang={lang}
         onChangeLang={handleLanguageChange}
         onNavigate={navigate}
       />
     );
-  }
-
-  if (route === '/privacy') {
-    return (
+  } else if (route === '/privacy') {
+    content = (
       <LegalPage
         mode="privacy"
         lang={lang}
@@ -148,10 +148,8 @@ export default function App() {
         onNavigate={navigate}
       />
     );
-  }
-
-  if (route === '/terms') {
-    return (
+  } else if (route === '/terms') {
+    content = (
       <LegalPage
         mode="terms"
         lang={lang}
@@ -162,10 +160,10 @@ export default function App() {
   }
 
   return (
-    <LandingPage
-      lang={lang}
-      onChangeLang={handleLanguageChange}
-      onNavigate={navigate}
-    />
+    <>
+      <PWAInstallPrompt lang={lang} />
+      {content}
+      <OfflineIndicator lang={lang} />
+    </>
   );
 }

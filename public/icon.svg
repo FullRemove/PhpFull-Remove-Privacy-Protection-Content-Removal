@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="fr-ring" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#07142B" />
+      <stop offset="52%" stop-color="#0B4EA2" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+    <linearGradient id="fr-shield" x1="12%" y1="90%" x2="88%" y2="10%">
+      <stop offset="0%" stop-color="#07142B" />
+      <stop offset="55%" stop-color="#0B4EA2" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+  </defs>
+  <circle cx="256" cy="256" r="232" fill="#FFFFFF" stroke="url(#fr-ring)" stroke-width="32" />
+  <path
+    d="M256 88 400 144v96c0 92-56 156-144 192-88-36-144-100-144-192v-96l144-56Z"
+    fill="url(#fr-shield)"
+  />
+  <path
+    d="M256 128 360 168v72c0 70.4-41.6 121.6-104 150.4-62.4-28.8-104-80-104-150.4v-72l104-40Z"
+    fill="#FFFFFF"
+  />
+  <path
+    d="M204 252 240 288l76-80"
+    fill="none"
+    stroke="url(#fr-shield)"
+    stroke-width="34"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M96 320c64 24 216-16 328-136"
+    fill="none"
+    stroke="#22D3EE"
+    stroke-width="20"
+    stroke-linecap="round"
+  />
+</svg>

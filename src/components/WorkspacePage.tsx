@@ -90,6 +90,7 @@ import {
   PrintableCertificateModal,
   triggerCertificatePrint,
 } from './PrintableCertificateModal';
+import { PWAInstallButton } from './PWAInstallButton';
 import { QuickJumpModal } from './QuickJumpModal';
 import { RemovalConfirmedBadge, RemovalSealIcon } from './RemovalSuccessAnimation';
 import { WorkspaceAlertBell, WorkspaceToastStack } from './WorkspaceAlertCenter';
@@ -1334,6 +1335,7 @@ export function WorkspacePage({
                 ⌘K
               </kbd>
             </button>
+            <PWAInstallButton lang={lang} compact />
             {onChangeLang && <PortalLanguageSwitcher lang={lang} onChange={onChangeLang} />}
             {data && (
               <WorkspaceAlertBell
