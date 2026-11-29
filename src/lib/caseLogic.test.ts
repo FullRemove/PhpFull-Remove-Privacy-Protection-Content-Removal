@@ -56,13 +56,17 @@ import {
   isCaseRemovedTransition,
   isPublicHttpUrlSafe,
   isReappearedSweepFinding,
+  MAX_EVIDENCE_FILE_BYTES,
+  MAX_KYC_FILE_BYTES,
   mergeActivityEventsIdempotent,
   mergeWorkspaceToastAlerts,
+  normalizeKycStatus,
   pickDefaultActiveCaseForUpload,
   resolveAuditEventCategoryKey,
   resolveAuditEventSeverity,
   resolveCaseActivityVisualStatus,
   sanitizeAuditEntryForStaff,
+  sanitizeUploadFilename,
   SERVICE_PACKAGES,
   summarizeAuditDailySeries,
   summarizeCaseActivityLog,
@@ -70,6 +74,7 @@ import {
   validateCaseInput,
   validateEvidenceUploadFile,
   validateInquiryInput,
+  validateKycUploadFile,
   validateRecheckRequestInput,
   type AuditEventRecord,
   type InvoiceRecord,
@@ -1363,13 +1368,37 @@ test('validateEvidenceUploadFile, deriveDefaultEvidenceTitle, and pickDefaultAct
     extension: 'png',
   });
 
+  const mp4Ok = validateEvidenceUploadFile({
+    name: 'deepfake-clip.mp4',
+    type: 'video/mp4',
+    size: 18 * 1024 * 1024,
+  });
+  assert.deepEqual(mp4Ok, {
+    ok: true,
+    kind: 'video',
+    normalizedMime: 'video/mp4',
+    extension: 'mp4',
+  });
+
+  const webmOk = validateEvidenceUploadFile({
+    name: 'extortion-chat.webm',
+    type: '',
+    size: 4 * 1024 * 1024,
+  });
+  assert.deepEqual(webmOk, {
+    ok: true,
+    kind: 'video',
+    normalizedMime: 'video/webm',
+    extension: 'webm',
+  });
+
   assert.deepEqual(
     validateEvidenceUploadFile({ name: 'script.exe', type: 'application/x-msdownload', size: 1000 }),
     { ok: false, reason: 'unsupported_type' }
   );
 
   assert.deepEqual(
-    validateEvidenceUploadFile({ name: 'huge.png', type: 'image/png', size: 4 * 1024 * 1024 }),
+    validateEvidenceUploadFile({ name: 'huge.mp4', type: 'video/mp4', size: MAX_EVIDENCE_FILE_BYTES + 1 }),
     { ok: false, reason: 'file_too_large' }
   );
 
@@ -1746,3 +1775,278 @@ test('sanitizeAuditEntryForStaff and filterStaffAuditEntriesByActorOrAction filt
   );
 });
 
+test('buildReappearanceAlertEmail escapes HTML payloads and strips header control characters', async () => {
+  const { buildReappearanceAlertEmail } = await import('./caseLogic.ts');
+  const payload = buildReappearanceAlertEmail({
+    caseNumber: 'FR-2026-9999\r\nBcc: evil@attacker.com',
+    title: 'Fake Account <script>alert(1)</script>',
+    platform: 'Instagram',
+    sourceUrl: 'https://instagram.com/fake-user?x=<img onerror=alert(1)>',
+    previousStatus: 'resolved',
+    diagnosticNote: 'HTTP 200 OK',
+    checkedAt: '2026-11-28T12:00:00.000Z',
+  });
+
+  assert.equal(/[\r\n]/.test(payload.subject), false, 'subject must not contain CR/LF');
+  assert.equal(payload.subject.includes('FR-2026-9999'), true);
+  assert.equal(payload.html.includes('<script>'), false, 'HTML must escape script tags');
+  assert.equal(payload.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), true);
+  assert.equal(payload.text.includes('https://instagram.com/fake-user'), true);
+});
+
+test('resolveWatchlistAlertRecipients deduplicates and validates customer, assignee, and staff alert emails', async () => {
+  const { resolveWatchlistAlertRecipients } = await import('./caseLogic.ts');
+
+  const withConfigured = resolveWatchlistAlertRecipients({
+    customerEmail: 'Sara@Client.com ',
+    assignedTo: 'amina@fremove.com',
+    configuredAlertEmails: 'sara@client.com, alerts@fremove.com, not-an-email, ops@fremove.com',
+    fallbackStaffEmails: ['fallback@fremove.com'],
+  });
+  assert.deepEqual(withConfigured, [
+    'sara@client.com',
+    'amina@fremove.com',
+    'alerts@fremove.com',
+    'ops@fremove.com',
+  ]);
+
+  const withFallback = resolveWatchlistAlertRecipients({
+    customerEmail: 'sara@client.com',
+    assignedTo: '',
+    configuredAlertEmails: '',
+    fallbackStaffEmails: ['owner@fremove.com', 'sara@client.com', 'bad-email'],
+  });
+  assert.deepEqual(withFallback, ['sara@client.com', 'owner@fremove.com']);
+});
+
+test('extractLookupHostname normalizes public domains, handles ccSLDs, and blocks private/internal targets', async () => {
+  const { extractLookupHostname } = await import('./caseLogic.ts');
+
+  const std = extractLookupHostname('https://Shop.Fake-Brand.COM:8443/checkout?x=1');
+  assert.equal(std.ok, true);
+  assert.equal(std.hostname, 'shop.fake-brand.com');
+  assert.equal(std.registrableDomain, 'fake-brand.com');
+
+  const uk = extractLookupHostname('portal.impersonator.co.uk');
+  assert.equal(uk.ok, true);
+  assert.equal(uk.hostname, 'portal.impersonator.co.uk');
+  assert.equal(uk.registrableDomain, 'impersonator.co.uk');
+
+  for (const blocked of [
+    'localhost',
+    'http://127.0.0.1/admin',
+    'http://169.254.169.254/latest/meta-data',
+    'https://192.168.1.10',
+    'service.internal',
+    'printer.local',
+    '1.1.1.1',
+    '',
+  ]) {
+    assert.equal(extractLookupHostname(blocked).ok, false, `Expected ${blocked} to be rejected`);
+  }
+});
+
+test('parseRdapDomainResponse and parseRdapIpResponse extract registrar, IANA ID, nameservers, ASN, and abuse contacts', async () => {
+  const { parseRdapDomainResponse, parseRdapIpResponse } = await import('./caseLogic.ts');
+
+  const domainParsed = parseRdapDomainResponse({
+    status: ['clientTransferProhibited'],
+    nameservers: [{ ldhName: 'NS1.CLOUDFLARE.COM.' }, { ldhName: 'ns2.cloudflare.com' }],
+    links: [
+      {
+        rel: 'related',
+        type: 'application/rdap+json',
+        href: 'https://rdap.example-registrar.com/domain/fake-brand.com',
+      },
+    ],
+    entities: [
+      {
+        roles: ['registrar'],
+        publicIds: [{ type: 'IANA Registrar ID', identifier: '146' }],
+        vcardArray: ['vcard', [['fn', {}, 'text', 'Example Registrar LLC']]],
+        entities: [
+          {
+            roles: ['abuse'],
+            vcardArray: [
+              'vcard',
+              [
+                ['email', {}, 'text', 'ABUSE@Example-Registrar.com'],
+                ['tel', {}, 'uri', 'tel:+1.4805058877'],
+              ],
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(domainParsed.registrarName, 'Example Registrar LLC');
+  assert.equal(domainParsed.registrarIanaId, '146');
+  assert.equal(domainParsed.registrarAbuseEmail, 'abuse@example-registrar.com');
+  assert.equal(domainParsed.registrarAbusePhone, '+1.4805058877');
+  assert.deepEqual(domainParsed.nameservers, ['ns1.cloudflare.com', 'ns2.cloudflare.com']);
+  assert.equal(domainParsed.relatedRdapUrl, 'https://rdap.example-registrar.com/domain/fake-brand.com');
+
+  const ipParsed = parseRdapIpResponse({
+    name: 'CLOUDFLARENET',
+    country: 'us',
+    arin_originas0_originautnums: [13335],
+    entities: [
+      {
+        roles: ['abuse'],
+        vcardArray: [
+          'vcard',
+          [
+            ['fn', {}, 'text', 'Abuse'],
+            ['org', {}, 'text', 'Cloudflare, Inc.'],
+            ['email', {}, 'text', 'abuse@cloudflare.com'],
+          ],
+        ],
+      },
+    ],
+  });
+
+  assert.equal(ipParsed.ipAsn, 'AS13335');
+  assert.equal(ipParsed.ipCountry, 'US');
+  assert.equal(ipParsed.hostingAbuseEmail, 'abuse@cloudflare.com');
+  assert.equal(ipParsed.ipOrg, 'Cloudflare, Inc. (CLOUDFLARENET)');
+});
+
+test('findRdapBaseUrlFromDnsBootstrap and findRdapBaseUrlFromIpBootstrap resolve authoritative IANA RDAP endpoints', async () => {
+  const { findRdapBaseUrlFromDnsBootstrap, findRdapBaseUrlFromIpBootstrap } = await import('./caseLogic.ts');
+
+  const dnsBootstrap = {
+    services: [
+      [['kg'], ['http://rdap.cctld.kg/']],
+      [['com', 'net'], ['https://rdap.verisign.com/com/v1']],
+      [['org'], ['https://rdap.publicinterestregistry.org/rdap/']],
+    ],
+  };
+
+  assert.equal(
+    findRdapBaseUrlFromDnsBootstrap('.COM', dnsBootstrap),
+    'https://rdap.verisign.com/com/v1/'
+  );
+  assert.equal(
+    findRdapBaseUrlFromDnsBootstrap('org', dnsBootstrap),
+    'https://rdap.publicinterestregistry.org/rdap/'
+  );
+  assert.equal(findRdapBaseUrlFromDnsBootstrap('kg', dnsBootstrap), null);
+  assert.equal(findRdapBaseUrlFromDnsBootstrap('invalidtld', dnsBootstrap), null);
+
+  const ipBootstrap = {
+    services: [
+      [['104.0.0.0/8', '8.0.0.0/8'], ['https://rdap.arin.net/registry']],
+      [['104.16.0.0/12'], ['https://rdap.custom-rir.example/rdap/']],
+      [['185.0.0.0/8'], ['https://rdap.db.ripe.net/']],
+    ],
+  };
+
+  assert.equal(
+    findRdapBaseUrlFromIpBootstrap('104.16.133.229', ipBootstrap),
+    'https://rdap.custom-rir.example/rdap/'
+  );
+  assert.equal(
+    findRdapBaseUrlFromIpBootstrap('185.94.210.14', ipBootstrap),
+    'https://rdap.db.ripe.net/'
+  );
+  assert.equal(findRdapBaseUrlFromIpBootstrap('999.1.1.1', ipBootstrap), null);
+  assert.equal(findRdapBaseUrlFromIpBootstrap('2001:db8::1', ipBootstrap), null);
+});
+
+test('generateTakedownNoticePacket injects RDAP/DNS registrar, ASN, nameservers, and abuse contacts into notice', async () => {
+  const sampleCase = {
+    id: 'case-web-1',
+    case_number: 'FR-2026-2001',
+    customer_email: 'brand@example.com',
+    customer_name: 'Brand Co',
+    title: 'Fake brand storefront',
+    platform: 'Website / Domain',
+    source_url: 'https://fake-brand-login.com',
+    complaint_type: 'impersonation' as const,
+    description: 'Cloned site collecting customer credentials.',
+    status: 'reviewing' as const,
+    submitted_at: '2026-11-28T00:00:00.000Z',
+    updated_at: '2026-11-28T00:00:00.000Z',
+    evidence: [],
+    activity: [],
+    messages: [],
+    submissions: [],
+    verifications: [],
+  };
+
+  const packet = generateTakedownNoticePacket({
+    caseItem: sampleCase,
+    customerName: 'Brand Co',
+    customerEmail: 'brand@example.com',
+    targetChannel: 'registrar_whois',
+    domainIntel: {
+      ok: true,
+      domain: 'fake-brand-login.com',
+      registrableDomain: 'fake-brand-login.com',
+      registrarName: 'Example Registrar LLC',
+      registrarIanaId: '146',
+      registrarAbuseEmail: 'abuse@example-registrar.com',
+      registrarAbusePhone: '+1.4805058877',
+      nameservers: ['ns1.cloudflare.com', 'ns2.cloudflare.com'],
+      resolvedIps: ['104.21.10.2'],
+      ipAsn: 'AS13335',
+      ipOrg: 'Cloudflare, Inc.',
+      ipCountry: 'US',
+      hostingAbuseEmail: 'abuse@cloudflare.com',
+      allAbuseEmails: ['abuse@example-registrar.com', 'abuse@cloudflare.com'],
+      rdapSourceUrl: 'https://rdap.org/domain/fake-brand-login.com',
+      ipRdapSourceUrl: 'https://rdap.org/ip/104.21.10.2',
+      statusFlags: ['clientTransferProhibited'],
+      checkedAt: '2026-11-28T12:00:00.000Z',
+    },
+  });
+
+  assert.equal(packet.channelHint.includes('Example Registrar LLC'), true);
+  assert.equal(packet.channelHint.includes('abuse@example-registrar.com'), true);
+  assert.equal(packet.body.includes('1B. NETWORK & REGISTRAR INTELLIGENCE (RDAP / DNS)'), true);
+  assert.equal(packet.body.includes('IANA #146'), true);
+  assert.equal(packet.body.includes('AS13335'), true);
+  assert.equal(packet.body.includes('abuse@cloudflare.com'), true);
+  assert.equal(packet.body.includes('ns1.cloudflare.com, ns2.cloudflare.com'), true);
+});
+
+test('classifyPreviewFileKind supports video clips and validateKycUploadFile / normalizeKycStatus / sanitizeUploadFilename enforce KYC security rules', () => {
+  assert.equal(classifyPreviewFileKind('video/mp4', 'deepfake.mp4'), 'video');
+  assert.equal(classifyPreviewFileKind('', 'screenrec.MOV'), 'video');
+  assert.equal(classifyPreviewFileKind('video/webm', 'clip.webm'), 'video');
+
+  assert.deepEqual(
+    validateKycUploadFile({ name: 'passport.pdf', type: 'application/pdf', size: 2_000_000 }, 'id_document'),
+    {
+      ok: true,
+      kind: 'pdf',
+      normalizedMime: 'application/pdf',
+      extension: 'pdf',
+    }
+  );
+  assert.deepEqual(
+    validateKycUploadFile({ name: 'selfie.webp', type: 'image/webp', size: 500_000 }, 'face_photo'),
+    {
+      ok: true,
+      kind: 'image',
+      normalizedMime: 'image/webp',
+      extension: 'webp',
+    }
+  );
+  assert.deepEqual(
+    validateKycUploadFile({ name: 'selfie.pdf', type: 'application/pdf', size: 500_000 }, 'face_photo'),
+    { ok: false, reason: 'unsupported_type' }
+  );
+  assert.deepEqual(
+    validateKycUploadFile({ name: 'too-big-id.jpg', type: 'image/jpeg', size: MAX_KYC_FILE_BYTES + 1 }, 'id_document'),
+    { ok: false, reason: 'file_too_large' }
+  );
+
+  assert.equal(normalizeKycStatus('verified'), 'verified');
+  assert.equal(normalizeKycStatus('REJECTED'), 'rejected');
+  assert.equal(normalizeKycStatus('anything_else'), 'pending');
+
+  assert.equal(sanitizeUploadFilename('../../evil/passport (scan).pdf'), 'passport__scan_.pdf');
+  assert.equal(sanitizeUploadFilename('..', 'fallback.bin'), 'fallback.bin');
+});

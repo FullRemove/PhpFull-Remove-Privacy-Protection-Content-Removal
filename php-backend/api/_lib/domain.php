@@ -700,7 +700,84 @@ function convert_inquiry_to_case(array $inq, string $actorEmail): array
     return fetch_case_by_id($caseId, false) ?? [];
 }
 
-function execute_watchlist_sweep(string $actorEmail, ?array $targetIds = null): array
+function build_reappearance_alert_email(array $caseRow, array $probe): array
+{
+    $caseNumber = str_replace(["\r", "\n"], '', trim((string) ($caseRow['case_number'] ?? 'CASE')));
+    $title = str_replace(["\r", "\n"], ' ', trim((string) ($caseRow['title'] ?? 'Monitored Content')));
+    $platform = trim((string) ($caseRow['platform'] ?? 'Platform'));
+    $sourceUrl = trim((string) ($caseRow['source_url'] ?? ''));
+    $previousStatus = str_replace('_', ' ', (string) ($caseRow['status'] ?? 'resolved'));
+    $diagnostic = trim((string) ($probe['diagnostic_note'] ?? 'URL returned accessible HTTP status'));
+    $checkedAt = iso_now();
+
+    $esc = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+    $subject = "[Full Remove Watchlist Alert] {$caseNumber}: Previously removed content may be back online";
+
+    $html = '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #FCA5A5;border-radius:12px;background:#FFFFFF;color:#041E4A;">'
+        . '<p style="font-size:12px;font-weight:700;letter-spacing:0.06em;color:#B91C1C;margin:0 0 8px;">FULL REMOVE · WATCHLIST REAPPEARANCE ALERT</p>'
+        . '<h2 style="margin:0 0 12px;font-size:20px;color:#041E4A;">Monitored URL detected active again</h2>'
+        . '<p style="font-size:14px;line-height:1.55;color:#334155;margin:0 0 16px;">Automated watchlist monitoring checked case <strong>' . $esc($caseNumber) . '</strong> (previously marked <em>' . $esc($previousStatus) . '</em>) and found that the reported URL appears accessible again.</p>'
+        . '<div style="padding:14px 16px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;margin-bottom:16px;font-size:13px;line-height:1.6;color:#1E293B;">'
+        . '<div><strong>Case:</strong> ' . $esc($caseNumber) . ' — ' . $esc($title) . '</div>'
+        . '<div><strong>Platform:</strong> ' . $esc($platform) . '</div>'
+        . '<div><strong>Monitored URL:</strong> ' . $esc($sourceUrl) . '</div>'
+        . '<div><strong>Probe Result:</strong> ' . $esc($diagnostic) . '</div>'
+        . '<div><strong>Checked (UTC):</strong> ' . $esc($checkedAt) . '</div>'
+        . '</div>'
+        . '<p style="font-size:13px;line-height:1.5;color:#475569;margin:0;">Log in to your Full Remove portal to review the verification probe and initiate a follow-up takedown or re-check.</p>'
+        . '</div>';
+
+    return [
+        'subject' => $subject,
+        'html' => $html,
+    ];
+}
+
+function resolve_watchlist_alert_recipients(array $caseRow): array
+{
+    $candidates = [];
+    if (!empty($caseRow['customer_email'])) {
+        $candidates[] = strtolower(trim((string) $caseRow['customer_email']));
+    }
+    if (!empty($caseRow['assigned_to'])) {
+        $candidates[] = strtolower(trim((string) $caseRow['assigned_to']));
+    }
+
+    $configuredRaw = trim((string) cfg('ALERT_STAFF_EMAILS', ''));
+    if ($configuredRaw !== '') {
+        foreach (explode(',', $configuredRaw) as $em) {
+            $clean = strtolower(trim($em));
+            if ($clean !== '') {
+                $candidates[] = $clean;
+            }
+        }
+    } else {
+        try {
+            $pdo = db();
+            $rows = $pdo->query(
+                "SELECT email FROM staff_members WHERE status = 'active' AND role IN ('owner', 'admin')"
+            )->fetchAll();
+            foreach ($rows as $r) {
+                $clean = strtolower(trim((string) ($r['email'] ?? '')));
+                if ($clean !== '') {
+                    $candidates[] = $clean;
+                }
+            }
+        } catch (Throwable) {
+            // Ignore fallback staff lookup error
+        }
+    }
+
+    $unique = [];
+    foreach ($candidates as $email) {
+        if (validate_email_addr($email) && !in_array($email, $unique, true)) {
+            $unique[] = $email;
+        }
+    }
+    return $unique;
+}
+
+function execute_watchlist_sweep(string $actorEmail, ?array $targetIds = null, bool $sendEmailAlerts = true, int $limit = 20): array
 {
     $pdo = db();
     $rows = $pdo->query('SELECT * FROM cases WHERE monitoring_enabled = 1 ORDER BY submitted_at DESC')->fetchAll();
@@ -708,9 +785,13 @@ function execute_watchlist_sweep(string $actorEmail, ?array $targetIds = null): 
         $idMap = array_flip(array_map('strval', $targetIds));
         $rows = array_values(array_filter($rows, static fn($r) => isset($idMap[$r['id']])));
     }
-    $watched = array_slice($rows, 0, 20);
+    $safeLimit = max(1, min(50, $limit));
+    $watched = array_slice($rows, 0, $safeLimit);
     $now = iso_now();
     $results = [];
+    $emailsSentCount = 0;
+    $emailErrorsCount = 0;
+    $smtpReady = $sendEmailAlerts && is_smtp_configured();
 
     $insVer = $pdo->prepare(
         'INSERT INTO case_verifications (id, case_id, result, checked_url, notes, checked_at)
@@ -734,12 +815,52 @@ function execute_watchlist_sweep(string $actorEmail, ?array $targetIds = null): 
         ]);
         $updCase->execute([$now, $now, $c['id']]);
 
+        $caseEmailsSent = 0;
         if ($reappearedAlert) {
             add_notification(
                 (string) $c['customer_email'],
                 'Watchlist alert on ' . $c['case_number'],
                 'Automated check detected the link may still be accessible (' . $probe['diagnostic_note'] . ').'
             );
+
+            if ($smtpReady) {
+                $emailPayload = build_reappearance_alert_email($c, $probe);
+                $recipients = resolve_watchlist_alert_recipients($c);
+                $deliveredRecipients = [];
+                foreach ($recipients as $recipient) {
+                    try {
+                        if (send_smtp_email_if_configured($recipient, $emailPayload['subject'], $emailPayload['html'])) {
+                            $emailsSentCount++;
+                            $caseEmailsSent++;
+                            $deliveredRecipients[] = $recipient;
+                        }
+                    } catch (Throwable $mailErr) {
+                        $emailErrorsCount++;
+                        error_log('[Full Remove Cron Alert] Failed sending to ' . $recipient . ': ' . $mailErr->getMessage());
+                    }
+                }
+                if ($caseEmailsSent > 0) {
+                    write_audit_log(
+                        $actorEmail,
+                        'watchlist_reappearance_alerted',
+                        'case',
+                        (string) $c['case_number'],
+                        get_customer_workspace_name((string) $c['customer_email']),
+                        [
+                            'previous_status' => $previousStatus,
+                            'result' => $resultType,
+                            'http_status' => $probe['http_status'],
+                            'emails_sent' => $caseEmailsSent,
+                            'recipients' => $deliveredRecipients,
+                        ],
+                        [
+                            'category' => 'case_workflow',
+                            'severity' => 'warning',
+                            'outcome' => 'success',
+                        ]
+                    );
+                }
+            }
         }
 
         $results[] = [
@@ -751,10 +872,15 @@ function execute_watchlist_sweep(string $actorEmail, ?array $targetIds = null): 
             'httpStatus' => $probe['http_status'],
             'diagnosticNote' => $probe['diagnostic_note'],
             'reappearedAlert' => $reappearedAlert,
+            'emailAlertSent' => $caseEmailsSent > 0,
         ];
     }
 
     $summary = summarize_watchlist_sweep($results);
+    $summary['emailsSentCount'] = $emailsSentCount;
+    $summary['emailErrorsCount'] = $emailErrorsCount;
+    $summary['smtpConfigured'] = is_smtp_configured();
+
     record_audit(
         $actorEmail,
         'watchlist_sweep_completed',
@@ -767,6 +893,8 @@ function execute_watchlist_sweep(string $actorEmail, ?array $targetIds = null): 
     return [
         'summary' => $summary,
         'results' => $results,
+        'emails_sent' => $emailsSentCount,
+        'email_errors' => $emailErrorsCount,
         'checked_at' => $now,
     ];
 }
@@ -802,5 +930,787 @@ function compute_platform_analytics_breakdown(array $cases): array
         'byStatus' => $mapEntries($byStatus),
         'byPlatform' => $mapEntries($byPlatform),
         'byComplaintType' => $mapEntries($byComplaint),
+    ];
+}
+
+function extract_lookup_hostname(string $rawInput): array
+{
+    $trimmed = trim($rawInput);
+    if ($trimmed === '' || preg_match('/\s/', $trimmed)) {
+        return ['ok' => false, 'error' => 'Enter a valid public domain name or http(s) URL.'];
+    }
+
+    $candidateUrl = preg_match('/^[a-z][a-z0-9+.-]*:\/\//i', $trimmed) ? $trimmed : ('https://' . $trimmed);
+    $guard = is_public_http_url_safe($candidateUrl);
+    if (empty($guard['ok']) || empty($guard['url']) || empty($guard['host'])) {
+        return ['ok' => false, 'error' => $guard['error'] ?? 'Target domain is not valid or public.'];
+    }
+
+    $host = rtrim(strtolower((string) $guard['host']), '.');
+    if ($host === '' || !str_contains($host, '.') || preg_match('/^[0-9.]+$/', $host) || str_contains($host, ':')) {
+        return ['ok' => false, 'error' => 'Please enter a valid public domain hostname (for example, fake-brand.com).'];
+    }
+    foreach (['.internal', '.arpa', '.home', '.lan'] as $suffix) {
+        if (str_ends_with($host, $suffix)) {
+            return ['ok' => false, 'error' => 'Internal and reserved domain suffixes are blocked.'];
+        }
+    }
+    if (!preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/', $host)) {
+        return ['ok' => false, 'error' => 'Hostname contains invalid domain characters.'];
+    }
+
+    $multiPartSuffixes = [
+        'co.uk', 'org.uk', 'me.uk', 'ac.uk', 'gov.uk',
+        'com.au', 'net.au', 'org.au', 'co.jp', 'or.jp', 'ne.jp',
+        'com.br', 'com.tr', 'co.za', 'com.iq', 'net.iq', 'org.iq',
+        'edu.iq', 'gov.iq', 'co.in', 'com.mx', 'com.cn', 'com.sg',
+        'co.nz', 'com.my', 'com.pk',
+    ];
+    $labels = explode('.', $host);
+    $registrable = $host;
+    if (count($labels) >= 3) {
+        $lastTwo = $labels[count($labels) - 2] . '.' . $labels[count($labels) - 1];
+        if (in_array($lastTwo, $multiPartSuffixes, true)) {
+            $registrable = implode('.', array_slice($labels, -3));
+        } else {
+            $registrable = $lastTwo;
+        }
+    }
+
+    return [
+        'ok' => true,
+        'hostname' => $host,
+        'registrableDomain' => $registrable,
+    ];
+}
+
+function fetch_rdap_json_safe(string $startUrl, int $maxRedirects = 3): ?array
+{
+    if (!function_exists('curl_init')) {
+        return null;
+    }
+
+    $currentUrl = $startUrl;
+    for ($hop = 0; $hop <= $maxRedirects; $hop++) {
+        $guard = is_public_http_url_safe($currentUrl);
+        if (empty($guard['ok']) || empty($guard['url'])) {
+            return null;
+        }
+        $scheme = strtolower((string) (@parse_url($guard['url'], PHP_URL_SCHEME) ?? ''));
+        if ($scheme !== 'https') {
+            return null;
+        }
+
+        $ch = curl_init($guard['url']);
+        if ($ch === false) {
+            return null;
+        }
+
+        $redirectLocation = '';
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_TIMEOUT => 7,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_HTTPHEADER => [
+                'Accept: application/rdap+json, application/json',
+            ],
+            CURLOPT_USERAGENT => 'FullRemove-DomainIntel/1.0 (+https://www.fremove.com)',
+            CURLOPT_HEADERFUNCTION => static function ($curl, $headerLine) use (&$redirectLocation) {
+                if (stripos($headerLine, 'location:') === 0) {
+                    $redirectLocation = trim(substr($headerLine, 9));
+                }
+                return strlen($headerLine);
+            },
+        ]);
+
+        $body = curl_exec($ch);
+        $errno = curl_errno($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+
+        if ($errno !== 0) {
+            return null;
+        }
+
+        if ($status >= 300 && $status < 400) {
+            if ($redirectLocation === '') {
+                return null;
+            }
+            if (preg_match('/^https?:\/\//i', $redirectLocation)) {
+                $currentUrl = $redirectLocation;
+            } elseif (str_starts_with($redirectLocation, '/')) {
+                $p = @parse_url($guard['url']);
+                $currentUrl = ($p['scheme'] ?? 'https') . '://' . ($p['host'] ?? '') . $redirectLocation;
+            } else {
+                return null;
+            }
+            continue;
+        }
+
+        if ($status < 200 || $status >= 300 || !is_string($body) || strlen($body) > 512 * 1024) {
+            return null;
+        }
+
+        $decoded = json_decode($body, true);
+        if (!is_array($decoded)) {
+            return null;
+        }
+
+        return ['data' => $decoded, 'finalUrl' => $guard['url']];
+    }
+
+    return null;
+}
+
+function collect_rdap_entities_recursive($entities): array
+{
+    $collected = [];
+    if (!is_array($entities)) {
+        return $collected;
+    }
+    foreach ($entities as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+        $collected[] = $item;
+        if (!empty($item['entities']) && is_array($item['entities'])) {
+            foreach (collect_rdap_entities_recursive($item['entities']) as $child) {
+                $collected[] = $child;
+            }
+        }
+    }
+    return $collected;
+}
+
+function extract_rdap_vcard_field($vcardArray, string $fieldName): ?string
+{
+    if (!is_array($vcardArray) || count($vcardArray) < 2 || !is_array($vcardArray[1])) {
+        return null;
+    }
+    foreach ($vcardArray[1] as $prop) {
+        if (!is_array($prop) || count($prop) < 4) {
+            continue;
+        }
+        if (strtolower((string) ($prop[0] ?? '')) !== $fieldName) {
+            continue;
+        }
+        $raw = $prop[3] ?? null;
+        if (is_string($raw) && trim($raw) !== '') {
+            return trim(str_replace(["\r", "\n", "\0"], ' ', $raw));
+        }
+        if (is_array($raw)) {
+            $parts = array_filter(array_map('strval', $raw), static fn($v) => trim($v) !== '');
+            if (!empty($parts)) {
+                return trim(str_replace(["\r", "\n", "\0"], ' ', implode(' ', $parts)));
+            }
+        }
+    }
+    return null;
+}
+
+function extract_rdap_vcard_emails($vcardArray): array
+{
+    $emails = [];
+    if (!is_array($vcardArray) || count($vcardArray) < 2 || !is_array($vcardArray[1])) {
+        return $emails;
+    }
+    foreach ($vcardArray[1] as $prop) {
+        if (!is_array($prop) || count($prop) < 4) {
+            continue;
+        }
+        if (strtolower((string) ($prop[0] ?? '')) !== 'email') {
+            continue;
+        }
+        $val = strtolower(trim(str_replace(["\r", "\n", "\0"], '', (string) ($prop[3] ?? ''))));
+        if (validate_email_addr($val) && !in_array($val, $emails, true)) {
+            $emails[] = $val;
+        }
+    }
+    return $emails;
+}
+
+function parse_rdap_domain_response(?array $data): array
+{
+    $empty = [
+        'registrarName' => null,
+        'registrarIanaId' => null,
+        'registrarAbuseEmail' => null,
+        'registrarAbusePhone' => null,
+        'nameservers' => [],
+        'statusFlags' => [],
+        'relatedRdapUrl' => null,
+    ];
+    if (!is_array($data)) {
+        return $empty;
+    }
+
+    $nameservers = [];
+    if (!empty($data['nameservers']) && is_array($data['nameservers'])) {
+        foreach ($data['nameservers'] as $ns) {
+            if (!is_array($ns)) continue;
+            $ldh = rtrim(strtolower(trim((string) ($ns['ldhName'] ?? ''))), '.');
+            if ($ldh !== '' && !in_array($ldh, $nameservers, true)) {
+                $nameservers[] = $ldh;
+            }
+        }
+    }
+
+    $statusFlags = [];
+    if (!empty($data['status']) && is_array($data['status'])) {
+        foreach ($data['status'] as $st) {
+            if (is_string($st) && trim($st) !== '') {
+                $statusFlags[] = trim($st);
+            }
+        }
+    }
+
+    $relatedRdapUrl = null;
+    if (!empty($data['links']) && is_array($data['links'])) {
+        foreach ($data['links'] as $l) {
+            if (!is_array($l)) continue;
+            $rel = strtolower((string) ($l['rel'] ?? ''));
+            $href = trim((string) ($l['href'] ?? ''));
+            $type = strtolower((string) ($l['type'] ?? ''));
+            if ($rel === 'related' && str_starts_with($href, 'https://') && (str_contains($type, 'rdap') || str_contains($href, '/domain/'))) {
+                $relatedRdapUrl = $href;
+                break;
+            }
+        }
+    }
+
+    $allEntities = collect_rdap_entities_recursive($data['entities'] ?? []);
+    $registrarName = null;
+    $registrarIanaId = null;
+    $registrarAbuseEmail = null;
+    $registrarAbusePhone = null;
+
+    foreach ($allEntities as $ent) {
+        $roles = array_map(static fn($r) => strtolower((string) $r), is_array($ent['roles'] ?? null) ? $ent['roles'] : []);
+        $emails = extract_rdap_vcard_emails($ent['vcardArray'] ?? null);
+
+        if (in_array('registrar', $roles, true)) {
+            if ($registrarName === null) {
+                $registrarName = extract_rdap_vcard_field($ent['vcardArray'] ?? null, 'fn')
+                    ?? extract_rdap_vcard_field($ent['vcardArray'] ?? null, 'org');
+            }
+            if ($registrarIanaId === null && !empty($ent['publicIds']) && is_array($ent['publicIds'])) {
+                foreach ($ent['publicIds'] as $pid) {
+                    if (!is_array($pid)) continue;
+                    if (str_contains(strtolower((string) ($pid['type'] ?? '')), 'iana') && !empty($pid['identifier'])) {
+                        $registrarIanaId = trim((string) $pid['identifier']);
+                        break;
+                    }
+                }
+            }
+            if ($registrarAbuseEmail === null && !empty($emails) && in_array('abuse', $roles, true)) {
+                $registrarAbuseEmail = $emails[0];
+            }
+        }
+
+        if (in_array('abuse', $roles, true)) {
+            if ($registrarAbuseEmail === null && !empty($emails)) {
+                $registrarAbuseEmail = $emails[0];
+            }
+            if ($registrarAbusePhone === null) {
+                $tel = extract_rdap_vcard_field($ent['vcardArray'] ?? null, 'tel');
+                if ($tel !== null) {
+                    $registrarAbusePhone = trim((string) preg_replace('/^tel:/i', '', $tel));
+                }
+            }
+        }
+    }
+
+    if ($registrarAbuseEmail === null) {
+        foreach ($allEntities as $ent) {
+            $roles = array_map(static fn($r) => strtolower((string) $r), is_array($ent['roles'] ?? null) ? $ent['roles'] : []);
+            if (!in_array('registrar', $roles, true)) continue;
+            $emails = extract_rdap_vcard_emails($ent['vcardArray'] ?? null);
+            if (!empty($emails)) {
+                foreach ($emails as $em) {
+                    if (str_contains($em, 'abuse')) {
+                        $registrarAbuseEmail = $em;
+                        break 2;
+                    }
+                }
+                $registrarAbuseEmail = $emails[0];
+                break;
+            }
+        }
+    }
+
+    return [
+        'registrarName' => $registrarName,
+        'registrarIanaId' => $registrarIanaId,
+        'registrarAbuseEmail' => $registrarAbuseEmail,
+        'registrarAbusePhone' => $registrarAbusePhone,
+        'nameservers' => $nameservers,
+        'statusFlags' => $statusFlags,
+        'relatedRdapUrl' => $relatedRdapUrl,
+    ];
+}
+
+function parse_rdap_ip_response(?array $data): array
+{
+    if (!is_array($data)) {
+        return ['ipAsn' => null, 'ipOrg' => null, 'ipCountry' => null, 'hostingAbuseEmail' => null, 'allEmails' => []];
+    }
+
+    $ipAsn = null;
+    if (!empty($data['arin_originas0_originautnums']) && is_array($data['arin_originas0_originautnums'])) {
+        $first = trim((string) ($data['arin_originas0_originautnums'][0] ?? ''));
+        if ($first !== '') {
+            $ipAsn = str_starts_with(strtoupper($first), 'AS') ? strtoupper($first) : 'AS' . $first;
+        }
+    } elseif (!empty($data['asn'])) {
+        $raw = trim((string) $data['asn']);
+        if ($raw !== '') {
+            $ipAsn = str_starts_with(strtoupper($raw), 'AS') ? strtoupper($raw) : 'AS' . $raw;
+        }
+    }
+
+    $netName = is_string($data['name'] ?? null) ? trim($data['name']) : '';
+    $ipCountry = is_string($data['country'] ?? null) ? strtoupper(trim($data['country'])) : null;
+
+    $allEntities = collect_rdap_entities_recursive($data['entities'] ?? []);
+    $ipOrg = null;
+    $hostingAbuseEmail = null;
+    $allEmails = [];
+    $genericRoles = ['abuse', 'admin', 'noc', 'technical', 'hostmaster', 'security', 'postmaster'];
+    $pickEntityOrg = static function ($vcard) use ($genericRoles): ?string {
+        $orgVal = extract_rdap_vcard_field($vcard, 'org');
+        $fnVal = extract_rdap_vcard_field($vcard, 'fn');
+        if ($fnVal !== null && !in_array(strtolower($fnVal), $genericRoles, true)) {
+            return $fnVal;
+        }
+        if ($orgVal !== null) {
+            return $orgVal;
+        }
+        if ($fnVal !== null && !in_array(strtolower($fnVal), $genericRoles, true)) {
+            return $fnVal;
+        }
+        return null;
+    };
+
+    foreach ($allEntities as $ent) {
+        $roles = array_map(static fn($r) => strtolower((string) $r), is_array($ent['roles'] ?? null) ? $ent['roles'] : []);
+        $emails = extract_rdap_vcard_emails($ent['vcardArray'] ?? null);
+        foreach ($emails as $em) {
+            if (!in_array($em, $allEmails, true)) {
+                $allEmails[] = $em;
+            }
+        }
+
+        if (in_array('registrant', $roles, true) && $ipOrg === null) {
+            $ipOrg = $pickEntityOrg($ent['vcardArray'] ?? null);
+        }
+
+        if (in_array('abuse', $roles, true)) {
+            if ($hostingAbuseEmail === null && !empty($emails)) {
+                foreach ($emails as $em) {
+                    if (str_contains($em, 'abuse')) {
+                        $hostingAbuseEmail = $em;
+                        break;
+                    }
+                }
+                if ($hostingAbuseEmail === null) {
+                    $hostingAbuseEmail = $emails[0];
+                }
+            }
+            if ($ipOrg === null) {
+                $ipOrg = $pickEntityOrg($ent['vcardArray'] ?? null);
+            }
+        } elseif ($ipOrg === null && (in_array('technical', $roles, true) || in_array('noc', $roles, true) || in_array('administrative', $roles, true))) {
+            $ipOrg = $pickEntityOrg($ent['vcardArray'] ?? null);
+        }
+    }
+
+    if ($hostingAbuseEmail === null && !empty($allEmails)) {
+        foreach ($allEmails as $em) {
+            if (str_contains($em, 'abuse')) {
+                $hostingAbuseEmail = $em;
+                break;
+            }
+        }
+        if ($hostingAbuseEmail === null) {
+            $hostingAbuseEmail = $allEmails[0];
+        }
+    }
+
+    if ($ipOrg === null && $netName !== '') {
+        $ipOrg = $netName;
+    } elseif ($ipOrg !== null && $netName !== '' && !str_contains(strtolower($ipOrg), strtolower($netName))) {
+        $ipOrg = $ipOrg . ' (' . $netName . ')';
+    }
+
+    return [
+        'ipAsn' => $ipAsn,
+        'ipOrg' => $ipOrg,
+        'ipCountry' => $ipCountry,
+        'hostingAbuseEmail' => $hostingAbuseEmail,
+        'allEmails' => $allEmails,
+    ];
+}
+
+function lookup_asn_via_dns_cymru(string $ipv4): ?string
+{
+    $parts = explode('.', trim($ipv4));
+    if (count($parts) !== 4) {
+        return null;
+    }
+    $queryName = $parts[3] . '.' . $parts[2] . '.' . $parts[1] . '.' . $parts[0] . '.origin.asn.cymru.com';
+    $records = @dns_get_record($queryName, DNS_TXT);
+    if (!is_array($records)) {
+        return null;
+    }
+    foreach ($records as $rec) {
+        $txt = trim((string) ($rec['txt'] ?? ''));
+        if ($txt === '') continue;
+        $firstPipe = trim(explode('|', $txt)[0] ?? '');
+        $digits = preg_replace('/[^0-9]/', '', explode(' ', $firstPipe)[0] ?? '');
+        if ($digits !== '') {
+            return 'AS' . $digits;
+        }
+    }
+    return null;
+}
+
+function find_rdap_base_url_from_dns_bootstrap(string $tld, ?array $bootstrapJson): ?string
+{
+    $cleanTld = ltrim(strtolower(trim($tld)), '.');
+    if ($cleanTld === '' || !is_array($bootstrapJson) || !is_array($bootstrapJson['services'] ?? null)) {
+        return null;
+    }
+    foreach ($bootstrapJson['services'] as $entry) {
+        if (!is_array($entry) || count($entry) < 2) continue;
+        $tlds = is_array($entry[0] ?? null) ? $entry[0] : [];
+        $urls = is_array($entry[1] ?? null) ? $entry[1] : [];
+        $matched = false;
+        foreach ($tlds as $t) {
+            if (strtolower(trim((string) $t)) === $cleanTld) {
+                $matched = true;
+                break;
+            }
+        }
+        if ($matched) {
+            foreach ($urls as $u) {
+                if (is_string($u) && str_starts_with($u, 'https://')) {
+                    return str_ends_with($u, '/') ? $u : ($u . '/');
+                }
+            }
+        }
+    }
+    return null;
+}
+
+function find_rdap_base_url_from_ip_bootstrap(string $ip, ?array $bootstrapJson): ?string
+{
+    if (!filter_var(trim($ip), FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        return null;
+    }
+    if (!is_array($bootstrapJson) || !is_array($bootstrapJson['services'] ?? null)) {
+        return null;
+    }
+    $targetPacked = @inet_pton(trim($ip));
+    if ($targetPacked === false || strlen($targetPacked) !== 4) {
+        return null;
+    }
+    $targetInt = (int) unpack('N', $targetPacked)[1];
+
+    $bestMaskBits = -1;
+    $bestUrl = null;
+    foreach ($bootstrapJson['services'] as $entry) {
+        if (!is_array($entry) || count($entry) < 2) continue;
+        $cidrs = is_array($entry[0] ?? null) ? $entry[0] : [];
+        $urls = is_array($entry[1] ?? null) ? $entry[1] : [];
+        $httpsUrl = null;
+        foreach ($urls as $u) {
+            if (is_string($u) && str_starts_with($u, 'https://')) {
+                $httpsUrl = $u;
+                break;
+            }
+        }
+        if ($httpsUrl === null) continue;
+
+        foreach ($cidrs as $cidr) {
+            $parts = explode('/', trim((string) $cidr));
+            if (count($parts) !== 2) continue;
+            $netPacked = @inet_pton($parts[0]);
+            if ($netPacked === false || strlen($netPacked) !== 4) continue;
+            if (!ctype_digit($parts[1])) continue;
+            $prefixLen = (int) $parts[1];
+            if ($prefixLen < 0 || $prefixLen > 32) continue;
+
+            $netInt = (int) unpack('N', $netPacked)[1];
+            $mask = $prefixLen === 0 ? 0 : ((0xFFFFFFFF << (32 - $prefixLen)) & 0xFFFFFFFF);
+            if (($targetInt & $mask) === ($netInt & $mask) && $prefixLen > $bestMaskBits) {
+                $bestMaskBits = $prefixLen;
+                $bestUrl = str_ends_with($httpsUrl, '/') ? $httpsUrl : ($httpsUrl . '/');
+            }
+        }
+    }
+    return $bestUrl;
+}
+
+function get_iana_rdap_bootstrap_cached(string $kind): ?array
+{
+    $url = $kind === 'dns'
+        ? 'https://data.iana.org/rdap/dns.json'
+        : 'https://data.iana.org/rdap/ipv4.json';
+    $cacheFile = rtrim(sys_get_temp_dir(), '/\\') . '/fullremove_iana_rdap_' . ($kind === 'dns' ? 'dns' : 'ipv4') . '.json';
+
+    if (is_file($cacheFile) && (time() - (int) @filemtime($cacheFile)) < 43200) {
+        $raw = @file_get_contents($cacheFile);
+        if (is_string($raw) && $raw !== '') {
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+    }
+
+    $fetched = fetch_rdap_json_safe($url, 2);
+    if ($fetched !== null && is_array($fetched['data'] ?? null)) {
+        @file_put_contents($cacheFile, json_encode($fetched['data']));
+        return $fetched['data'];
+    }
+
+    if (is_file($cacheFile)) {
+        $raw = @file_get_contents($cacheFile);
+        if (is_string($raw) && $raw !== '') {
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+    }
+    return null;
+}
+
+function resolve_authoritative_domain_rdap(string $registrableDomain): ?array
+{
+    $parts = explode('.', strtolower($registrableDomain));
+    $tld = (string) end($parts);
+    $dnsBootstrap = get_iana_rdap_bootstrap_cached('dns');
+    $fromBootstrap = $dnsBootstrap ? find_rdap_base_url_from_dns_bootstrap($tld, $dnsBootstrap) : null;
+    $fallbackMap = [
+        'com' => 'https://rdap.verisign.com/com/v1/',
+        'net' => 'https://rdap.verisign.com/net/v1/',
+        'org' => 'https://rdap.publicinterestregistry.org/rdap/',
+        'info' => 'https://rdap.identitydigital.services/rdap/',
+        'biz' => 'https://rdap.nic.biz/',
+        'io' => 'https://rdap.nic.io/',
+        'co' => 'https://rdap.nic.co/',
+        'xyz' => 'https://rdap.centralnic.com/xyz/',
+    ];
+    $candidates = array_values(array_unique(array_filter([
+        $fromBootstrap,
+        $fallbackMap[$tld] ?? null,
+        'https://rdap.org/',
+    ])));
+
+    foreach ($candidates as $base) {
+        $url = (str_ends_with($base, '/') ? $base : ($base . '/')) . 'domain/' . rawurlencode($registrableDomain);
+        $res = fetch_rdap_json_safe($url);
+        if ($res !== null) {
+            return $res;
+        }
+    }
+    return null;
+}
+
+function resolve_authoritative_ip_rdap(string $ipAddress): ?array
+{
+    $bootstrapBase = null;
+    if (filter_var($ipAddress, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        $ipBootstrap = get_iana_rdap_bootstrap_cached('ipv4');
+        if ($ipBootstrap) {
+            $bootstrapBase = find_rdap_base_url_from_ip_bootstrap($ipAddress, $ipBootstrap);
+        }
+    }
+    $candidates = array_values(array_unique(array_filter([
+        $bootstrapBase,
+        'https://rdap.arin.net/registry/',
+        'https://rdap.db.ripe.net/',
+        'https://rdap.apnic.net/',
+        'https://rdap.org/',
+    ])));
+
+    foreach ($candidates as $base) {
+        $url = (str_ends_with($base, '/') ? $base : ($base . '/')) . 'ip/' . rawurlencode($ipAddress);
+        $res = fetch_rdap_json_safe($url);
+        if ($res !== null) {
+            return $res;
+        }
+    }
+    return null;
+}
+
+function lookup_domain_intel_safe(string $rawTarget): array
+{
+    $checkedAt = iso_now();
+    $parsed = extract_lookup_hostname($rawTarget);
+    if (empty($parsed['ok']) || empty($parsed['hostname']) || empty($parsed['registrableDomain'])) {
+        return [
+            'ok' => false,
+            'domain' => '',
+            'registrableDomain' => '',
+            'registrarName' => null,
+            'registrarIanaId' => null,
+            'registrarAbuseEmail' => null,
+            'registrarAbusePhone' => null,
+            'nameservers' => [],
+            'resolvedIps' => [],
+            'ipAsn' => null,
+            'ipOrg' => null,
+            'ipCountry' => null,
+            'hostingAbuseEmail' => null,
+            'allAbuseEmails' => [],
+            'rdapSourceUrl' => null,
+            'ipRdapSourceUrl' => null,
+            'statusFlags' => [],
+            'checkedAt' => $checkedAt,
+            'error' => $parsed['error'] ?? 'Invalid target domain.',
+        ];
+    }
+
+    $domain = (string) $parsed['hostname'];
+    $registrableDomain = (string) $parsed['registrableDomain'];
+
+    $resolvedIps = [];
+    $ipv4First = null;
+    $aRecords = @dns_get_record($domain, DNS_A);
+    if (is_array($aRecords)) {
+        foreach ($aRecords as $rec) {
+            $ip = trim((string) ($rec['ip'] ?? ''));
+            if ($ip !== '' && !is_private_or_reserved_ip($ip) && !in_array($ip, $resolvedIps, true)) {
+                $resolvedIps[] = $ip;
+                if ($ipv4First === null) {
+                    $ipv4First = $ip;
+                }
+            }
+        }
+    }
+    if (empty($resolvedIps)) {
+        $fallbackIps = @gethostbynamel($domain);
+        if (is_array($fallbackIps)) {
+            foreach ($fallbackIps as $ip) {
+                if (!is_private_or_reserved_ip($ip) && !in_array($ip, $resolvedIps, true)) {
+                    $resolvedIps[] = $ip;
+                    if ($ipv4First === null) {
+                        $ipv4First = $ip;
+                    }
+                }
+            }
+        }
+    }
+    $aaaaRecords = @dns_get_record($domain, DNS_AAAA);
+    if (is_array($aaaaRecords)) {
+        foreach ($aaaaRecords as $rec) {
+            $ipv6 = trim((string) ($rec['ipv6'] ?? ''));
+            if ($ipv6 !== '' && !is_private_or_reserved_ip($ipv6) && !in_array($ipv6, $resolvedIps, true)) {
+                $resolvedIps[] = $ipv6;
+            }
+        }
+    }
+    $resolvedIps = array_slice($resolvedIps, 0, 8);
+
+    $dnsNs = [];
+    foreach (array_unique([$domain, $registrableDomain]) as $nsHost) {
+        $nsRecords = @dns_get_record($nsHost, DNS_NS);
+        if (is_array($nsRecords)) {
+            foreach ($nsRecords as $rec) {
+                $targetNs = rtrim(strtolower(trim((string) ($rec['target'] ?? ''))), '.');
+                if ($targetNs !== '' && !in_array($targetNs, $dnsNs, true)) {
+                    $dnsNs[] = $targetNs;
+                }
+            }
+        }
+    }
+
+    $rdapSourceUrl = null;
+    $rdapParsed = parse_rdap_domain_response(null);
+    $domainRdap = resolve_authoritative_domain_rdap($registrableDomain);
+    if ($domainRdap !== null) {
+        $rdapSourceUrl = $domainRdap['finalUrl'];
+        $rdapParsed = parse_rdap_domain_response($domainRdap['data']);
+        if (($rdapParsed['registrarAbuseEmail'] === null || $rdapParsed['registrarName'] === null) && !empty($rdapParsed['relatedRdapUrl'])) {
+            $relFetch = fetch_rdap_json_safe((string) $rdapParsed['relatedRdapUrl']);
+            if ($relFetch !== null) {
+                $relParsed = parse_rdap_domain_response($relFetch['data']);
+                $rdapParsed['registrarName'] = $relParsed['registrarName'] ?? $rdapParsed['registrarName'];
+                $rdapParsed['registrarIanaId'] = $relParsed['registrarIanaId'] ?? $rdapParsed['registrarIanaId'];
+                $rdapParsed['registrarAbuseEmail'] = $relParsed['registrarAbuseEmail'] ?? $rdapParsed['registrarAbuseEmail'];
+                $rdapParsed['registrarAbusePhone'] = $relParsed['registrarAbusePhone'] ?? $rdapParsed['registrarAbusePhone'];
+                if (!empty($relParsed['nameservers'])) {
+                    $rdapParsed['nameservers'] = $relParsed['nameservers'];
+                }
+                if (!empty($relParsed['statusFlags'])) {
+                    $rdapParsed['statusFlags'] = $relParsed['statusFlags'];
+                }
+            }
+        }
+    }
+
+    foreach ($rdapParsed['nameservers'] as $ns) {
+        if (!in_array($ns, $dnsNs, true)) {
+            $dnsNs[] = $ns;
+        }
+    }
+    $nameservers = array_slice($dnsNs, 0, 8);
+
+    $ipAsn = null;
+    $ipOrg = null;
+    $ipCountry = null;
+    $hostingAbuseEmail = null;
+    $ipRdapSourceUrl = null;
+    $ipEmails = [];
+
+    if (!empty($resolvedIps[0])) {
+        $ipRdap = resolve_authoritative_ip_rdap((string) $resolvedIps[0]);
+        if ($ipRdap !== null) {
+            $ipRdapSourceUrl = $ipRdap['finalUrl'];
+            $parsedIp = parse_rdap_ip_response($ipRdap['data']);
+            $ipAsn = $parsedIp['ipAsn'];
+            $ipOrg = $parsedIp['ipOrg'];
+            $ipCountry = $parsedIp['ipCountry'];
+            $hostingAbuseEmail = $parsedIp['hostingAbuseEmail'];
+            $ipEmails = $parsedIp['allEmails'];
+        }
+        if ($ipAsn === null && $ipv4First !== null) {
+            $ipAsn = lookup_asn_via_dns_cymru($ipv4First);
+        }
+    }
+
+    $allAbuseEmails = [];
+    $emailCandidates = array_merge(
+        [$rdapParsed['registrarAbuseEmail'], $hostingAbuseEmail],
+        array_values(array_filter($ipEmails, static fn($e) => str_contains($e, 'abuse')))
+    );
+    foreach ($emailCandidates as $candidate) {
+        if (is_string($candidate) && validate_email_addr($candidate) && !in_array($candidate, $allAbuseEmails, true)) {
+            $allAbuseEmails[] = $candidate;
+        }
+    }
+
+    return [
+        'ok' => true,
+        'domain' => $domain,
+        'registrableDomain' => $registrableDomain,
+        'registrarName' => $rdapParsed['registrarName'],
+        'registrarIanaId' => $rdapParsed['registrarIanaId'],
+        'registrarAbuseEmail' => $rdapParsed['registrarAbuseEmail'],
+        'registrarAbusePhone' => $rdapParsed['registrarAbusePhone'],
+        'nameservers' => $nameservers,
+        'resolvedIps' => $resolvedIps,
+        'ipAsn' => $ipAsn,
+        'ipOrg' => $ipOrg,
+        'ipCountry' => $ipCountry,
+        'hostingAbuseEmail' => $hostingAbuseEmail,
+        'allAbuseEmails' => $allAbuseEmails,
+        'rdapSourceUrl' => $rdapSourceUrl,
+        'ipRdapSourceUrl' => $ipRdapSourceUrl,
+        'statusFlags' => array_slice($rdapParsed['statusFlags'], 0, 6),
+        'checkedAt' => $checkedAt,
     ];
 }

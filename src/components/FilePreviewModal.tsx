@@ -23,7 +23,8 @@ export interface StagedEvidencePreviewFile {
   fileName: string;
   mimeType: string;
   fileSizeBytes: number;
-  base64Content: string;
+  objectUrl?: string;
+  base64Content?: string;
   title?: string;
   category?: string;
 }
@@ -55,8 +56,8 @@ export function FilePreviewModal({
     [file]
   );
 
-  const pdfBlobUrl = useMemo(() => {
-    if (!isOpen || !file || kind !== 'pdf' || !file.base64Content) return null;
+  const generatedPdfBlobUrl = useMemo(() => {
+    if (!isOpen || !file || kind !== 'pdf' || file.objectUrl || !file.base64Content) return null;
     try {
       const binary = atob(file.base64Content);
       const bytes = new Uint8Array(binary.length);
@@ -72,11 +73,11 @@ export function FilePreviewModal({
 
   useEffect(() => {
     return () => {
-      if (pdfBlobUrl) {
-        URL.revokeObjectURL(pdfBlobUrl);
+      if (generatedPdfBlobUrl) {
+        URL.revokeObjectURL(generatedPdfBlobUrl);
       }
     };
-  }, [pdfBlobUrl]);
+  }, [generatedPdfBlobUrl]);
 
   useEffect(() => {
     setZoomed(false);
@@ -95,7 +96,7 @@ export function FilePreviewModal({
   }, [isOpen, onClose]);
 
   const textPreview = useMemo(() => {
-    if (!isOpen || !file || kind !== 'text') return null;
+    if (!isOpen || !file || kind !== 'text' || !file.base64Content) return null;
     const raw = decodeBase64ToUtf8Preview(file.base64Content);
     if (
       (file.mimeType === 'application/json' || file.fileName.toLowerCase().endsWith('.json')) &&
@@ -113,9 +114,18 @@ export function FilePreviewModal({
 
   if (!isOpen || !file) return null;
 
-  const imageDataUrl =
+  const imageSrc =
     kind === 'image'
-      ? `data:${file.mimeType || 'image/png'};base64,${file.base64Content}`
+      ? file.objectUrl ||
+        (file.base64Content ? `data:${file.mimeType || 'image/png'};base64,${file.base64Content}` : '')
+      : '';
+
+  const pdfSrc = kind === 'pdf' ? file.objectUrl || generatedPdfBlobUrl : null;
+
+  const videoSrc =
+    kind === 'video'
+      ? file.objectUrl ||
+        (file.base64Content ? `data:${file.mimeType || 'video/mp4'};base64,${file.base64Content}` : '')
       : '';
 
   const categoryLabel = file.category
@@ -125,7 +135,7 @@ export function FilePreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#041E4A]/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#07142B]/55 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label={t.workspace.previewModal.eyebrow}
@@ -134,11 +144,11 @@ export function FilePreviewModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-[820px] flex-col overflow-hidden rounded-2xl border border-[#DCE7F2] bg-white shadow-2xl shadow-[#041E4A]/20">
+      <div className="flex max-h-[90vh] w-full max-w-[820px] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl shadow-[#07142B]/20">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#DCE7F2] px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200/80 px-5 py-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#00758A]">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#0B7285]">
               <Eye className="h-3.5 w-3.5 shrink-0" />
               <span>{t.workspace.previewModal.eyebrow}</span>
               {categoryLabel && (
@@ -148,7 +158,7 @@ export function FilePreviewModal({
                 </>
               )}
             </div>
-            <h3 className="mt-1 truncate font-display text-base font-bold text-[#041E4A]">
+            <h3 className="mt-1 truncate font-display text-base font-bold text-[#07142B]">
               {file.title?.trim() || file.fileName}
             </h3>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500">
@@ -169,7 +179,7 @@ export function FilePreviewModal({
               <button
                 type="button"
                 onClick={() => setZoomed((z) => !z)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-3 py-1.5 text-xs font-medium text-[#041E4A] hover:border-[#00869E]/45 hover:bg-[#EFF5FA] cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#07142B] hover:border-slate-300 hover:bg-slate-100 cursor-pointer"
               >
                 {zoomed ? <ZoomOut className="h-3.5 w-3.5" /> : <ZoomIn className="h-3.5 w-3.5" />}
                 <span>
@@ -181,7 +191,7 @@ export function FilePreviewModal({
               type="button"
               aria-label={t.workspace.previewModal.closePreview}
               onClick={onClose}
-              className="rounded-lg border border-[#DCE7F2] p-1.5 text-slate-500 hover:bg-[#EFF5FA] hover:text-[#041E4A] cursor-pointer"
+              className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#07142B] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -189,11 +199,11 @@ export function FilePreviewModal({
         </div>
 
         {/* Viewport Body */}
-        <div className="flex-1 overflow-y-auto bg-[#F7FAFC] p-5">
+        <div className="flex-1 overflow-y-auto bg-[#F8FAFC] p-5">
           {kind === 'image' && (
-            <div className="flex min-h-[260px] max-h-[58vh] items-center justify-center overflow-auto rounded-xl border border-[#DCE7F2] bg-[#031738] p-4">
+            <div className="flex min-h-[260px] max-h-[58vh] items-center justify-center overflow-auto rounded-xl border border-slate-200/90 bg-[#050F20] p-4">
               <img
-                src={imageDataUrl}
+                src={imageSrc}
                 alt={file.fileName}
                 className={
                   zoomed
@@ -206,11 +216,11 @@ export function FilePreviewModal({
 
           {kind === 'pdf' && (
             <div className="space-y-3">
-              {pdfBlobUrl ? (
+              {pdfSrc ? (
                 <iframe
-                  src={pdfBlobUrl}
+                  src={pdfSrc}
                   title={file.fileName}
-                  className="h-[56vh] w-full rounded-xl border border-[#DCE7F2] bg-white"
+                  className="h-[56vh] w-full rounded-xl border border-slate-200/90 bg-white"
                 />
               ) : (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
@@ -220,11 +230,32 @@ export function FilePreviewModal({
             </div>
           )}
 
+          {kind === 'video' && (
+            <div className="space-y-3">
+              {videoSrc ? (
+                <div className="flex items-center justify-center overflow-hidden rounded-xl border border-slate-200/90 bg-[#050F20] p-3">
+                  <video
+                    controls
+                    playsInline
+                    preload="none"
+                    data-testid="file-preview-video"
+                    src={videoSrc}
+                    className="max-h-[54vh] w-full rounded-lg bg-black"
+                  />
+                </div>
+              ) : (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
+                  {t.workspace.previewModal.unsupportedBody(file.fileName, file.mimeType || 'Video')}
+                </div>
+              )}
+            </div>
+          )}
+
           {kind === 'text' && textPreview && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span className="inline-flex items-center gap-1.5 font-medium">
-                  <FileText className="h-3.5 w-3.5 text-[#0057B8]" />
+                  <FileText className="h-3.5 w-3.5 text-[#0B4EA2]" />
                   <span>{t.workspace.previewModal.textContentLabel}</span>
                 </span>
                 {textPreview.truncated && (
@@ -234,20 +265,20 @@ export function FilePreviewModal({
               <pre
                 data-testid="file-preview-text-content"
                 dir="ltr"
-                className="max-h-[54vh] overflow-auto rounded-xl border border-[#DCE7F2] bg-white p-4 font-mono text-xs leading-relaxed text-[#041E4A] whitespace-pre-wrap break-words text-start"
+                className="max-h-[54vh] overflow-auto rounded-xl border border-slate-200/90 bg-white p-4 font-mono text-xs leading-relaxed text-[#07142B] whitespace-pre-wrap break-words text-start"
               >
                 {textPreview.text || t.workspace.previewModal.emptyText}
               </pre>
             </div>
           )}
 
-          {kind === 'unsupported' && (
+          {(kind === 'unsupported' || (kind === 'text' && !textPreview)) && (
             <div
               data-testid="file-preview-unsupported"
-              className="flex flex-col items-center justify-center rounded-xl border border-[#DCE7F2] bg-white p-8 text-center"
+              className="flex flex-col items-center justify-center rounded-xl border border-slate-200/90 bg-white p-8 text-center"
             >
               <ImageIcon className="h-8 w-8 text-slate-400" />
-              <div className="mt-3 text-sm font-semibold text-[#041E4A]">
+              <div className="mt-3 text-sm font-semibold text-[#07142B]">
                 {t.workspace.previewModal.unsupportedTitle}
               </div>
               <p className="mt-1 max-w-md text-xs text-slate-500">
@@ -261,7 +292,7 @@ export function FilePreviewModal({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#DCE7F2] bg-white px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-white px-5 py-3.5">
           <div className="flex items-center gap-2 text-xs text-slate-500">
             <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
             <span>{t.workspace.previewModal.securityNote}</span>
@@ -282,7 +313,7 @@ export function FilePreviewModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-[#DCE7F2] px-3.5 py-1.5 text-xs font-semibold text-[#041E4A] hover:bg-[#EFF5FA] cursor-pointer"
+              className="rounded-lg border border-slate-200/90 px-3.5 py-1.5 text-xs font-semibold text-[#07142B] hover:bg-slate-100 cursor-pointer"
             >
               {t.workspace.previewModal.closePreview}
             </button>
@@ -291,9 +322,9 @@ export function FilePreviewModal({
               <button
                 type="button"
                 onClick={onConfirmSubmit}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0057B8] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#004494] cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#07142B] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#0E2448] cursor-pointer"
               >
-                <Check className="h-3.5 w-3.5" />
+                <Check className="h-3.5 w-3.5 text-[#22D3EE]" />
                 <span>{t.workspace.previewModal.confirmSave}</span>
               </button>
             )}

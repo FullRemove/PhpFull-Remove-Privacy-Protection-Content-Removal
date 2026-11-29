@@ -52,7 +52,7 @@ export function WorkspaceAlertBell({
             ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/75'
             : hasLiveResolved
               ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/75'
-              : 'border-[#DCE7F2] bg-white text-[#041E4A] hover:border-[#00869E]/45 hover:bg-[#EFF5FA]'
+              : 'border-slate-200/90 bg-white text-[#07142B] hover:border-slate-300 hover:bg-[#F8FAFC]'
         }`}
       >
         {hasUrgent ? (
@@ -60,7 +60,7 @@ export function WorkspaceAlertBell({
         ) : hasLiveResolved ? (
           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
         ) : (
-          <Bell className="h-3.5 w-3.5 text-[#0057B8] shrink-0" />
+          <Bell className="h-3.5 w-3.5 text-[#0B4EA2] shrink-0" />
         )}
 
         <span className="hidden sm:inline">
@@ -79,7 +79,7 @@ export function WorkspaceAlertBell({
                 ? 'bg-amber-600 text-white'
                 : hasLiveResolved
                   ? 'bg-emerald-600 text-white'
-                  : 'bg-[#0057B8] text-white'
+                  : 'bg-[#07142B] text-white'
             }`}
           >
             {urgentCount > 0
@@ -94,14 +94,14 @@ export function WorkspaceAlertBell({
       {open && (
         <div
           data-testid="workspace-alert-popover"
-          className="fixed inset-x-4 top-16 sm:inset-x-auto sm:absolute sm:end-0 sm:top-full sm:mt-2 z-40 sm:w-96 rounded-2xl border border-[#DCE7F2] bg-white shadow-xl shadow-[#041E4A]/12 overflow-hidden"
+          className="fixed inset-x-4 top-16 sm:inset-x-auto sm:absolute sm:end-0 sm:top-full sm:mt-2 z-40 sm:w-96 rounded-2xl border border-slate-200/90 bg-white shadow-xl shadow-[#07142B]/12 overflow-hidden"
         >
-          <div className="flex items-center justify-between border-b border-[#EFF5FA] bg-[#F7FAFC] px-4 py-3.5">
+          <div className="flex items-center justify-between border-b border-slate-100 bg-[#F8FAFC] px-4 py-3.5">
             <div>
-              <div className="text-xs font-semibold text-[#00758A]">
+              <div className="text-xs font-semibold text-[#0B7285]">
                 {t.workspace.alerts.popoverTitle}
               </div>
-              <div className="mt-0.5 text-xs font-medium text-[#041E4A]">
+              <div className="mt-0.5 text-xs font-medium text-[#07142B]">
                 {t.workspace.alerts.popoverSummary(
                   alertSummary.urgentCount,
                   alertSummary.resolvedCount
@@ -111,14 +111,14 @@ export function WorkspaceAlertBell({
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="rounded-lg border border-[#DCE7F2] bg-white p-1.5 text-slate-500 hover:text-[#041E4A] cursor-pointer"
+              className="rounded-lg border border-slate-200/90 bg-white p-1.5 text-slate-500 hover:text-[#07142B] cursor-pointer"
               aria-label={t.common.close}
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <div className="max-h-80 overflow-y-auto divide-y divide-[#EFF5FA]">
+          <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
             {alertSummary.urgentInputCases.map((entry) => (
               <button
                 key={entry.caseItem.id}
@@ -130,18 +130,18 @@ export function WorkspaceAlertBell({
                     entry.reason === 'needs_information' ? 'messages' : 'timeline'
                   );
                 }}
-                className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-start hover:bg-[#F7FAFC] cursor-pointer"
+                className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-start hover:bg-[#F8FAFC] cursor-pointer"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-xs">
                     <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
                       {t.workspace.alerts.urgentInput}
                     </span>
-                    <span className="font-mono font-bold text-[#0057B8]" dir="ltr">
+                    <span className="font-mono font-bold text-[#0B4EA2]" dir="ltr">
                       {entry.caseItem.case_number}
                     </span>
                   </div>
-                  <div className="mt-1 truncate text-xs font-semibold text-[#041E4A]">
+                  <div className="mt-1 truncate text-xs font-semibold text-[#07142B]">
                     {entry.caseItem.title}
                   </div>
                   <div className="mt-0.5 text-[11px] text-amber-700">
@@ -163,18 +163,18 @@ export function WorkspaceAlertBell({
                   setOpen(false);
                   onOpenCase(item.id, 'timeline');
                 }}
-                className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-start hover:bg-[#F7FAFC] cursor-pointer"
+                className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-start hover:bg-[#F8FAFC] cursor-pointer"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-xs">
                     <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
                       {t.workspace.alerts.resolved}
                     </span>
-                    <span className="font-mono font-bold text-[#0057B8]" dir="ltr">
+                    <span className="font-mono font-bold text-[#0B4EA2]" dir="ltr">
                       {item.case_number}
                     </span>
                   </div>
-                  <div className="mt-1 truncate text-xs font-semibold text-[#041E4A]">
+                  <div className="mt-1 truncate text-xs font-semibold text-[#07142B]">
                     {item.title}
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500">
@@ -192,7 +192,7 @@ export function WorkspaceAlertBell({
             )}
           </div>
 
-          <div className="border-t border-[#EFF5FA] bg-[#F7FAFC] px-4 py-3 flex items-center justify-between">
+          <div className="border-t border-slate-100 bg-[#F8FAFC] px-4 py-3 flex items-center justify-between">
             <span className="text-[11px] text-slate-500">
               {t.workspace.alerts.unreadCount(unreadNotificationsCount)}
             </span>
@@ -202,7 +202,7 @@ export function WorkspaceAlertBell({
                 setOpen(false);
                 onOpenNotificationsTab();
               }}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0057B8] hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B4EA2] hover:underline cursor-pointer"
             >
               <span>{t.workspace.alerts.viewAllAlerts}</span>
               <ArrowRight className="h-3 w-3 rtl:rotate-180" />

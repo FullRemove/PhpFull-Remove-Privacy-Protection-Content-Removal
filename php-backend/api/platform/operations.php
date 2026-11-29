@@ -59,6 +59,7 @@ $actionPermMap = [
     'suspend_role' => 'write_roles',
     'broadcast_notice' => 'broadcast',
     'evidence_delete' => 'write_cases',
+    'kyc_review' => 'write_cases',
     'case_delete' => 'write_roles',
     'inquiry_delete' => 'write_cases',
     'staff_invitation_revoke' => 'write_roles',
@@ -158,6 +159,9 @@ if ($method === 'GET') {
                 'support_count' => count($uTickets),
                 'registered_at' => $u['created_at'],
                 'access_status' => $u['access_status'] ?: 'active',
+                'kyc_status' => normalize_kyc_status($u['kyc_status'] ?? 'pending'),
+                'has_id_document_file' => !empty($u['id_document_vault_id']),
+                'has_face_photo_file' => !empty($u['face_photo_vault_id']),
             ];
         }
 
@@ -241,6 +245,18 @@ if ($method === 'GET') {
                 'profile_updated_at' => $u['id_document_uploaded_at'] ?: $u['created_at'],
                 'identity_document_name' => $u['id_document_name'] ?? '',
                 'identity_photo_name' => $u['face_photo_name'] ?? '',
+                'kyc_status' => normalize_kyc_status($u['kyc_status'] ?? 'pending'),
+                'kyc_note' => $u['kyc_note'] ?? '',
+                'kyc_reviewed_by' => $u['kyc_reviewed_by'] ?? '',
+                'kyc_reviewed_at' => $u['kyc_reviewed_at'] ?? '',
+                'has_id_document_file' => !empty($u['id_document_vault_id']),
+                'id_document_mime' => $u['id_document_mime'] ?? '',
+                'id_document_size_bytes' => isset($u['id_document_size_bytes']) && $u['id_document_size_bytes'] !== null ? (int) $u['id_document_size_bytes'] : null,
+                'id_document_uploaded_at' => $u['id_document_uploaded_at'] ?? '',
+                'has_face_photo_file' => !empty($u['face_photo_vault_id']),
+                'face_photo_mime' => $u['face_photo_mime'] ?? '',
+                'face_photo_size_bytes' => isset($u['face_photo_size_bytes']) && $u['face_photo_size_bytes'] !== null ? (int) $u['face_photo_size_bytes'] : null,
+                'face_photo_uploaded_at' => $u['face_photo_uploaded_at'] ?? '',
             ],
         ]);
     }
@@ -988,6 +1004,77 @@ if ($action === 'customer_status') {
         ]
     );
     json_response(['ok' => true, 'access_status' => $nextStatus]);
+}
+
+if ($action === 'kyc_review') {
+    $email = strtolower(trim((string) ($body['email'] ?? $id)));
+    if (!validate_email_addr($email)) {
+        json_response(['error' => 'Valid customer email is required.'], 400);
+    }
+    $stmt = $pdo->prepare('SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1');
+    $stmt->execute([$email]);
+    $custRow = $stmt->fetch();
+    if (!$custRow) {
+        json_response(['error' => 'Customer account not found.'], 404);
+    }
+    $nextStatus = strtolower(trim((string) ($body['kyc_status'] ?? '')));
+    if (!in_array($nextStatus, ['pending', 'verified', 'rejected'], true)) {
+        json_response(['error' => 'KYC status must be pending, verified, or rejected.'], 400);
+    }
+    $prevStatus = normalize_kyc_status($custRow['kyc_status'] ?? 'pending');
+    $kycNote = mb_substr(trim((string) ($body['kyc_note'] ?? '')), 0, 500);
+
+    $upd = $pdo->prepare('UPDATE users SET kyc_status = ?, kyc_note = ?, kyc_reviewed_by = ?, kyc_reviewed_at = ? WHERE email = ?');
+    $upd->execute([$nextStatus, $kycNote !== '' ? $kycNote : null, $actor, $now, $custRow['email']]);
+
+    $statusLabel = $nextStatus === 'verified' ? 'verified' : ($nextStatus === 'rejected' ? 'rejected' : 'returned to pending review');
+    add_notification(
+        (string) $custRow['email'],
+        "Identity verification {$statusLabel}",
+        $kycNote !== '' ? $kycNote : ($nextStatus === 'verified'
+            ? 'Your identity document and verification photo have been verified by our compliance team.'
+            : ($nextStatus === 'rejected'
+                ? 'Your KYC verification documents could not be accepted. Please upload clearer files in the Account tab.'
+                : 'Your KYC verification status has been returned to pending review.'))
+    );
+
+    write_audit_log(
+        $actor,
+        "customer_kyc_{$nextStatus}",
+        'customer',
+        (string) $custRow['email'],
+        get_customer_workspace_name((string) $custRow['email']),
+        [
+            'previous_kyc_status' => $prevStatus,
+            'new_kyc_status' => $nextStatus,
+            'kyc_note' => $kycNote,
+        ],
+        [
+            'actor_role' => $currentRole,
+            'category' => 'security_role',
+            'severity' => $nextStatus === 'rejected' ? 'warning' : 'info',
+        ]
+    );
+
+    $stmt->execute([$email]);
+    $updated = $stmt->fetch() ?: $custRow;
+    json_response([
+        'ok' => true,
+        'customer' => array_merge(
+            [
+                'full_name' => $updated['name'],
+                'email' => $updated['email'],
+                'phone_number' => $updated['phone'] ?? '',
+                'workspace_name' => $updated['workspace_name'] ?: $updated['name'] ?: $updated['email'],
+                'access_status' => $updated['access_status'] ?: 'active',
+                'profile_created_at' => $updated['created_at'],
+                'profile_updated_at' => $updated['id_document_uploaded_at'] ?: $updated['created_at'],
+                'identity_document_name' => $updated['id_document_name'] ?? '',
+                'identity_photo_name' => $updated['face_photo_name'] ?? '',
+            ],
+            format_kyc_summary($updated)
+        ),
+    ]);
 }
 
 if ($action === 'set_role') {

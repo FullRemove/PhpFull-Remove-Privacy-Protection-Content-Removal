@@ -21,6 +21,8 @@ import {
   Menu,
   RefreshCw,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -41,10 +43,13 @@ import {
   computePlatformAnalyticsBreakdown,
   filterStaffCasesQueue,
   formatCurrencyUsd,
+  formatFileSizeLabel,
   hasPlatformPermission,
   mergeActivityEventsIdempotent,
+  normalizeKycStatus,
   type AuditEventRecord,
   type InquiryRecord,
+  type KycVerificationStatus,
   type PlatformAnalyticsBreakdown,
   type PlatformPermission,
   type PlatformRoleName,
@@ -100,7 +105,7 @@ function statusTone(status: string): string {
   if (['rejected', 'suspended', 'disputed'].includes(status)) {
     return 'text-rose-700';
   }
-  return 'text-[#0057B8]';
+  return 'text-[#0B4EA2]';
 }
 
 export function PlatformOpsPage({
@@ -170,6 +175,8 @@ export function PlatformOpsPage({
   const [ticketStatus, setTicketStatus] = useState('in_progress');
   const [paymentNotes, setPaymentNotes] = useState<Record<string, string>>({});
   const [requestNotes, setRequestNotes] = useState<Record<string, string>>({});
+  const [customerKycNote, setCustomerKycNote] = useState('');
+  const [customerKycBusy, setCustomerKycBusy] = useState(false);
 
   // Broadcast Notice Form
   const [broadcastTarget, setBroadcastTarget] = useState('all_customers');
@@ -354,6 +361,53 @@ export function PlatformOpsPage({
     if (res.ok) {
       const json = await res.json();
       setCustomerProfileModal(json.customer);
+      setCustomerKycNote(json.customer?.kyc_note || '');
+    }
+  };
+
+  const handleDownloadCustomerKyc = async (
+    customerEmail: string,
+    slot: 'id_document' | 'face_photo',
+    fallbackName: string
+  ) => {
+    try {
+      const res = await authFetch(
+        `/api/kyc-file-download.php?type=${encodeURIComponent(slot)}&email=${encodeURIComponent(customerEmail)}`
+      );
+      if (!res.ok) {
+        setBanner({ kind: 'error', text: t.admin.loadError });
+        return;
+      }
+      const blob = await res.blob();
+      triggerBlobDownload(blob, fallbackName || `${slot}.bin`);
+    } catch {
+      setBanner({ kind: 'error', text: t.admin.loadError });
+    }
+  };
+
+  const handleAdminKycReview = async (
+    customerEmail: string,
+    kycStatus: KycVerificationStatus
+  ) => {
+    if (customerKycBusy) return;
+    setCustomerKycBusy(true);
+    try {
+      const out = await postOperation(
+        {
+          action: 'kyc_review',
+          email: customerEmail,
+          kyc_status: kycStatus,
+          kyc_note: customerKycNote.trim(),
+        },
+        t.staff.caseModal.kycUpdatedToast(t.workspace.accountTab.kycStatuses[kycStatus])
+      );
+      if (out?.customer) {
+        setCustomerProfileModal(out.customer);
+      } else {
+        await openCustomerProfile(customerEmail);
+      }
+    } finally {
+      setCustomerKycBusy(false);
     }
   };
 
@@ -506,10 +560,10 @@ export function PlatformOpsPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#F7FAFC] text-[#041E4A] flex overflow-x-hidden">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#07142B] flex overflow-x-hidden">
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-20 bg-[#041E4A]/35 lg:hidden"
+          className="fixed inset-0 z-20 bg-[#07142B]/45 backdrop-blur-[1px] lg:hidden"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -517,12 +571,12 @@ export function PlatformOpsPage({
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 start-0 z-30 w-64 shrink-0 border-e border-[#DCE7F2] bg-white flex flex-col justify-between transition-transform lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto ${
+        className={`fixed inset-y-0 start-0 z-30 w-64 shrink-0 border-e border-slate-200/80 bg-white flex flex-col justify-between transition-transform lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto ${
           sidebarOpen ? 'translate-x-0' : 'max-lg:ltr:-translate-x-full max-lg:rtl:translate-x-full'
         }`}
       >
         <div>
-          <div className="flex h-14 items-center justify-between border-b border-[#DCE7F2] px-5">
+          <div className="flex h-14 items-center justify-between border-b border-slate-200/80 px-5">
             <button
               type="button"
               onClick={() => onNavigate('/')}
@@ -534,14 +588,14 @@ export function PlatformOpsPage({
               type="button"
               onClick={() => setSidebarOpen(false)}
               aria-label={t.common.close}
-              className="text-slate-500 hover:text-[#041E4A] lg:hidden cursor-pointer"
+              className="text-slate-500 hover:text-[#07142B] lg:hidden cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="border-b border-[#EFF5FA] bg-[#F7FAFC] px-4 py-3.5">
-            <div className="truncate text-xs font-semibold text-[#00758A]">
+          <div className="border-b border-slate-100 bg-[#F8FAFC] px-4 py-3.5">
+            <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-[#0B7285]">
               {translateRole(currentRole, lang) === t.admin.brandTitle
                 ? t.admin.brandTitle
                 : `${t.admin.brandTitle} · ${translateRole(currentRole, lang)}`}
@@ -566,11 +620,11 @@ export function PlatformOpsPage({
                   }}
                   className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition cursor-pointer ${
                     active
-                      ? 'bg-[#041E4A] text-white font-semibold shadow-2xs'
-                      : 'text-slate-600 hover:bg-[#EFF5FA] hover:text-[#041E4A] border border-transparent'
+                      ? 'bg-[#07142B] text-white font-semibold shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100/75 hover:text-[#07142B] border border-transparent'
                   }`}
                 >
-                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#00C8D7]' : 'text-slate-400'}`} />
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#22D3EE]' : 'text-slate-400'}`} />
                   <span className="truncate">{item.label}</span>
                 </button>
               );
@@ -578,25 +632,25 @@ export function PlatformOpsPage({
           </nav>
         </div>
 
-        <div className="border-t border-[#DCE7F2] p-3 space-y-1.5">
+        <div className="border-t border-slate-200/80 p-3 space-y-1.5">
           <button
             type="button"
             onClick={() => onNavigate('/staff')}
-            className="w-full rounded-xl border border-[#DCE7F2] px-3 py-2 text-start text-xs font-semibold text-[#041E4A] hover:bg-[#EFF5FA] cursor-pointer"
+            className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-start text-xs font-semibold text-[#07142B] hover:bg-[#F8FAFC] transition cursor-pointer"
           >
             {t.admin.openStaffConsole}
           </button>
           <button
             type="button"
             onClick={() => onNavigate('/workspace')}
-            className="w-full rounded-xl border border-[#DCE7F2] px-3 py-2 text-start text-xs font-medium text-slate-600 hover:bg-[#EFF5FA] cursor-pointer"
+            className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-start text-xs font-medium text-slate-600 hover:bg-[#F8FAFC] hover:text-[#07142B] transition cursor-pointer"
           >
             {t.admin.openClientWorkspace}
           </button>
           <button
             type="button"
             onClick={handleSignOut}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 hover:bg-[#EFF5FA] hover:text-[#041E4A] cursor-pointer"
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-[#07142B] transition cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
             <span>{t.common.signOut}</span>
@@ -606,20 +660,20 @@ export function PlatformOpsPage({
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 sm:gap-3 border-b border-[#DCE7F2] bg-white/95 px-3 sm:px-6 backdrop-blur-md">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 sm:gap-3 border-b border-slate-200/80 bg-white/90 px-3 sm:px-6 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label={t.workspace.openMenu}
-              className="shrink-0 rounded-lg border border-[#DCE7F2] p-1.5 text-slate-600 lg:hidden cursor-pointer"
+              className="shrink-0 rounded-lg border border-slate-200/90 p-1.5 text-slate-600 hover:text-[#07142B] lg:hidden cursor-pointer"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex min-w-0 items-center gap-2 text-xs">
               <span className="hidden sm:inline text-slate-400">{t.admin.breadcrumbRoot}</span>
               <span className="hidden sm:inline text-slate-300">/</span>
-              <span className="truncate font-semibold text-[#041E4A]">
+              <span className="truncate font-semibold text-[#07142B]">
                 {navGroups.find((g) => g.id === view)?.label}
               </span>
             </div>
@@ -630,14 +684,14 @@ export function PlatformOpsPage({
               type="button"
               data-testid="admin-quick-jump-btn"
               onClick={() => setQuickJumpOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-2 sm:px-2.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#041E4A] transition cursor-pointer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2 sm:px-2.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#07142B] transition cursor-pointer"
               aria-label={t.enhancements.quickJump.buttonLabel}
             >
-              <Search className="h-3.5 w-3.5 text-[#0057B8]" />
+              <Search className="h-3.5 w-3.5 text-[#0B4EA2]" />
               <span className="hidden md:inline">{t.enhancements.quickJump.buttonLabel}</span>
               <kbd
                 dir="ltr"
-                className="hidden sm:inline rounded border border-[#DCE7F2] bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500"
+                className="hidden sm:inline rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500"
               >
                 ⌘K
               </kbd>
@@ -646,7 +700,7 @@ export function PlatformOpsPage({
             <button
               type="button"
               onClick={() => fetchView(view)}
-              className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-2.5 sm:px-3 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#041E4A] transition cursor-pointer"
+              className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 sm:px-3 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#07142B] transition cursor-pointer"
             >
               {t.common.refresh}
             </button>
@@ -680,7 +734,7 @@ export function PlatformOpsPage({
           payments.length === 0 &&
           cases.length === 0 &&
           !visitorsData ? (
-            <div className="rounded-2xl border border-[#DCE7F2] bg-white p-8 text-xs text-slate-500 shadow-xs">
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-8 text-xs text-slate-500 shadow-xs">
               {t.admin.loadingText}
             </div>
           ) : (
@@ -688,7 +742,7 @@ export function PlatformOpsPage({
               {/* 1. OVERVIEW */}
               {view === 'overview' && overview && (
                 <div className="space-y-6">
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-200/80 shadow-xs">
                     {[
                       {
                         label: t.admin.overviewKpis.customers.label,
@@ -731,10 +785,12 @@ export function PlatformOpsPage({
                         key={card.label}
                         type="button"
                         onClick={card.action}
-                        className="rounded-2xl border border-[#DCE7F2] bg-white p-5 text-start transition hover:border-[#0057B8]/50 cursor-pointer shadow-xs"
+                        className="bg-white p-5 text-start transition hover:bg-[#F8FAFC] cursor-pointer"
                       >
-                        <div className="text-xs font-medium text-slate-500">{card.label}</div>
-                        <div className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[#041E4A]">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          {card.label}
+                        </div>
+                        <div className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[#07142B]">
                           <span dir="ltr" className="inline-block">
                             {card.value}
                           </span>
@@ -748,18 +804,18 @@ export function PlatformOpsPage({
                     {/* Customer Broadcast Notice */}
                     <form
                       onSubmit={handleBroadcast}
-                      className="rounded-2xl border border-[#DCE7F2] bg-white p-6 space-y-4 lg:col-span-5 shadow-xs"
+                      className="rounded-2xl border border-slate-200/90 bg-white p-6 space-y-4 lg:col-span-5 shadow-xs"
                     >
                       <div className="flex items-center gap-2">
-                        <Megaphone className="h-4 w-4 text-[#0057B8]" />
-                        <h2 className="font-display text-sm font-bold text-[#041E4A]">
+                        <Megaphone className="h-4 w-4 text-[#0B7285]" />
+                        <h2 className="font-display text-sm font-bold text-[#07142B]">
                           {t.admin.broadcast.title}
                         </h2>
                       </div>
                       <select
                         value={broadcastTarget}
                         onChange={(e) => setBroadcastTarget(e.target.value)}
-                        className="w-full rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-3.5 py-2.5 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                        className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                       >
                         <option value="all_customers">{t.admin.broadcast.allClients}</option>
                         <option value="sara@example.com">Sara Kareem (sara@example.com)</option>
@@ -771,7 +827,7 @@ export function PlatformOpsPage({
                         value={broadcastTitle}
                         onChange={(e) => setBroadcastTitle(e.target.value)}
                         placeholder={t.admin.broadcast.subjectPlaceholder}
-                        className="w-full rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-3.5 py-2.5 text-xs text-[#041E4A] outline-none focus:border-[#0057B8] focus:bg-white"
+                        className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white"
                       />
                       <textarea
                         rows={3}
@@ -779,35 +835,35 @@ export function PlatformOpsPage({
                         value={broadcastBody}
                         onChange={(e) => setBroadcastBody(e.target.value)}
                         placeholder={t.admin.broadcast.bodyPlaceholder}
-                        className="w-full rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-3.5 py-2.5 text-xs text-[#041E4A] outline-none focus:border-[#0057B8] focus:bg-white"
+                        className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white"
                       />
                       <button
                         type="submit"
-                        className="w-full rounded-xl bg-[#0057B8] py-2.5 text-xs font-semibold text-white hover:bg-[#004494] cursor-pointer"
+                        className="w-full rounded-xl bg-[#07142B] py-2.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
                       >
                         {t.admin.broadcast.sendBtn}
                       </button>
                     </form>
 
                     {/* Recent Public Inquiries with 1-click conversion */}
-                    <div className="rounded-2xl border border-[#DCE7F2] bg-white p-6 lg:col-span-7 shadow-xs">
-                      <h2 className="font-display text-sm font-bold text-[#041E4A] border-b border-[#EFF5FA] pb-3.5">
+                    <div className="rounded-2xl border border-slate-200/90 bg-white p-6 lg:col-span-7 shadow-xs">
+                      <h2 className="font-display text-sm font-bold text-[#07142B] border-b border-slate-100 pb-3.5">
                         {t.admin.intake.title}
                       </h2>
-                      <div className="mt-2 divide-y divide-[#EFF5FA]">
+                      <div className="mt-2 divide-y divide-slate-100">
                         {inquiries.slice(0, 5).map((inq) => (
                           <div
                             key={inq.id}
                             className="flex items-start justify-between gap-4 py-3.5 text-xs"
                           >
                             <div className="min-w-0">
-                              <div className="font-semibold text-[#041E4A]">
+                              <div className="font-semibold text-[#07142B]">
                                 {inq.name}{' '}
                                 <span className="font-mono text-[11px] font-normal text-slate-500" dir="ltr">
                                   ({inq.email})
                                 </span>
                               </div>
-                              <div className="mt-0.5 font-medium text-[#0057B8]" dir="auto">
+                              <div className="mt-0.5 font-medium text-[#0B4EA2]" dir="auto">
                                 {inq.interest}
                               </div>
                               <p className="mt-1 text-slate-600" dir="auto">
@@ -828,7 +884,7 @@ export function PlatformOpsPage({
                                       t.admin.intake.convertedToast
                                     )
                                   }
-                                  className="rounded-lg bg-[#0057B8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#004494] cursor-pointer"
+                                  className="rounded-lg bg-[#07142B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
                                 >
                                   {t.admin.intake.convertBtn}
                                 </button>
@@ -854,25 +910,25 @@ export function PlatformOpsPage({
               {view === 'customers' && (
                 <div className="space-y-4">
                   {customerSummary && (
-                    <div className="grid gap-4 sm:grid-cols-3">
-                      <div className="rounded-2xl border border-[#DCE7F2] bg-white p-5 shadow-xs">
-                        <div className="text-xs font-medium text-slate-500">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-px overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-200/80 shadow-xs">
+                      <div className="bg-white p-5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                           {t.admin.customersView.registered}
                         </div>
-                        <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-[#041E4A]">
+                        <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-[#07142B]">
                           {customerSummary.registered}
                         </div>
                       </div>
-                      <div className="rounded-2xl border border-[#DCE7F2] bg-white p-5 shadow-xs">
-                        <div className="text-xs font-medium text-slate-500">
+                      <div className="bg-white p-5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                           {t.admin.customersView.activeBilling}
                         </div>
-                        <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-[#041E4A]">
+                        <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-[#07142B]">
                           {customerSummary.active_subscriptions}
                         </div>
                       </div>
-                      <div className="rounded-2xl border border-[#DCE7F2] bg-white p-5 shadow-xs">
-                        <div className="text-xs font-medium text-slate-500">
+                      <div className="bg-white p-5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                           {t.admin.customersView.needingAttention}
                         </div>
                         <div className="mt-1 font-display text-2xl font-extrabold tabular-nums text-amber-700">
@@ -882,22 +938,31 @@ export function PlatformOpsPage({
                     </div>
                   )}
 
-                  <div className="overflow-x-auto rounded-2xl border border-[#DCE7F2] bg-white shadow-xs">
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
                     <table className="w-full text-start text-xs">
                       <thead>
-                        <tr className="border-b border-[#DCE7F2] bg-[#F7FAFC] text-xs font-semibold text-slate-500">
+                        <tr className="border-b border-slate-200/90 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                           <th className="px-5 py-3.5 text-start">{t.admin.customersView.cols.organization}</th>
                           <th className="px-5 py-3.5 text-start">{t.admin.customersView.cols.contact}</th>
                           <th className="px-5 py-3.5 text-end">{t.admin.customersView.cols.cases}</th>
                           <th className="px-5 py-3.5 text-end">{t.admin.customersView.cols.invoices}</th>
+                          <th className="px-5 py-3.5 text-start">{t.admin.customersView.cols.kyc}</th>
                           <th className="px-5 py-3.5 text-start">{t.admin.customersView.cols.access}</th>
                           <th className="px-5 py-3.5 text-end">{t.admin.customersView.cols.actions}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EFF5FA]">
-                        {customers.map((c) => (
-                          <tr key={c.organization_id} className="hover:bg-slate-50/75">
-                            <td className="px-5 py-3.5 font-semibold text-[#041E4A]">
+                      <tbody className="divide-y divide-slate-100">
+                        {customers.map((c) => {
+                          const kycStatus = normalizeKycStatus(c.kyc_status);
+                          const kycTone =
+                            kycStatus === 'verified'
+                              ? 'text-emerald-700'
+                              : kycStatus === 'rejected'
+                                ? 'text-rose-700'
+                                : 'text-amber-700';
+                          return (
+                          <tr key={c.organization_id} className="hover:bg-[#F8FAFC]">
+                            <td className="px-5 py-3.5 font-semibold text-[#07142B]">
                               {c.workspace_name}
                             </td>
                             <td className="px-5 py-3.5 font-mono text-slate-600" dir="ltr">
@@ -909,6 +974,12 @@ export function PlatformOpsPage({
                             <td className="px-5 py-3.5 text-end font-mono tabular-nums text-slate-700">
                               {c.invoice_count}
                             </td>
+                            <td
+                              data-testid={`admin-customer-kyc-${c.email}`}
+                              className={`px-5 py-3.5 text-xs font-semibold ${kycTone}`}
+                            >
+                              {t.workspace.accountTab.kycStatuses[kycStatus]}
+                            </td>
                             <td className={`px-5 py-3.5 text-xs font-semibold ${statusTone(c.access_status)}`}>
                               {translateStatus(c.access_status, lang)}
                             </td>
@@ -916,7 +987,7 @@ export function PlatformOpsPage({
                               <button
                                 type="button"
                                 onClick={() => openCustomerProfile(c.email)}
-                                className="rounded-lg border border-[#DCE7F2] bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                className="rounded-lg border border-slate-200/90 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-[#F8FAFC] hover:text-[#07142B] cursor-pointer"
                               >
                                 {t.admin.customersView.profileBtn}
                               </button>
@@ -926,7 +997,7 @@ export function PlatformOpsPage({
                                   setCaseOrgFilter(c.email);
                                   setView('cases');
                                 }}
-                                className="rounded-lg border border-[#0057B8]/25 bg-[#EFF7FC] px-3 py-1 text-xs font-semibold text-[#0057B8] hover:bg-[#DCEEFB] cursor-pointer"
+                                className="rounded-lg border border-[#0B4EA2]/25 bg-[#0B4EA2]/[0.06] px-3 py-1 text-xs font-semibold text-[#0B4EA2] hover:bg-[#0B4EA2]/10 cursor-pointer"
                               >
                                 {t.admin.customersView.viewCasesBtn}
                               </button>
@@ -954,7 +1025,8 @@ export function PlatformOpsPage({
                               </button>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -964,10 +1036,10 @@ export function PlatformOpsPage({
               {/* 3. PAYMENTS */}
               {view === 'payments' && (
                 <div className="space-y-4">
-                  <div className="overflow-x-auto rounded-2xl border border-[#DCE7F2] bg-white shadow-xs">
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
                     <table className="w-full text-start text-xs">
                       <thead>
-                        <tr className="border-b border-[#DCE7F2] bg-[#F7FAFC] text-xs font-semibold text-slate-500">
+                        <tr className="border-b border-slate-200/90 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                           <th className="px-5 py-3.5 text-start">{t.admin.paymentsView.cols.invoiceRef}</th>
                           <th className="px-5 py-3.5 text-start">{t.admin.paymentsView.cols.client}</th>
                           <th className="px-5 py-3.5 text-end">{t.admin.paymentsView.cols.amount}</th>
@@ -975,14 +1047,14 @@ export function PlatformOpsPage({
                           <th className="px-5 py-3.5 text-start">{t.admin.paymentsView.cols.decision}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EFF5FA]">
+                      <tbody className="divide-y divide-slate-100">
                         {payments.map((p) => (
-                          <tr key={p.id} className="hover:bg-slate-50/75">
+                          <tr key={p.id} className="hover:bg-[#F8FAFC]">
                             <td className="px-5 py-3.5">
-                              <div className="font-mono font-bold text-[#041E4A]" dir="ltr">
+                              <div className="font-mono font-bold text-[#07142B]" dir="ltr">
                                 {p.invoice_number}
                               </div>
-                              <div className="font-mono text-[11px] font-medium text-[#0057B8]" dir="ltr">
+                              <div className="font-mono text-[11px] font-medium text-[#0B4EA2]" dir="ltr">
                                 {p.customer_reference} ({p.method})
                               </div>
                             </td>
@@ -990,7 +1062,7 @@ export function PlatformOpsPage({
                               <button
                                 type="button"
                                 onClick={() => openCustomerProfile(p.customer_email)}
-                                className="font-semibold text-[#041E4A] hover:text-[#0057B8] cursor-pointer"
+                                className="font-semibold text-[#07142B] hover:text-[#0B4EA2] cursor-pointer"
                               >
                                 {p.organization_name}
                               </button>
@@ -998,7 +1070,7 @@ export function PlatformOpsPage({
                                 {p.customer_email}
                               </div>
                             </td>
-                            <td className="px-5 py-3.5 text-end font-mono font-bold tabular-nums text-[#041E4A]">
+                            <td className="px-5 py-3.5 text-end font-mono font-bold tabular-nums text-[#07142B]">
                               {formatCurrencyUsd(p.amount)}
                             </td>
                             <td className={`px-5 py-3.5 text-xs font-semibold ${statusTone(p.status)}`}>
@@ -1013,7 +1085,7 @@ export function PlatformOpsPage({
                                     setPaymentNotes((prev) => ({ ...prev, [p.id]: e.target.value }))
                                   }
                                   placeholder={t.admin.paymentsView.notePlaceholder}
-                                  className="w-40 rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-3 py-1.5 text-xs text-[#041E4A] outline-none focus:border-[#0057B8] focus:bg-white"
+                                  className="w-40 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white"
                                 />
                                 <button
                                   type="button"
@@ -1084,8 +1156,8 @@ export function PlatformOpsPage({
                           onClick={() => setCaseStatusFilter(filterKey)}
                           className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                             active
-                              ? 'border-[#0057B8]/25 bg-[#EFF7FC] text-[#0057B8]'
-                              : 'border-[#DCE7F2] bg-white text-slate-600 hover:border-slate-300 hover:text-[#041E4A]'
+                              ? 'border-[#07142B] bg-[#07142B] text-white shadow-2xs'
+                              : 'border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:text-[#07142B]'
                           }`}
                         >
                           {t.enhancements.queueFilters[filterKey]}
@@ -1100,14 +1172,14 @@ export function PlatformOpsPage({
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                       placeholder={t.admin.casesView.searchPlaceholder}
-                      className="w-full sm:w-80 rounded-xl border border-[#DCE7F2] bg-white px-3.5 py-2 text-xs text-[#041E4A] placeholder:text-slate-400 outline-none focus:border-[#0057B8]"
+                      className="w-full sm:w-80 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs text-[#07142B] placeholder:text-slate-400 outline-none focus:border-[#0B4EA2]"
                     />
                     <div className="flex flex-wrap items-center gap-2">
                       {caseOrgFilter && (
                         <button
                           type="button"
                           onClick={() => setCaseOrgFilter('')}
-                          className="rounded-lg border border-[#0057B8]/25 bg-[#EFF7FC] px-3 py-1.5 text-xs font-semibold text-[#0057B8] cursor-pointer"
+                          className="rounded-lg border border-[#0B4EA2]/25 bg-[#0B4EA2]/[0.06] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] cursor-pointer"
                         >
                           {t.admin.casesView.clearOrgFilter(caseOrgFilter)} ×
                         </button>
@@ -1133,7 +1205,7 @@ export function PlatformOpsPage({
                         data-testid="admin-export-csv-btn"
                         disabled={visibleAdminCases.length === 0}
                         onClick={handleExportAdminCasesCsv}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:text-[#041E4A] disabled:opacity-45 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:text-[#07142B] disabled:opacity-45 cursor-pointer"
                       >
                         <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
                         <span>{t.enhancements.queueFilters.exportCsv}</span>
@@ -1141,10 +1213,10 @@ export function PlatformOpsPage({
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto rounded-2xl border border-[#DCE7F2] bg-white shadow-xs">
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
                     <table className="w-full text-start text-xs">
                       <thead>
-                        <tr className="border-b border-[#DCE7F2] bg-[#F7FAFC] text-xs font-semibold text-slate-500">
+                        <tr className="border-b border-slate-200/90 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                           <th className="px-5 py-3.5 text-start">{t.admin.casesView.cols.caseNum}</th>
                           <th className="px-5 py-3.5 text-start">{t.admin.casesView.cols.client}</th>
                           <th className="px-5 py-3.5 text-start">{t.admin.casesView.cols.subject}</th>
@@ -1154,23 +1226,23 @@ export function PlatformOpsPage({
                           <th className="px-5 py-3.5 text-end">{t.admin.casesView.cols.response}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EFF5FA]">
+                      <tbody className="divide-y divide-slate-100">
                         {visibleAdminCases.map((c: any) => {
                           const sla = computeCaseSla(c);
                           return (
                             <tr
                               key={c.id}
                               onClick={() => openCaseModal(c.id)}
-                              className="hover:bg-slate-50/80 cursor-pointer"
+                              className="hover:bg-[#F8FAFC] cursor-pointer"
                             >
                               <td
-                                className="px-5 py-3.5 font-mono font-bold text-[#0057B8] whitespace-nowrap"
+                                className="px-5 py-3.5 font-mono font-bold text-[#0B4EA2] whitespace-nowrap"
                                 dir="ltr"
                               >
                                 {c.case_number}
                               </td>
                               <td className="px-5 py-3.5 text-slate-700">{c.organization_name}</td>
-                              <td className="px-5 py-3.5 font-semibold text-[#041E4A] max-w-xs truncate" dir="auto">
+                              <td className="px-5 py-3.5 font-semibold text-[#07142B] max-w-xs truncate" dir="auto">
                                 <div className="flex items-center gap-2 min-w-0">
                                   <span className="truncate">{c.title}</span>
                                   {c.monitoring_enabled && (
@@ -1209,10 +1281,10 @@ export function PlatformOpsPage({
 
               {/* 5. SUPPORT */}
               {view === 'support' && (
-                <div className="overflow-x-auto rounded-2xl border border-[#DCE7F2] bg-white shadow-xs">
+                <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
                   <table className="w-full text-start text-xs">
                     <thead>
-                      <tr className="border-b border-[#DCE7F2] bg-[#F7FAFC] text-xs font-semibold text-slate-500">
+                      <tr className="border-b border-slate-200/90 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         <th className="px-5 py-3.5 text-start">{t.admin.supportView.cols.ticket}</th>
                         <th className="px-5 py-3.5 text-start">{t.admin.supportView.cols.client}</th>
                         <th className="px-5 py-3.5 text-start">{t.admin.supportView.cols.subject}</th>
@@ -1220,18 +1292,18 @@ export function PlatformOpsPage({
                         <th className="px-5 py-3.5 text-start">{t.admin.supportView.cols.status}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EFF5FA]">
+                    <tbody className="divide-y divide-slate-100">
                       {tickets.map((ticket) => (
                         <tr
                           key={ticket.id}
                           onClick={() => openTicketModal(ticket.id)}
-                          className="hover:bg-slate-50/80 cursor-pointer"
+                          className="hover:bg-[#F8FAFC] cursor-pointer"
                         >
-                          <td className="px-5 py-3.5 font-mono font-bold text-[#0057B8]" dir="ltr">
+                          <td className="px-5 py-3.5 font-mono font-bold text-[#0B4EA2]" dir="ltr">
                             {ticket.ticket_number}
                           </td>
                           <td className="px-5 py-3.5 text-slate-700">{ticket.organization_name}</td>
-                          <td className="px-5 py-3.5 font-semibold text-[#041E4A]">{ticket.subject}</td>
+                          <td className="px-5 py-3.5 font-semibold text-[#07142B]">{ticket.subject}</td>
                           <td className="px-5 py-3.5 font-semibold text-amber-700">
                             {ticket.priority === 'high'
                               ? t.workspace.supportTab.priorities.high
@@ -1249,10 +1321,10 @@ export function PlatformOpsPage({
 
               {/* 6. PRIVACY REQUESTS */}
               {view === 'requests' && (
-                <div className="overflow-x-auto rounded-2xl border border-[#DCE7F2] bg-white shadow-xs">
+                <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
                   <table className="w-full text-start text-xs">
                     <thead>
-                      <tr className="border-b border-[#DCE7F2] bg-[#F7FAFC] text-xs font-semibold text-slate-500">
+                      <tr className="border-b border-slate-200/90 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         <th className="px-5 py-3.5 text-start">{t.admin.requestsView.cols.client}</th>
                         <th className="px-5 py-3.5 text-start">{t.admin.requestsView.cols.type}</th>
                         <th className="px-5 py-3.5 text-start">{t.admin.requestsView.cols.notes}</th>
@@ -1260,16 +1332,16 @@ export function PlatformOpsPage({
                         <th className="px-5 py-3.5 text-end">{t.admin.requestsView.cols.action}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EFF5FA]">
+                    <tbody className="divide-y divide-slate-100">
                       {requests.map((r) => (
-                        <tr key={r.id} className="hover:bg-slate-50/75">
+                        <tr key={r.id} className="hover:bg-[#F8FAFC]">
                           <td className="px-5 py-3.5">
-                            <div className="font-semibold text-[#041E4A]">{r.organization_name}</div>
+                            <div className="font-semibold text-[#07142B]">{r.organization_name}</div>
                             <div className="font-mono text-[11px] text-slate-500" dir="ltr">
                               {r.customer_email}
                             </div>
                           </td>
-                          <td className="px-5 py-3.5 font-semibold text-[#0057B8]">
+                          <td className="px-5 py-3.5 font-semibold text-[#0B4EA2]">
                             {r.request_type === 'deletion'
                               ? t.workspace.accountTab.requestDeletion
                               : t.workspace.accountTab.requestExport}
@@ -1286,7 +1358,7 @@ export function PlatformOpsPage({
                                 setRequestNotes((prev) => ({ ...prev, [r.id]: e.target.value }))
                               }
                               placeholder={t.admin.requestsView.notePlaceholder}
-                              className="w-36 rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-2.5 py-1 text-xs text-[#041E4A] outline-none focus:border-[#0057B8] focus:bg-white"
+                              className="w-36 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 py-1 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white"
                             />
                             <button
                               type="button"
@@ -1326,7 +1398,7 @@ export function PlatformOpsPage({
               {/* 8. DETAILED REPORTS */}
               {view === 'reports' && reportsData && (
                 <div className="space-y-6">
-                  <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-[#DCE7F2] bg-white p-5 shadow-xs">
+                  <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
                     <div className="flex flex-wrap gap-4">
                       <div>
                         <label className="block text-xs font-medium text-slate-500">
@@ -1337,7 +1409,7 @@ export function PlatformOpsPage({
                           dir="ltr"
                           value={reportStart}
                           onChange={(e) => setReportStart(e.target.value)}
-                          className="mt-1 rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                          className="mt-1 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                         />
                       </div>
                       <div>
@@ -1349,7 +1421,7 @@ export function PlatformOpsPage({
                           dir="ltr"
                           value={reportEnd}
                           onChange={(e) => setReportEnd(e.target.value)}
-                          className="mt-1 rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                          className="mt-1 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                         />
                       </div>
                     </div>
@@ -1363,17 +1435,17 @@ export function PlatformOpsPage({
                     </div>
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
                     {Object.entries(reportsData.counts || {}).map(([key, count]) => (
                       <div
                         key={key}
-                        className="flex flex-col justify-between rounded-2xl border border-[#DCE7F2] bg-white p-5 shadow-xs"
+                        className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition hover:border-slate-300"
                       >
                         <div>
-                          <div className="text-xs font-medium text-slate-500">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                             {translateStatus(key, lang)}
                           </div>
-                          <div className="mt-1.5 font-display text-2xl font-extrabold tabular-nums text-[#041E4A]">
+                          <div className="mt-1.5 font-display text-2xl font-extrabold tabular-nums text-[#07142B]">
                             {String(count)}
                           </div>
                         </div>
@@ -1382,7 +1454,7 @@ export function PlatformOpsPage({
                           onClick={() =>
                             downloadSectionCsv(key, reportsData.sections?.[key] || [])
                           }
-                          className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0057B8] hover:underline cursor-pointer"
+                          className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B4EA2] hover:underline cursor-pointer"
                         >
                           <Download className="h-3.5 w-3.5" />
                           <span>{t.admin.reportsView.exportCsv}</span>
@@ -1399,11 +1471,11 @@ export function PlatformOpsPage({
                     return (
                       <div
                         data-testid="admin-analytics-breakdown"
-                        className="rounded-2xl border border-[#DCE7F2] bg-white p-5 space-y-5 shadow-xs"
+                        className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-5 shadow-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div>
-                            <h3 className="font-display text-base font-bold text-[#041E4A]">
+                            <h3 className="font-display text-base font-bold text-[#07142B]">
                               {t.enhancements.analytics.title}
                             </h3>
                             <p className="mt-0.5 text-xs text-slate-500">
@@ -1422,15 +1494,15 @@ export function PlatformOpsPage({
                                 `fullremove-platform-analytics-${new Date().toISOString().slice(0, 10)}.csv`
                               );
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-3 py-2 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-100 hover:text-[#041E4A] disabled:opacity-45 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-100 hover:text-[#07142B] disabled:opacity-45 cursor-pointer"
                           >
                             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
                             <span>{t.enhancements.analytics.exportPlatformCsv}</span>
                           </button>
                         </div>
 
-                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                          <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-4 py-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-xl border border-slate-200/90 bg-slate-200/80">
+                          <div className="bg-[#F8FAFC] px-4 py-3">
                             <div className="text-[11px] font-medium text-slate-500">
                               {t.enhancements.analytics.slaCompliance}
                             </div>
@@ -1438,29 +1510,29 @@ export function PlatformOpsPage({
                               {breakdown.slaCompliancePercent}%
                             </div>
                           </div>
-                          <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-4 py-3">
+                          <div className="bg-[#F8FAFC] px-4 py-3">
                             <div className="text-[11px] font-medium text-slate-500">
                               {t.enhancements.analytics.resolutionRate}
                             </div>
-                            <div className="mt-1 font-display text-xl font-extrabold tabular-nums text-[#0057B8]" dir="ltr">
+                            <div className="mt-1 font-display text-xl font-extrabold tabular-nums text-[#0B4EA2]" dir="ltr">
                               {breakdown.overallResolutionRatePercent}%
                             </div>
                           </div>
-                          <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-4 py-3">
+                          <div className="bg-[#F8FAFC] px-4 py-3">
                             <div className="text-[11px] font-medium text-slate-500">
                               {t.enhancements.analytics.watchedLinks}
                             </div>
-                            <div className="mt-1 font-display text-xl font-extrabold tabular-nums text-[#041E4A]" dir="ltr">
+                            <div className="mt-1 font-display text-xl font-extrabold tabular-nums text-[#07142B]" dir="ltr">
                               {breakdown.watchedCount}
                             </div>
                           </div>
-                          <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-4 py-3">
+                          <div className="bg-[#F8FAFC] px-4 py-3">
                             <div className="text-[11px] font-medium text-slate-500">
                               {t.enhancements.analytics.overdueCases}
                             </div>
                             <div
                               className={`mt-1 font-display text-xl font-extrabold tabular-nums ${
-                                breakdown.overdueCount > 0 ? 'text-amber-700' : 'text-[#041E4A]'
+                                breakdown.overdueCount > 0 ? 'text-amber-700' : 'text-[#07142B]'
                               }`}
                               dir="ltr"
                             >
@@ -1470,19 +1542,19 @@ export function PlatformOpsPage({
                         </div>
 
                         {breakdown.totalCases === 0 ? (
-                          <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-6 text-center text-xs text-slate-500">
+                          <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-6 text-center text-xs text-slate-500">
                             {t.enhancements.analytics.emptyText}
                           </div>
                         ) : (
                           <div className="grid gap-5 lg:grid-cols-2 min-w-0">
-                            <div className="min-w-0 rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-3">
-                              <div className="text-xs font-semibold text-slate-900">
+                            <div className="min-w-0 rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3">
+                              <div className="text-xs font-semibold text-[#07142B]">
                                 {t.enhancements.analytics.byPlatform}
                               </div>
                               <div className="overflow-x-auto">
                                 <table className="w-full text-start text-xs">
                                   <thead>
-                                    <tr className="border-b border-[#DCE7F2] text-[11px] text-slate-500">
+                                    <tr className="border-b border-slate-200/90 text-[11px] text-slate-500">
                                       <th className="py-2 pe-3 text-start">{t.enhancements.analytics.platformCol}</th>
                                       <th className="py-2 px-2 text-end">{t.enhancements.analytics.totalCol}</th>
                                       <th className="py-2 px-2 text-end">{t.enhancements.analytics.resolvedCol}</th>
@@ -1493,11 +1565,11 @@ export function PlatformOpsPage({
                                   <tbody className="divide-y divide-slate-200/70">
                                     {breakdown.byPlatform.map((row) => (
                                       <tr key={row.platform}>
-                                        <td className="py-2.5 pe-3 font-medium text-slate-900">
+                                        <td className="py-2.5 pe-3 font-medium text-[#07142B]">
                                           <div>{row.platform}</div>
                                           <div className="mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-slate-200">
                                             <div
-                                              className="h-full rounded-full bg-[#0057B8]"
+                                              className="h-full rounded-full bg-[#0B4EA2]"
                                               style={{ width: `${row.resolutionRatePercent}%` }}
                                             />
                                           </div>
@@ -1508,7 +1580,7 @@ export function PlatformOpsPage({
                                         <td className="py-2.5 px-2 text-end tabular-nums font-medium text-emerald-700" dir="ltr">
                                           {row.resolved}
                                         </td>
-                                        <td className="py-2.5 px-2 text-end tabular-nums font-semibold text-[#041E4A]" dir="ltr">
+                                        <td className="py-2.5 px-2 text-end tabular-nums font-semibold text-[#07142B]" dir="ltr">
                                           {row.resolutionRatePercent}%
                                         </td>
                                         <td className="py-2.5 ps-2 text-end tabular-nums text-slate-500" dir="ltr">
@@ -1521,8 +1593,8 @@ export function PlatformOpsPage({
                               </div>
                             </div>
 
-                            <div className="min-w-0 rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-3">
-                              <div className="text-xs font-semibold text-slate-900">
+                            <div className="min-w-0 rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3">
+                              <div className="text-xs font-semibold text-[#07142B]">
                                 {t.enhancements.analytics.byCategory}
                               </div>
                               <div className="space-y-3">
@@ -1571,14 +1643,14 @@ export function PlatformOpsPage({
                     <select
                       value={visitorDays}
                       onChange={(e) => setVisitorDays(Number(e.target.value))}
-                      className="rounded-lg border border-[#DCE7F2] bg-white px-3 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-[#0057B8]"
+                      className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-[#0B4EA2]"
                     >
                       <option value={7}>{t.admin.visitorsView.last7Days}</option>
                       <option value={30}>{t.admin.visitorsView.last30Days}</option>
                     </select>
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-200/80 shadow-xs">
                     {[
                       { label: t.admin.visitorsView.sessions, value: visitorsData.summary.sessions },
                       {
@@ -1588,18 +1660,20 @@ export function PlatformOpsPage({
                       { label: t.admin.visitorsView.pageViews, value: visitorsData.summary.page_views },
                       { label: t.admin.visitorsView.conversions, value: visitorsData.summary.inquiries },
                     ].map((s) => (
-                      <div key={s.label} className="rounded-2xl border border-[#DCE7F2] bg-white p-5 shadow-xs">
-                        <div className="text-xs font-medium text-slate-500">{s.label}</div>
-                        <div className="mt-1.5 font-display text-2xl font-extrabold tabular-nums text-[#041E4A]">
+                      <div key={s.label} className="bg-white p-5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          {s.label}
+                        </div>
+                        <div className="mt-1.5 font-display text-2xl font-extrabold tabular-nums text-[#07142B]">
                           {s.value}
                         </div>
                       </div>
                     ))}
                   </div>
 
-                  <div className="rounded-2xl border border-[#DCE7F2] bg-white p-5 shadow-xs">
+                  <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
                     <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                      <Activity className="h-4 w-4 text-[#0057B8]" />
+                      <Activity className="h-4 w-4 text-[#0B7285]" />
                       <span>{t.admin.visitorsView.trafficTitle}</span>
                     </div>
                     <div className="mt-4 flex items-end gap-2 h-28" dir="ltr">
@@ -1610,7 +1684,7 @@ export function PlatformOpsPage({
                         >
                           <div className="w-full flex-1 flex items-end">
                             <div
-                              className="w-full rounded-t bg-[#0057B8] min-h-[4px]"
+                              className="w-full rounded-t bg-[#0B4EA2] hover:bg-[#07142B] transition-colors min-h-[4px]"
                               style={{
                                 height: `${Math.min(100, Math.max(10, bucket.requests * 12))}%`,
                               }}
@@ -1622,10 +1696,10 @@ export function PlatformOpsPage({
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto rounded-2xl border border-[#DCE7F2] bg-white shadow-xs">
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
                     <table className="w-full text-start text-xs">
                       <thead>
-                        <tr className="border-b border-[#DCE7F2] bg-[#F7FAFC] text-xs font-semibold text-slate-500">
+                        <tr className="border-b border-slate-200/90 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                           <th className="px-5 py-3.5 text-start">{t.admin.visitorsView.cols.session}</th>
                           <th className="px-5 py-3.5 text-start">{t.admin.visitorsView.cols.location}</th>
                           <th className="px-5 py-3.5 text-start">{t.admin.visitorsView.cols.device}</th>
@@ -1634,19 +1708,19 @@ export function PlatformOpsPage({
                           <th className="px-5 py-3.5 text-end">{t.admin.visitorsView.cols.inquiry}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EFF5FA]">
+                      <tbody className="divide-y divide-slate-100">
                         {visitorsData.sessions.map((s: VisitorSessionRecord) => (
-                          <tr key={s.id} className="hover:bg-slate-50/75">
+                          <tr key={s.id} className="hover:bg-[#F8FAFC]">
                             <td className="px-5 py-3.5 font-mono text-slate-600" dir="ltr">
                               {s.session_key}
                             </td>
-                            <td className="px-5 py-3.5 font-medium text-[#041E4A]">
+                            <td className="px-5 py-3.5 font-medium text-[#07142B]">
                               {s.country_code} {s.city ? `· ${s.city}` : ''}
                             </td>
                             <td className="px-5 py-3.5 text-slate-600">
                               {s.device_type} · {s.browser} ({s.operating_system})
                             </td>
-                            <td className="px-5 py-3.5 font-mono text-[#0057B8]" dir="ltr">
+                            <td className="px-5 py-3.5 font-mono text-[#0B4EA2]" dir="ltr">
                               {s.landing_page} → {s.last_page}
                             </td>
                             <td className="px-5 py-3.5 text-end font-mono tabular-nums text-slate-700">
@@ -1674,9 +1748,9 @@ export function PlatformOpsPage({
                 <div className="grid gap-6 lg:grid-cols-12">
                   <form
                     onSubmit={handleGrantRole}
-                    className="rounded-2xl border border-[#DCE7F2] bg-white p-6 space-y-4 lg:col-span-4 shadow-xs"
+                    className="rounded-2xl border border-slate-200/90 bg-white p-6 space-y-4 lg:col-span-4 shadow-xs"
                   >
-                    <h2 className="font-display text-base font-bold text-[#041E4A]">
+                    <h2 className="font-display text-base font-bold text-[#07142B]">
                       {t.admin.rolesView.formTitle}
                     </h2>
                     <input
@@ -1686,12 +1760,12 @@ export function PlatformOpsPage({
                       value={newRoleEmail}
                       onChange={(e) => setNewRoleEmail(e.target.value)}
                       placeholder={t.admin.rolesView.emailPlaceholder}
-                      className="w-full rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-3.5 py-2.5 text-xs text-[#041E4A] outline-none focus:border-[#0057B8] focus:bg-white text-start"
+                      className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white text-start"
                     />
                     <select
                       value={newRoleName}
                       onChange={(e) => setNewRoleName(e.target.value as PlatformRoleName)}
-                      className="w-full rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-3.5 py-2.5 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                      className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                     >
                       <option value="operations_admin">{translateRole('operations_admin', lang)}</option>
                       <option value="case_manager">{translateRole('case_manager', lang)}</option>
@@ -1701,29 +1775,29 @@ export function PlatformOpsPage({
                     </select>
                     <button
                       type="submit"
-                      className="w-full rounded-xl bg-[#0057B8] py-2.5 text-xs font-semibold text-white hover:bg-[#004494] cursor-pointer"
+                      className="w-full rounded-xl bg-[#07142B] py-2.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
                     >
                       {t.admin.rolesView.assignBtn}
                     </button>
                   </form>
 
-                  <div className="overflow-x-auto rounded-2xl border border-[#DCE7F2] bg-white lg:col-span-8 shadow-xs">
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white lg:col-span-8 shadow-xs">
                     <table className="w-full text-start text-xs">
                       <thead>
-                        <tr className="border-b border-[#DCE7F2] bg-[#F7FAFC] text-xs font-semibold text-slate-500">
+                        <tr className="border-b border-slate-200/90 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                           <th className="px-5 py-3.5 text-start">{t.admin.rolesView.cols.email}</th>
                           <th className="px-5 py-3.5 text-start">{t.admin.rolesView.cols.role}</th>
                           <th className="px-5 py-3.5 text-start">{t.admin.rolesView.cols.status}</th>
                           <th className="px-5 py-3.5 text-end">{t.admin.rolesView.cols.manage}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EFF5FA]">
+                      <tbody className="divide-y divide-slate-100">
                         {roles.map((r) => (
-                          <tr key={r.id} className="hover:bg-slate-50/75">
-                            <td className="px-5 py-3.5 font-mono font-semibold text-[#041E4A]" dir="ltr">
+                          <tr key={r.id} className="hover:bg-[#F8FAFC]">
+                            <td className="px-5 py-3.5 font-mono font-semibold text-[#07142B]" dir="ltr">
                               {r.email}
                             </td>
-                            <td className="px-5 py-3.5 font-semibold text-[#0057B8]">
+                            <td className="px-5 py-3.5 font-semibold text-[#0B4EA2]">
                               {translateRole(r.role, lang)}
                             </td>
                             <td className={`px-5 py-3.5 text-xs font-semibold ${statusTone(r.status)}`}>
@@ -1741,7 +1815,7 @@ export function PlatformOpsPage({
                                     )}`
                                   )
                                 }
-                                className="rounded-lg border border-[#DCE7F2] bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                className="rounded-lg border border-slate-200/90 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-[#F8FAFC] hover:text-[#07142B] cursor-pointer"
                               >
                                 {r.status === 'suspended'
                                   ? t.admin.rolesView.activate
@@ -1763,17 +1837,17 @@ export function PlatformOpsPage({
       {/* Customer Profile Modal */}
       {customerProfileModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#041E4A]/45 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07142B]/55 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-[520px] rounded-2xl border border-[#DCE7F2] bg-white p-6 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between border-b border-[#DCE7F2] pb-3.5">
+          <div className="max-h-[90vh] w-full max-w-[600px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl shadow-[#07142B]/25 space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-200/90 pb-3.5">
               <div>
-                <div className="text-xs font-semibold text-[#0057B8]">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#0B7285]">
                   {t.admin.profileModal.eyebrow}
                 </div>
-                <h2 className="mt-1 font-display text-lg font-bold text-[#041E4A]">
+                <h2 className="mt-1 font-display text-lg font-bold text-[#07142B]">
                   {customerProfileModal.full_name}
                 </h2>
               </div>
@@ -1781,7 +1855,7 @@ export function PlatformOpsPage({
                 type="button"
                 aria-label={t.common.close}
                 onClick={() => setCustomerProfileModal(null)}
-                className="rounded-lg border border-[#DCE7F2] p-1 text-slate-500 hover:text-[#041E4A] cursor-pointer"
+                className="rounded-lg border border-slate-200/90 p-1 text-slate-500 hover:text-[#07142B] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1789,26 +1863,162 @@ export function PlatformOpsPage({
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <span className="text-slate-500">{t.admin.profileModal.email}</span>{' '}
-                <span className="font-mono text-[#041E4A]" dir="ltr">
+                <span className="font-mono text-[#07142B]" dir="ltr">
                   {customerProfileModal.email}
                 </span>
               </div>
               <div>
                 <span className="text-slate-500">{t.admin.profileModal.phone}</span>{' '}
-                <span className="font-mono text-[#041E4A]" dir="ltr">
+                <span className="font-mono text-[#07142B]" dir="ltr">
                   {customerProfileModal.phone_number || '—'}
                 </span>
               </div>
               <div>
                 <span className="text-slate-500">{t.admin.profileModal.workspace}</span>{' '}
-                <span className="font-medium text-[#041E4A]">{customerProfileModal.workspace_name}</span>
+                <span className="font-medium text-[#07142B]">{customerProfileModal.workspace_name}</span>
               </div>
               <div>
-                <span className="text-slate-500">{t.admin.profileModal.idDoc}</span>{' '}
-                <span className="font-mono font-medium text-emerald-700" dir="ltr">
-                  {customerProfileModal.identity_document_name || t.common.none}
-                </span>
+                <span className="text-slate-500">{t.workspace.accountTab.kycStatusLabel}</span>{' '}
+                {(() => {
+                  const kycStatus = normalizeKycStatus(customerProfileModal.kyc_status);
+                  const tone =
+                    kycStatus === 'verified'
+                      ? 'text-emerald-700'
+                      : kycStatus === 'rejected'
+                        ? 'text-rose-700'
+                        : 'text-amber-700';
+                  return (
+                    <span
+                      data-testid="admin-profile-kyc-badge"
+                      className={`font-semibold ${tone}`}
+                    >
+                      {t.workspace.accountTab.kycStatuses[kycStatus]}
+                    </span>
+                  );
+                })()}
               </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3">
+              <div className="text-xs font-semibold text-[#07142B]">
+                {t.admin.profileModal.kycTitle}
+              </div>
+
+              <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-white divide-y divide-slate-100 text-xs">
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-slate-500">{t.admin.profileModal.idDoc}</div>
+                    <div className="truncate font-mono text-xs font-medium text-[#07142B]" dir="ltr">
+                      {customerProfileModal.identity_document_name || t.common.none}
+                    </div>
+                    {typeof customerProfileModal.id_document_size_bytes === 'number' &&
+                      customerProfileModal.id_document_size_bytes > 0 && (
+                        <div className="font-mono text-[10px] text-slate-500" dir="ltr">
+                          {formatFileSizeLabel(customerProfileModal.id_document_size_bytes)}
+                        </div>
+                      )}
+                  </div>
+                  {customerProfileModal.has_id_document_file && (
+                    <button
+                      type="button"
+                      data-testid="admin-kyc-id-download"
+                      onClick={() =>
+                        handleDownloadCustomerKyc(
+                          customerProfileModal.email,
+                          'id_document',
+                          customerProfileModal.identity_document_name || 'kyc-id-document'
+                        )
+                      }
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#0B4EA2]/25 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-[#0B4EA2]/10 cursor-pointer"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>{t.common.download}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-slate-500">{t.admin.profileModal.facePhoto}</div>
+                    <div className="truncate font-mono text-xs font-medium text-[#07142B]" dir="ltr">
+                      {customerProfileModal.face_photo_name || t.common.none}
+                    </div>
+                    {typeof customerProfileModal.face_photo_size_bytes === 'number' &&
+                      customerProfileModal.face_photo_size_bytes > 0 && (
+                        <div className="font-mono text-[10px] text-slate-500" dir="ltr">
+                          {formatFileSizeLabel(customerProfileModal.face_photo_size_bytes)}
+                        </div>
+                      )}
+                  </div>
+                  {customerProfileModal.has_face_photo_file && (
+                    <button
+                      type="button"
+                      data-testid="admin-kyc-face-download"
+                      onClick={() =>
+                        handleDownloadCustomerKyc(
+                          customerProfileModal.email,
+                          'face_photo',
+                          customerProfileModal.face_photo_name || 'kyc-face-photo'
+                        )
+                      }
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#0B4EA2]/25 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-[#0B4EA2]/10 cursor-pointer"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>{t.common.download}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {hasPlatformPermission(currentRole, 'write_cases') && (
+                <div className="space-y-2 pt-1">
+                  <input
+                    type="text"
+                    data-testid="admin-kyc-note-input"
+                    value={customerKycNote}
+                    onChange={(e) => setCustomerKycNote(e.target.value)}
+                    placeholder={t.staff.caseModal.kycNotePlaceholder}
+                    className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={customerKycBusy}
+                      data-testid="admin-kyc-verify-btn"
+                      onClick={() =>
+                        handleAdminKycReview(customerProfileModal.email, 'verified')
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      <span>{t.staff.caseModal.kycVerifyBtn}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={customerKycBusy}
+                      data-testid="admin-kyc-reject-btn"
+                      onClick={() =>
+                        handleAdminKycReview(customerProfileModal.email, 'rejected')
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      <span>{t.staff.caseModal.kycRejectBtn}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={customerKycBusy}
+                      data-testid="admin-kyc-pending-btn"
+                      onClick={() =>
+                        handleAdminKycReview(customerProfileModal.email, 'pending')
+                      }
+                      className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-[#F8FAFC] disabled:opacity-50 cursor-pointer"
+                    >
+                      {t.staff.caseModal.kycResetPendingBtn}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1817,21 +2027,21 @@ export function PlatformOpsPage({
       {/* Central Admin Case Workbench Modal */}
       {caseModalData && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#041E4A]/45 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07142B]/55 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[90vh] w-full max-w-[920px] overflow-y-auto rounded-2xl border border-[#DCE7F2] bg-white p-6 shadow-2xl shadow-[#041E4A]/20 space-y-5">
-            <div className="flex items-start justify-between gap-4 border-b border-[#DCE7F2] pb-4">
+          <div className="max-h-[90vh] w-full max-w-[920px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl shadow-[#07142B]/25 space-y-5">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200/90 pb-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-mono font-bold text-[#0057B8]" dir="ltr">
+                  <span className="font-mono font-bold text-[#0B4EA2]" dir="ltr">
                     {caseModalData.case.case_number}
                   </span>
                   <span className="text-slate-300">·</span>
                   <span className="text-slate-600">{caseModalData.case.organization_name}</span>
                 </div>
-                <h2 className="mt-1 font-display text-lg font-bold text-[#041E4A]">
+                <h2 className="mt-1 font-display text-lg font-bold text-[#07142B]">
                   {caseModalData.case.title}
                 </h2>
                 <div className="mt-1 font-mono text-[11px] text-slate-500 break-all" dir="ltr">
@@ -1855,7 +2065,7 @@ export function PlatformOpsPage({
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
                       caseModalData.case.monitoring_enabled
                         ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                        : 'border-[#DCE7F2] bg-[#F7FAFC] text-slate-700 hover:border-slate-300'
+                        : 'border-slate-200/90 bg-[#F8FAFC] text-slate-700 hover:border-slate-300'
                     }`}
                   >
                     <Eye className="h-3.5 w-3.5" />
@@ -1879,7 +2089,7 @@ export function PlatformOpsPage({
                   <button
                     type="button"
                     onClick={() => setNoticeModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#0057B8]/25 bg-[#EFF7FC] px-3 py-1.5 text-xs font-semibold text-[#0057B8] hover:bg-[#DCEEFB] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B4EA2]/25 bg-[#0B4EA2]/[0.06] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:bg-[#0B4EA2]/10 cursor-pointer"
                   >
                     <FileText className="h-3.5 w-3.5" />
                     <span>{t.staff.caseModal.draftNoticeBtn}</span>
@@ -1889,7 +2099,7 @@ export function PlatformOpsPage({
                   type="button"
                   aria-label={t.common.close}
                   onClick={() => setCaseModalData(null)}
-                  className="rounded-lg border border-[#DCE7F2] p-1.5 text-slate-500 hover:bg-slate-50 hover:text-[#041E4A] cursor-pointer"
+                  className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-[#F8FAFC] hover:text-[#07142B] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -1897,14 +2107,14 @@ export function PlatformOpsPage({
             </div>
 
             <div className="grid gap-4 lg:grid-cols-4">
-              <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-2.5">
+              <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-2.5">
                 <div className="text-xs font-semibold text-slate-700">
                   {t.admin.caseModal.statusControl}
                 </div>
                 <select
                   value={caseStatusInput}
                   onChange={(e) => setCaseStatusInput(e.target.value)}
-                  className="w-full rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                  className="w-full rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                 >
                   {[
                     'submitted',
@@ -1937,13 +2147,13 @@ export function PlatformOpsPage({
                     );
                     await openCaseModal(caseModalData.case.id);
                   }}
-                  className="w-full rounded-lg bg-[#0057B8] py-2 text-xs font-semibold text-white hover:bg-[#004494] disabled:opacity-40 cursor-pointer"
+                  className="w-full rounded-lg bg-[#07142B] py-2 text-xs font-semibold text-white hover:bg-[#0E2448] disabled:opacity-40 cursor-pointer"
                 >
                   {t.admin.caseModal.updateStatusBtn}
                 </button>
               </div>
 
-              <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-2.5">
+              <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-2.5">
                 <div className="text-xs font-semibold text-slate-700">
                   {t.admin.caseModal.ownerTitle}
                 </div>
@@ -1951,7 +2161,7 @@ export function PlatformOpsPage({
                   aria-label={t.admin.caseModal.ownerTitle}
                   value={caseAssigneeInput}
                   onChange={(e) => setCaseAssigneeInput(e.target.value)}
-                  className="w-full rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                  className="w-full rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                 >
                   <option value="">{t.common.unassigned}</option>
                   <option value="ops@fremove.com">ops@fremove.com</option>
@@ -1972,14 +2182,14 @@ export function PlatformOpsPage({
                     );
                     await openCaseModal(caseModalData.case.id);
                   }}
-                  className="w-full rounded-lg border border-[#DCE7F2] bg-white py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                  className="w-full rounded-lg border border-slate-200/90 bg-white py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
                 >
                   {t.admin.caseModal.assignBtn}
                 </button>
               </div>
 
-              <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-2.5">
-                <div className="text-xs font-semibold text-[#0057B8]">
+              <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-2.5">
+                <div className="text-xs font-semibold text-[#0B4EA2]">
                   {t.admin.caseModal.replyTitle}
                 </div>
                 {can('write_cases') && (
@@ -1994,7 +2204,7 @@ export function PlatformOpsPage({
                           type="button"
                           data-testid={`admin-quick-reply-${preset.id}`}
                           onClick={() => setCaseReply(preset.text)}
-                          className="rounded-lg border border-[#DCE7F2] bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0057B8] hover:text-[#0057B8] cursor-pointer"
+                          className="rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0B4EA2] hover:text-[#0B4EA2] cursor-pointer"
                         >
                           {preset.label}
                         </button>
@@ -2007,7 +2217,7 @@ export function PlatformOpsPage({
                   value={caseReply}
                   onChange={(e) => setCaseReply(e.target.value)}
                   placeholder={t.admin.caseModal.replyPlaceholder}
-                  className="w-full rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                  className="w-full rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                 />
                 <button
                   type="button"
@@ -2020,13 +2230,13 @@ export function PlatformOpsPage({
                     setCaseReply('');
                     await openCaseModal(caseModalData.case.id);
                   }}
-                  className="w-full rounded-lg bg-[#041E4A] py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                  className="w-full rounded-lg bg-[#07142B] py-2 text-xs font-semibold text-white hover:bg-[#0E2448] disabled:opacity-40 cursor-pointer"
                 >
                   {t.admin.caseModal.sendBtn}
                 </button>
               </div>
 
-              <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-2.5">
+              <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-2.5">
                 <div className="text-xs font-semibold text-amber-700">
                   {t.admin.caseModal.privateNoteTitle}
                 </div>
@@ -2035,7 +2245,7 @@ export function PlatformOpsPage({
                   value={caseNote}
                   onChange={(e) => setCaseNote(e.target.value)}
                   placeholder={t.admin.caseModal.privateNotePlaceholder}
-                  className="w-full rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-amber-500"
+                  className="w-full rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-amber-500"
                 />
                 <button
                   type="button"
@@ -2056,8 +2266,8 @@ export function PlatformOpsPage({
             </div>
 
             <div className="grid gap-4 lg:grid-cols-2">
-              <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-2.5">
-                <div className="text-xs font-semibold text-[#0057B8]">
+              <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-2.5">
+                <div className="text-xs font-semibold text-[#0B4EA2]">
                   {t.admin.caseModal.filingTitle}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -2066,14 +2276,14 @@ export function PlatformOpsPage({
                     value={subPlatform}
                     onChange={(e) => setSubPlatform(e.target.value)}
                     placeholder={caseModalData.case.platform}
-                    className="rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                    className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                   />
                   <input
                     type="text"
                     value={subRef}
                     onChange={(e) => setSubRef(e.target.value)}
                     placeholder={t.admin.caseModal.refPlaceholder}
-                    className="rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                    className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                   />
                 </div>
                 <input
@@ -2081,7 +2291,7 @@ export function PlatformOpsPage({
                   value={subSummary}
                   onChange={(e) => setSubSummary(e.target.value)}
                   placeholder={t.admin.caseModal.filingNotePlaceholder}
-                  className="w-full rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                  className="w-full rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                 />
                 <button
                   type="button"
@@ -2101,13 +2311,13 @@ export function PlatformOpsPage({
                     setSubSummary('');
                     await openCaseModal(caseModalData.case.id);
                   }}
-                  className="rounded-lg bg-[#0057B8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#004494] disabled:opacity-40 cursor-pointer"
+                  className="rounded-lg bg-[#07142B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E2448] disabled:opacity-40 cursor-pointer"
                 >
                   {t.admin.caseModal.saveFilingBtn}
                 </button>
               </div>
 
-              <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-2.5">
+              <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-emerald-700">
                     {t.admin.caseModal.verifyTitle}
@@ -2122,7 +2332,7 @@ export function PlatformOpsPage({
                           caseModalData.case.source_url
                         )
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#0057B8]/25 bg-[#EFF7FC] px-3 py-1 text-xs font-semibold text-[#0057B8] hover:bg-[#DCEEFB] disabled:opacity-60 cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#0B7285]/25 bg-[#0B7285]/[0.06] px-3 py-1 text-xs font-semibold text-[#0B7285] hover:bg-[#0B7285]/10 disabled:opacity-60 cursor-pointer"
                     >
                       <Globe2 className="h-3.5 w-3.5" />
                       <span>
@@ -2134,7 +2344,7 @@ export function PlatformOpsPage({
                 {urlCheckDiagnostic && (
                   <div
                     dir="ltr"
-                    className="rounded-lg border border-[#0057B8]/25 bg-white px-3 py-2 font-mono text-[11px] text-slate-700 text-start"
+                    className="rounded-lg border border-[#0B4EA2]/25 bg-white px-3 py-2 font-mono text-[11px] text-slate-700 text-start"
                   >
                     {urlCheckDiagnostic}
                   </div>
@@ -2142,7 +2352,7 @@ export function PlatformOpsPage({
                 <select
                   value={verResult}
                   onChange={(e) => setVerResult(e.target.value)}
-                  className="w-full rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                  className="w-full rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                 >
                   <option value="confirmed_removed">{translateStatus('confirmed_removed', lang)}</option>
                   <option value="still_accessible">{translateStatus('still_accessible', lang)}</option>
@@ -2153,7 +2363,7 @@ export function PlatformOpsPage({
                   value={verNotes}
                   onChange={(e) => setVerNotes(e.target.value)}
                   placeholder={t.admin.caseModal.verifyNotePlaceholder}
-                  className="w-full rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                  className="w-full rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                 />
                 <button
                   type="button"
@@ -2180,17 +2390,17 @@ export function PlatformOpsPage({
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-2.5">
+            <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-2.5">
               <div className="text-xs font-semibold text-slate-700">
                 {t.admin.caseModal.evidenceTitle(caseModalData.evidence.length)}
               </div>
               {caseModalData.evidence.map((ev) => (
                 <div
                   key={ev.id}
-                  className="flex items-center justify-between gap-3 text-xs border-b border-[#DCE7F2] pb-2 last:border-b-0"
+                  className="flex items-center justify-between gap-3 text-xs border-b border-slate-200/80 pb-2 last:border-b-0"
                 >
-                  <span className="flex items-center gap-2 font-medium text-[#041E4A]">
-                    <FileCheck2 className="h-3.5 w-3.5 text-[#0057B8]" />
+                  <span className="flex items-center gap-2 font-medium text-[#07142B]">
+                    <FileCheck2 className="h-3.5 w-3.5 text-[#0B4EA2]" />
                     <span>{ev.title}</span>
                   </span>
                   <div className="flex items-center gap-3 shrink-0">
@@ -2207,7 +2417,7 @@ export function PlatformOpsPage({
                             ev.file_name || `${ev.id}.bin`
                           )
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#0057B8]/25 bg-white px-2.5 py-1 text-xs font-semibold text-[#0057B8] hover:bg-[#EFF7FC] cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#0B4EA2]/25 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B4EA2] hover:bg-[#0B4EA2]/[0.06] cursor-pointer"
                       >
                         <Download className="h-3 w-3" />
                         <span>{t.common.download}</span>
@@ -2251,20 +2461,20 @@ export function PlatformOpsPage({
       {/* Support Ticket Modal */}
       {ticketModalData && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#041E4A]/45 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07142B]/55 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[90vh] w-full max-w-[700px] overflow-y-auto rounded-2xl border border-[#DCE7F2] bg-white p-6 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between border-b border-[#DCE7F2] pb-3.5">
+          <div className="max-h-[90vh] w-full max-w-[700px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl shadow-[#07142B]/25 space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-200/90 pb-3.5">
               <div>
-                <div className="text-xs font-semibold text-[#0057B8]">
+                <div className="text-xs font-semibold text-[#0B4EA2]">
                   <span className="font-mono" dir="ltr">
                     {ticketModalData.ticket_number}
                   </span>{' '}
                   · {ticketModalData.organization_name}
                 </div>
-                <h2 className="mt-1 font-display text-lg font-bold text-[#041E4A]">
+                <h2 className="mt-1 font-display text-lg font-bold text-[#07142B]">
                   {ticketModalData.subject}
                 </h2>
               </div>
@@ -2272,7 +2482,7 @@ export function PlatformOpsPage({
                 type="button"
                 aria-label={t.common.close}
                 onClick={() => setTicketModalData(null)}
-                className="rounded-lg border border-[#DCE7F2] p-1 text-slate-500 hover:text-[#041E4A] cursor-pointer"
+                className="rounded-lg border border-slate-200/90 p-1 text-slate-500 hover:text-[#07142B] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2285,7 +2495,7 @@ export function PlatformOpsPage({
                   className={`rounded-xl border p-3.5 text-xs ${
                     m.visibility === 'internal'
                       ? 'border-amber-200 bg-amber-50 text-amber-950'
-                      : 'border-[#DCE7F2] bg-[#F7FAFC] text-slate-800'
+                      : 'border-slate-200/90 bg-[#F8FAFC] text-slate-800'
                   }`}
                 >
                   <div className="text-[11px] text-slate-500">
@@ -2299,14 +2509,14 @@ export function PlatformOpsPage({
               ))}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3 border-t border-[#DCE7F2] pt-4">
+            <div className="grid gap-3 sm:grid-cols-3 border-t border-slate-200/90 pt-4">
               <div className="space-y-2">
                 <input
                   type="text"
                   value={ticketReply}
                   onChange={(e) => setTicketReply(e.target.value)}
                   placeholder={t.admin.ticketModal.replyPlaceholder}
-                  className="w-full rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8] focus:bg-white"
+                  className="w-full rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white"
                 />
                 <button
                   type="button"
@@ -2318,7 +2528,7 @@ export function PlatformOpsPage({
                     setTicketReply('');
                     await openTicketModal(ticketModalData.id);
                   }}
-                  className="w-full rounded-lg bg-[#0057B8] py-2 text-xs font-semibold text-white hover:bg-[#004494] cursor-pointer"
+                  className="w-full rounded-lg bg-[#07142B] py-2 text-xs font-semibold text-white hover:bg-[#0E2448] cursor-pointer"
                 >
                   {t.admin.ticketModal.sendReply}
                 </button>
@@ -2330,7 +2540,7 @@ export function PlatformOpsPage({
                   value={ticketNote}
                   onChange={(e) => setTicketNote(e.target.value)}
                   placeholder={t.admin.ticketModal.notePlaceholder}
-                  className="w-full rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-amber-500 focus:bg-white"
+                  className="w-full rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 text-xs text-[#07142B] outline-none focus:border-amber-500 focus:bg-white"
                 />
                 <button
                   type="button"
@@ -2352,7 +2562,7 @@ export function PlatformOpsPage({
                 <select
                   value={ticketStatus}
                   onChange={(e) => setTicketStatus(e.target.value)}
-                  className="w-full rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                  className="w-full rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                 >
                   <option value="open">{translateStatus('open', lang)}</option>
                   <option value="in_progress">{translateStatus('in_progress', lang)}</option>
@@ -2369,7 +2579,7 @@ export function PlatformOpsPage({
                     );
                     await openTicketModal(ticketModalData.id);
                   }}
-                  className="w-full rounded-lg bg-[#041E4A] py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                  className="w-full rounded-lg bg-[#07142B] py-2 text-xs font-semibold text-white hover:bg-[#0E2448] cursor-pointer"
                 >
                   {t.admin.ticketModal.saveStatus}
                 </button>

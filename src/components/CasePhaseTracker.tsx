@@ -76,8 +76,8 @@ function wsLabel(
   }
   return {
     text: t.connecting,
-    dotClass: 'bg-[#0057B8]',
-    textClass: 'text-[#0057B8]',
+    dotClass: 'bg-[#0B4EA2]',
+    textClass: 'text-[#0B4EA2]',
   };
 }
 
@@ -87,15 +87,15 @@ function eventCategoryVisual(
 ): { colorClass: string; Icon: typeof Activity } {
   switch (category) {
     case 'evidence':
-      return { colorClass: 'text-[#00758A]', Icon: FileCheck2 };
+      return { colorClass: 'text-[#0B7285]', Icon: FileCheck2 };
     case 'platform_response':
       return { colorClass: 'text-emerald-700', Icon: ShieldCheck };
     case 'submission':
-      return { colorClass: 'text-[#0057B8]', Icon: Send };
+      return { colorClass: 'text-[#0B4EA2]', Icon: Send };
     case 'verification':
       return { colorClass: 'text-emerald-700', Icon: Check };
     case 'message':
-      return { colorClass: 'text-[#041E4A]', Icon: MessageSquare };
+      return { colorClass: 'text-[#07142B]', Icon: MessageSquare };
     case 'submitted':
       return { colorClass: 'text-slate-600', Icon: Clock };
     default: {
@@ -207,20 +207,20 @@ export function CasePhaseTracker({
           isRemovedCelebrated
             ? 'border-emerald-300 bg-emerald-50/35 animate-[frCaseRemovedGlow_1.8s_ease-out]'
             : isHighlighted
-              ? 'border-[#0057B8]/40 bg-[#EFF7FC]/75'
-              : 'border-[#DCE7F2] bg-white'
+              ? 'border-[#0B4EA2]/40 bg-[#EFF6FF]/75'
+              : 'border-slate-200/90 bg-white'
         }`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFF5FA] pb-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
           <div>
             <div className="text-xs font-medium text-slate-500">
               {t.workspace.tracker.detailEyebrow}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-2.5">
-              <span className="font-display text-base font-bold text-[#041E4A]">
+              <span className="font-display text-base font-bold text-[#07142B]">
                 {currentPhaseTitle}
               </span>
-              <span className="font-mono text-xs font-semibold tabular-nums text-[#0057B8]">
+              <span className="font-mono text-xs font-semibold tabular-nums text-[#0B4EA2]">
                 ({prog.progressPercent}%)
               </span>
               {isRemovedCelebrated && (
@@ -272,8 +272,8 @@ export function CasePhaseTracker({
                     : isAttention
                       ? 'border-amber-200 bg-amber-50/75'
                       : isCurrent
-                        ? 'border-[#0057B8]/30 bg-[#EFF7FC]'
-                        : 'border-[#DCE7F2] bg-[#F7FAFC]'
+                        ? 'border-[#0B4EA2]/30 bg-[#EFF6FF]'
+                        : 'border-slate-200/90 bg-[#F8FAFC]'
                 }`}
               >
                 <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
@@ -284,7 +284,7 @@ export function CasePhaseTracker({
                         : isAttention
                           ? 'text-amber-700 font-bold'
                           : isCurrent
-                            ? 'text-[#0057B8] font-bold'
+                            ? 'text-[#0B4EA2] font-bold'
                             : 'text-slate-400'
                     }
                   >
@@ -295,12 +295,12 @@ export function CasePhaseTracker({
                   ) : isAttention ? (
                     <AlertTriangle className="h-3.5 w-3.5 text-amber-700" />
                   ) : isCurrent ? (
-                    <Radio className="h-3.5 w-3.5 text-[#0057B8]" />
+                    <Radio className="h-3.5 w-3.5 text-[#0B4EA2]" />
                   ) : null}
                 </div>
                 <div
                   className={`mt-2 text-xs font-semibold ${
-                    isCompleted || isCurrent || isAttention ? 'text-[#041E4A]' : 'text-slate-500'
+                    isCompleted || isCurrent || isAttention ? 'text-[#07142B]' : 'text-slate-500'
                   }`}
                 >
                   {phaseText?.label || step.label}
@@ -333,11 +333,11 @@ export function CasePhaseTracker({
     <section
       aria-label={t.workspace.tracker.overviewTitle}
       data-testid="case-phase-tracker-overview"
-      className="min-w-0 rounded-2xl border border-[#DCE7F2] bg-white p-5 sm:p-6 space-y-4 shadow-xs"
+      className="min-w-0 rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 space-y-4 shadow-xs"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFF5FA] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div className="min-w-0">
-          <h2 className="font-display text-base font-bold text-[#041E4A]">
+          <h2 className="font-display text-base font-bold text-[#07142B]">
             {t.workspace.tracker.overviewTitle}
           </h2>
           <p className="mt-1 text-xs text-slate-500">
@@ -353,7 +353,7 @@ export function CasePhaseTracker({
                 data-testid="pending-threshold-select"
                 value={activePresetId}
                 onChange={(e) => handlePresetChange(e.target.value as PendingThresholdPresetId)}
-                className="rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-3 py-1.5 text-xs font-medium text-[#041E4A] outline-none focus:border-[#0057B8] focus:bg-white cursor-pointer"
+                className="rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white cursor-pointer"
               >
                 {PENDING_THRESHOLD_PRESETS.map((preset) => (
                   <option key={preset.id} value={preset.id}>
@@ -364,9 +364,9 @@ export function CasePhaseTracker({
               <button
                 type="button"
                 onClick={() => setLogOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-3 py-1.5 text-xs font-medium text-[#041E4A] hover:border-[#00869E]/45 hover:bg-[#EFF5FA] transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#07142B] hover:border-slate-300 hover:bg-slate-100 transition cursor-pointer"
               >
-                <ArrowUpDown className="h-3.5 w-3.5 text-[#0057B8]" />
+                <ArrowUpDown className="h-3.5 w-3.5 text-[#0B4EA2]" />
                 <span>
                   {logOrder === 'asc'
                     ? t.workspace.tracker.oldestFirst
@@ -418,19 +418,19 @@ export function CasePhaseTracker({
                   isRemovedCelebrated
                     ? 'border-emerald-300 bg-emerald-50/30 animate-[frCaseRemovedGlow_1.8s_ease-out]'
                     : highlighted
-                      ? 'border-[#0057B8] bg-[#EFF7FC]/75'
-                      : 'border-[#DCE7F2] bg-white'
+                      ? 'border-[#0B4EA2] bg-[#EFF6FF]/75'
+                      : 'border-slate-200/90 bg-white'
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => onSelectCase?.(c.id)}
-                  className="block w-full min-w-0 p-4 sm:p-5 text-start transition hover:bg-[#F7FAFC] cursor-pointer"
+                  className="block w-full min-w-0 p-4 sm:p-5 text-start transition hover:bg-[#F8FAFC] cursor-pointer"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-mono font-bold text-[#0057B8]" dir="ltr">
+                        <span className="font-mono font-bold text-[#0B4EA2]" dir="ltr">
                           {c.case_number}
                         </span>
                         <span className="text-slate-300">·</span>
@@ -453,7 +453,7 @@ export function CasePhaseTracker({
                         />
                       </div>
                       <div
-                        className="mt-1.5 text-sm font-semibold text-[#041E4A] break-words sm:truncate"
+                        className="mt-1.5 text-sm font-semibold text-[#07142B] break-words sm:truncate"
                         dir="auto"
                       >
                         {c.title}
@@ -470,7 +470,7 @@ export function CasePhaseTracker({
                                 ? 'text-rose-700'
                                 : prog.currentPhaseId === 'resolved'
                                   ? 'text-emerald-700'
-                                  : 'text-[#0057B8]'
+                                  : 'text-[#0B4EA2]'
                           }`}
                         >
                           {phaseLabel}
@@ -493,15 +493,15 @@ export function CasePhaseTracker({
                           : phase.state === 'attention'
                             ? 'bg-amber-500'
                             : phase.state === 'current'
-                              ? 'bg-[#0057B8]'
-                              : 'bg-[#DCE7F2]';
+                              ? 'bg-[#0B4EA2]'
+                              : 'bg-slate-200';
                       const labelColor =
                         phase.state === 'completed'
                           ? 'text-emerald-700'
                           : phase.state === 'attention'
                             ? 'text-amber-700 font-semibold'
                             : phase.state === 'current'
-                              ? 'text-[#041E4A] font-semibold'
+                              ? 'text-[#07142B] font-semibold'
                               : 'text-slate-400';
                       return (
                         <div key={phase.id} className="min-w-0 space-y-1.5">
@@ -518,11 +518,11 @@ export function CasePhaseTracker({
                 {/* Detailed Chronological Case Activity Log */}
                 <div
                   data-testid={`case-activity-log-${c.case_number}`}
-                  className="border-t border-[#EFF5FA] bg-[#F7FAFC] px-4 sm:px-5 py-3.5 min-w-0"
+                  className="border-t border-slate-100 bg-[#F8FAFC] px-4 sm:px-5 py-3.5 min-w-0"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="font-semibold text-[#041E4A]">
+                      <span className="font-semibold text-[#07142B]">
                         {t.workspace.tracker.activityLogTitle}
                       </span>
                       <span className="text-slate-300">·</span>
@@ -536,7 +536,7 @@ export function CasePhaseTracker({
                         type="button"
                         aria-expanded={isExpanded}
                         onClick={() => toggleExpandCase(c.id)}
-                        className="text-xs font-semibold text-[#0057B8] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[#0B4EA2] hover:underline cursor-pointer"
                       >
                         {isExpanded
                           ? t.workspace.tracker.showFewer

@@ -7,8 +7,21 @@
       "workspace_name": "Sara Studio Protection",
       "access_status": "active",
       "role": "customer",
-      "id_document_name": "sara-national-id.pdf",
-      "created_at": "2026-11-09T22:05:12.058Z"
+      "id_document_name": "passport-id.pdf",
+      "created_at": "2026-11-09T22:05:12.058Z",
+      "id_document_vault_id": "kyc-e693b56f",
+      "id_document_uploaded_at": "2026-11-28T19:38:53.919Z",
+      "id_document_mime": "application/pdf",
+      "id_document_size_bytes": 45,
+      "face_photo_vault_id": "kyc-fa9a7f38",
+      "face_photo_name": "face-selfie.png",
+      "face_photo_uploaded_at": "2026-11-28T19:38:53.919Z",
+      "face_photo_mime": "image/png",
+      "face_photo_size_bytes": 69,
+      "kyc_status": "verified",
+      "kyc_note": "Passport & selfie verified",
+      "kyc_reviewed_by": "ops@fremove.com",
+      "kyc_reviewed_at": "2026-11-28T19:41:33.865Z"
     },
     "noor@example.com": {
       "email": "noor@example.com",
@@ -38,7 +51,36 @@
     "8a578d0e6f9d2afa897ad1d31fd7596bce29222e2df2bfd9": "ops@fremove.com",
     "3d4c3eeb93a097603d750d44d872ce387c6fbbf47a79323f": "ops@fremove.com",
     "605dd8c57d15d527333c5d5f066221b7ea840353c6485be2": "ops@fremove.com",
-    "149a123ca4585936e4843cfeb9e46896384e685a55b5136a": "ops@fremove.com"
+    "149a123ca4585936e4843cfeb9e46896384e685a55b5136a": "ops@fremove.com",
+    "dcfc677c609bf19cc8368baaa03afd5a8c95a80ea78a3cc8": "ops@fremove.com",
+    "944f96fd70d9fd1ea4d205bcd206fa633b3b67a86c46a1fc": "ops@fremove.com",
+    "ee6a25e5b4f645219eefc725d4626001bf9cde2b538f8c3a": "ops@fremove.com",
+    "ec03e9978c87c55b291330df9cb0003a9fa50b1492a4163e": "ops@fremove.com",
+    "85acce6d48564153e7cc125f1a6322ba2a62d8430397bbe0": "ops@fremove.com",
+    "53c52d815a32b07377f3022b35c54d2f27693fbaecd185c8": "ops@fremove.com",
+    "a88ce4ef78439051da8035d7f71a74d3ef76f00777192706": "ops@fremove.com",
+    "145e15c9c891c2dfd66b8dfae16125116d98c89413283976": "ops@fremove.com",
+    "3db77d3408bab66e6a7e20117190bb486fff932cc77cdf9d": "ops@fremove.com",
+    "02b6d3ef90ef08fdc32ac4b60804d3db2f568f1c553f3f9b": "ops@fremove.com",
+    "27c4dfa2ee433f98533ffbcda1e6408f4973a9b7d29da8f3": "sara@example.com",
+    "63e45845b4316991688333f42f36ff506317eb3b34b37a75": "sara@example.com",
+    "94788cea4d61df0c10051df57c536d50d56a368e69f95368": "ops@fremove.com",
+    "46893a55382b47e8379be3f1dea90896c24609ba3d7212d9": "sara@example.com",
+    "58bfa2d5db1e454f371fa5a28d1d7d3647bc80dda8ef05bc": "sara@example.com",
+    "2e60da45706e0924032daca1b12efad990f0323f7ed7fdce": "ops@fremove.com",
+    "e6c75d269cd00f9bc2e5684b3e2a66af491280d95108ed87": "ops@fremove.com",
+    "bed407a0d32cfacce6fa7818c39f0f5f946909d9144addb4": "ops@fremove.com",
+    "e5e5d721703d62ba5f6173bcba9089b345c157dbc5d2dc20": "ops@fremove.com",
+    "5dc2defdd95c7b1e966165f25f26f8dc3dda2ec158b30e0b": "ops@fremove.com",
+    "8dc63c39c1551265b861ab75a00851b58b852390ee25455d": "ops@fremove.com",
+    "0fdf53d01354b27cbb04b94563a7bba8a430161dece7538d": "ops@fremove.com",
+    "e1c0270375fda8a9e834043cb44a566e3757472ee779116c": "ops@fremove.com",
+    "cedb630e3920c48ba0767befdfd2ef59271f7bd38537966d": "ops@fremove.com",
+    "c0aca1175304daababa9ecf5d95d030e7e563384454188ee": "ops@fremove.com",
+    "3526b964974a79594c9bbe8c5e122b2ecf713ba475527664": "ops@fremove.com",
+    "f52fc00c0d29e4792dd962898948b1f6c33fe63fee6b7994": "ops@fremove.com",
+    "d5dd7d72c3f1f85e0d6bc8e2183dc242514d55d05d2bdc0d": "sara@example.com",
+    "4b68162f4ad3d24d0a3f9c007c9f011c311e8519730c8fde": "sara@example.com"
   },
   "authCodes": {},
   "inquiries": [
@@ -88,10 +130,23 @@
       "service_code": "impostor_account",
       "assigned_to": "amina@fremove.com",
       "monitoring_enabled": true,
-      "last_monitored_at": "2026-11-26T22:05:12.058Z",
+      "last_monitored_at": "2026-11-29T15:52:12.158Z",
       "submitted_at": "2026-11-23T22:05:12.058Z",
-      "updated_at": "2026-11-26T22:05:12.058Z",
+      "updated_at": "2026-11-29T15:52:12.158Z",
       "evidence": [
+        {
+          "id": "ev-062f8ac8",
+          "title": "deepfake-clip",
+          "category": "screenshot",
+          "file_name": "deepfake-clip.mp4",
+          "sha256_preview": "d6091020e65b139e",
+          "has_encrypted_file": true,
+          "mime_type": "video/mp4",
+          "file_size_bytes": 2080,
+          "uploaded_by_role": "customer",
+          "uploaded_by_email": "sara@example.com",
+          "created_at": "2026-11-28T19:38:42.092Z"
+        },
         {
           "id": "ev-1041-a",
           "title": "Impersonation profile full-page capture",
@@ -137,6 +192,13 @@
           "message": "Official impersonation report submitted via platform portal (Ref #IG-88412).",
           "visibility": "customer",
           "created_at": "2026-11-26T22:05:12.058Z"
+        },
+        {
+          "id": "act-4d73a6ab",
+          "activity_type": "evidence_added",
+          "message": "Evidence archived (AES-256-GCM encrypted): \"deepfake-clip\" (d6091020e65b139e).",
+          "visibility": "customer",
+          "created_at": "2026-11-28T19:38:42.092Z"
         }
       ],
       "messages": [
@@ -159,7 +221,15 @@
           "submitted_at": "2026-11-26T22:05:12.058Z"
         }
       ],
-      "verifications": []
+      "verifications": [
+        {
+          "id": "ver-490d8c56",
+          "result": "redirected",
+          "checked_url": "https://instagram.com/sara_studio_official_fake",
+          "notes": "[Watchlist sweep] Live HTTP 301 probe (instagram.com) -> https://www.instagram.com/sara_studio_official_fake",
+          "checked_at": "2026-11-29T15:52:12.158Z"
+        }
+      ]
     },
     {
       "id": "case-1038",
@@ -284,9 +354,9 @@
       "status": "resolved",
       "service_code": "image_removal",
       "monitoring_enabled": true,
-      "last_monitored_at": "2026-11-21T22:05:12.058Z",
+      "last_monitored_at": "2026-11-29T15:52:12.158Z",
       "submitted_at": "2026-11-12T22:05:12.058Z",
-      "updated_at": "2026-11-21T22:05:12.058Z",
+      "updated_at": "2026-11-29T15:52:12.158Z",
       "evidence": [],
       "activity": [
         {
@@ -323,11 +393,42 @@
           "checked_url": "https://facebook.com/example-repost/1022",
           "notes": "Verified across public and signed-out views; post returns unavailable.",
           "checked_at": "2026-11-21T22:05:12.058Z"
+        },
+        {
+          "id": "ver-ae6359da",
+          "result": "redirected",
+          "checked_url": "https://facebook.com/example-repost/1022",
+          "notes": "[Watchlist sweep] Live HTTP 301 probe (facebook.com) -> https://www.facebook.com/example-repost/1022",
+          "checked_at": "2026-11-29T15:52:12.158Z"
         }
       ]
     }
   ],
   "notifications": [
+    {
+      "id": "not-86a54f46",
+      "user_email": "sara@example.com",
+      "title": "Identity verification verified",
+      "body": "Passport & selfie verified",
+      "read": false,
+      "created_at": "2026-11-28T19:41:33.865Z"
+    },
+    {
+      "id": "not-8d08cad4",
+      "user_email": "sara@example.com",
+      "title": "Identity verification rejected",
+      "body": "Passport & selfie verified",
+      "read": false,
+      "created_at": "2026-11-28T19:41:33.778Z"
+    },
+    {
+      "id": "not-c4c15228",
+      "user_email": "sara@example.com",
+      "title": "Identity verification verified",
+      "body": "Passport & selfie verified",
+      "read": false,
+      "created_at": "2026-11-28T19:41:02.961Z"
+    },
     {
       "id": "not-1",
       "user_email": "sara@example.com",
@@ -532,6 +633,881 @@
     }
   ],
   "auditLog": [
+    {
+      "id": "aud-65e8204c",
+      "actor": "sara@example.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "customer",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:05:55.715Z"
+    },
+    {
+      "id": "aud-28923fe9",
+      "actor": "sara@example.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "customer",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:05:55.711Z"
+    },
+    {
+      "id": "aud-987ac84f",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:05:41.146Z"
+    },
+    {
+      "id": "aud-46f6a622",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:05:41.142Z"
+    },
+    {
+      "id": "aud-f4d5c659",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:05:30.238Z"
+    },
+    {
+      "id": "aud-e6cdf2b2",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:05:30.231Z"
+    },
+    {
+      "id": "aud-6874b402",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:04:38.575Z"
+    },
+    {
+      "id": "aud-4d1edcf2",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:04:38.571Z"
+    },
+    {
+      "id": "aud-eadff90e",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:04:25.104Z"
+    },
+    {
+      "id": "aud-738a9090",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:04:25.098Z"
+    },
+    {
+      "id": "aud-ad22fa7c",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:03:26.775Z"
+    },
+    {
+      "id": "aud-aa68286b",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:03:26.772Z"
+    },
+    {
+      "id": "aud-2dd6eb2e",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:03:16.256Z"
+    },
+    {
+      "id": "aud-f6080229",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:03:16.251Z"
+    },
+    {
+      "id": "aud-483de461",
+      "actor": "sara@example.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "customer",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:03:06.567Z"
+    },
+    {
+      "id": "aud-d237c78b",
+      "actor": "sara@example.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "customer",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T16:03:06.563Z"
+    },
+    {
+      "id": "aud-6b295475",
+      "actor": "cron@interval",
+      "action": "watchlist_sweep_completed",
+      "entity_type": "case",
+      "entity_id": "2 watched links",
+      "organization_name": "Watchlist Monitor",
+      "details": {
+        "checkedCount": 2,
+        "removedCount": 0,
+        "stillOnlineCount": 0,
+        "flaggedReappearedCount": 0,
+        "otherCount": 2,
+        "emailsSentCount": 0,
+        "emailErrorsCount": 0,
+        "smtpConfigured": true
+      },
+      "created_at": "2026-11-29T15:52:12.319Z"
+    },
+    {
+      "id": "aud-0ffb77c1",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T15:38:21.297Z"
+    },
+    {
+      "id": "aud-2137024d",
+      "actor": "sara@example.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "customer",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-29T15:38:16.623Z"
+    },
+    {
+      "id": "aud-e52e9666",
+      "actor": "sara@example.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "customer",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:41:34.865Z"
+    },
+    {
+      "id": "aud-77d2a4bc",
+      "actor": "ops@fremove.com",
+      "actor_role": "operations_admin",
+      "action": "customer_kyc_verified",
+      "category": "security_role",
+      "severity": "info",
+      "entity_type": "customer",
+      "entity_id": "sara@example.com",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "previous_kyc_status": "rejected",
+        "new_kyc_status": "verified",
+        "kyc_note": "Passport & selfie verified"
+      },
+      "created_at": "2026-11-28T19:41:33.865Z"
+    },
+    {
+      "id": "aud-6cbe06cb",
+      "actor": "ops@fremove.com",
+      "actor_role": "operations_admin",
+      "action": "customer_kyc_rejected",
+      "category": "security_role",
+      "severity": "warning",
+      "entity_type": "customer",
+      "entity_id": "sara@example.com",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "previous_kyc_status": "verified",
+        "new_kyc_status": "rejected",
+        "kyc_note": "Passport & selfie verified"
+      },
+      "created_at": "2026-11-28T19:41:33.778Z"
+    },
+    {
+      "id": "aud-22e667ea",
+      "actor": "ops@fremove.com",
+      "action": "kyc_document_downloaded",
+      "category": "support_privacy",
+      "entity_type": "user",
+      "entity_id": "sara@example.com",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "slot": "face_photo",
+        "file_name": "face-selfie.png"
+      },
+      "created_at": "2026-11-28T19:41:17.017Z"
+    },
+    {
+      "id": "aud-a9155ecc",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "customer_kyc_verified",
+      "category": "security_role",
+      "severity": "info",
+      "entity_type": "customer",
+      "entity_id": "sara@example.com",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "previous_kyc_status": "pending",
+        "new_kyc_status": "verified",
+        "kyc_note": "Passport & selfie verified"
+      },
+      "created_at": "2026-11-28T19:41:02.961Z"
+    },
+    {
+      "id": "aud-8ac0dc9a",
+      "actor": "ops@fremove.com",
+      "action": "kyc_document_downloaded",
+      "category": "support_privacy",
+      "entity_type": "user",
+      "entity_id": "sara@example.com",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "slot": "face_photo",
+        "file_name": "face-selfie.png"
+      },
+      "created_at": "2026-11-28T19:41:02.795Z"
+    },
+    {
+      "id": "aud-3a6b5e96",
+      "actor": "ops@fremove.com",
+      "action": "kyc_document_downloaded",
+      "category": "support_privacy",
+      "entity_type": "user",
+      "entity_id": "sara@example.com",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "slot": "id_document",
+        "file_name": "passport-id.pdf"
+      },
+      "created_at": "2026-11-28T19:41:02.744Z"
+    },
+    {
+      "id": "aud-4d48f44c",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:40:29.611Z"
+    },
+    {
+      "id": "aud-27316f72",
+      "actor": "sara@example.com",
+      "action": "evidence_downloaded",
+      "entity_type": "case",
+      "entity_id": "FR-2026-1041",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "evidence_id": "ev-062f8ac8",
+        "file_name": "deepfake-clip.mp4"
+      },
+      "created_at": "2026-11-28T19:40:13.226Z"
+    },
+    {
+      "id": "aud-319b4d1e",
+      "actor": "sara@example.com",
+      "action": "kyc_document_downloaded",
+      "category": "support_privacy",
+      "entity_type": "user",
+      "entity_id": "sara@example.com",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "slot": "id_document",
+        "file_name": "passport-id.pdf"
+      },
+      "created_at": "2026-11-28T19:39:52.019Z"
+    },
+    {
+      "id": "aud-004d30be",
+      "actor": "sara@example.com",
+      "action": "kyc_document_downloaded",
+      "category": "support_privacy",
+      "entity_type": "user",
+      "entity_id": "sara@example.com",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "slot": "face_photo",
+        "file_name": "face-selfie.png"
+      },
+      "created_at": "2026-11-28T19:39:52.014Z"
+    },
+    {
+      "id": "aud-38693941",
+      "actor": "sara@example.com",
+      "action": "kyc_document_downloaded",
+      "category": "support_privacy",
+      "entity_type": "user",
+      "entity_id": "sara@example.com",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "slot": "id_document",
+        "file_name": "passport-id.pdf"
+      },
+      "created_at": "2026-11-28T19:38:54.002Z"
+    },
+    {
+      "id": "aud-23eaab22",
+      "actor": "sara@example.com",
+      "action": "customer_profile_updated",
+      "entity_type": "user",
+      "entity_id": "sara@example.com",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "updated_id_doc": true,
+        "updated_face_photo": true,
+        "encrypted_vault_id_doc": true,
+        "encrypted_vault_face_photo": true,
+        "kyc_status": "pending"
+      },
+      "created_at": "2026-11-28T19:38:53.919Z"
+    },
+    {
+      "id": "aud-e94133e1",
+      "actor": "sara@example.com",
+      "action": "case_evidence_uploaded",
+      "entity_type": "case",
+      "entity_id": "FR-2026-1041",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "evidence_title": "deepfake-clip",
+        "category": "screenshot",
+        "sha256_preview": "d6091020e65b139e",
+        "encrypted_binary": true,
+        "mime_type": "video/mp4",
+        "file_size_bytes": 2080
+      },
+      "created_at": "2026-11-28T19:38:42.095Z"
+    },
+    {
+      "id": "aud-e854a255",
+      "actor": "sara@example.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "customer",
+      "organization_name": "Sara Studio Protection",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:38:01.474Z"
+    },
+    {
+      "id": "aud-e96ae3d7",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "instagram.com",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "instagram.com",
+        "registrar": "RegistrarSafe, LLC",
+        "ip_asn": "AS32934",
+        "abuse_emails": [
+          "abusecomplaints@registrarsafe.com",
+          "domain@facebook.com"
+        ]
+      },
+      "created_at": "2026-11-28T19:24:13.947Z"
+    },
+    {
+      "id": "aud-305296fa",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "cloudflare.com",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "cloudflare.com",
+        "registrar": "Cloudflare, Inc.",
+        "ip_asn": "AS13335",
+        "abuse_emails": [
+          "registrar-abuse@cloudflare.com",
+          "abuse@cloudflare.com"
+        ]
+      },
+      "created_at": "2026-11-28T19:24:09.983Z"
+    },
+    {
+      "id": "aud-d2af754c",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "sara-brand-store-demo.example",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "sara-brand-store-demo.example",
+        "registrar": null,
+        "ip_asn": null,
+        "abuse_emails": []
+      },
+      "created_at": "2026-11-28T19:24:09.268Z"
+    },
+    {
+      "id": "aud-23cdd61d",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:24:08.672Z"
+    },
+    {
+      "id": "aud-b449bfaf",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "cloudflare.com",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "cloudflare.com",
+        "registrar": "Cloudflare, Inc.",
+        "ip_asn": "AS13335",
+        "abuse_emails": [
+          "registrar-abuse@cloudflare.com",
+          "abuse@cloudflare.com"
+        ]
+      },
+      "created_at": "2026-11-28T19:23:24.763Z"
+    },
+    {
+      "id": "aud-b19976fd",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "sara-brand-store-demo.example",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "sara-brand-store-demo.example",
+        "registrar": null,
+        "ip_asn": null,
+        "abuse_emails": []
+      },
+      "created_at": "2026-11-28T19:23:24.031Z"
+    },
+    {
+      "id": "aud-acb6b2fc",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:23:23.361Z"
+    },
+    {
+      "id": "aud-99c01a0b",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "cloudflare.com",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "cloudflare.com",
+        "registrar": "Cloudflare, Inc.",
+        "ip_asn": "AS13335",
+        "abuse_emails": [
+          "registrar-abuse@cloudflare.com",
+          "abuse@cloudflare.com"
+        ]
+      },
+      "created_at": "2026-11-28T19:22:39.050Z"
+    },
+    {
+      "id": "aud-052c49d8",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "sara-brand-store-demo.example",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "sara-brand-store-demo.example",
+        "registrar": null,
+        "ip_asn": null,
+        "abuse_emails": []
+      },
+      "created_at": "2026-11-28T19:22:38.574Z"
+    },
+    {
+      "id": "aud-6f01ac6f",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:22:37.959Z"
+    },
+    {
+      "id": "aud-09d93769",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "cloudflare.com",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "cloudflare.com",
+        "registrar": "Cloudflare, Inc.",
+        "ip_asn": "AS13335",
+        "abuse_emails": [
+          "registrar-abuse@cloudflare.com",
+          "abuse@cloudflare.com"
+        ]
+      },
+      "created_at": "2026-11-28T19:21:54.957Z"
+    },
+    {
+      "id": "aud-c479c0f2",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "sara-brand-store-demo.example",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "sara-brand-store-demo.example",
+        "registrar": null,
+        "ip_asn": null,
+        "abuse_emails": []
+      },
+      "created_at": "2026-11-28T19:21:54.491Z"
+    },
+    {
+      "id": "aud-d75f6d01",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:21:54.011Z"
+    },
+    {
+      "id": "aud-c0f3b6ce",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "cloudflare.com",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "cloudflare.com",
+        "registrar": "Cloudflare, Inc.",
+        "ip_asn": "AS13335",
+        "abuse_emails": [
+          "registrar-abuse@cloudflare.com",
+          "abuse@cloudflare.com"
+        ]
+      },
+      "created_at": "2026-11-28T19:21:40.361Z"
+    },
+    {
+      "id": "aud-1e75ac41",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "sara-brand-store-demo.example",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "sara-brand-store-demo.example",
+        "registrar": null,
+        "ip_asn": null,
+        "abuse_emails": []
+      },
+      "created_at": "2026-11-28T19:21:38.210Z"
+    },
+    {
+      "id": "aud-82948632",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:21:37.551Z"
+    },
+    {
+      "id": "aud-f1c61d65",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "sara-brand-store-demo.example",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "sara-brand-store-demo.example",
+        "registrar": null,
+        "ip_asn": null,
+        "abuse_emails": []
+      },
+      "created_at": "2026-11-28T19:20:52.902Z"
+    },
+    {
+      "id": "aud-3a01f9c4",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:20:52.154Z"
+    },
+    {
+      "id": "aud-2397e586",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:20:36.982Z"
+    },
+    {
+      "id": "aud-47c5bff4",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:19:54.815Z"
+    },
+    {
+      "id": "aud-f8cdd843",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "cloudflare.com",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "cloudflare.com",
+        "registrar": null,
+        "ip_asn": "AS13335",
+        "abuse_emails": []
+      },
+      "created_at": "2026-11-28T19:16:37.505Z"
+    },
+    {
+      "id": "aud-766486d3",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "sara-brand-store-demo.example",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "sara-brand-store-demo.example",
+        "registrar": null,
+        "ip_asn": null,
+        "abuse_emails": []
+      },
+      "created_at": "2026-11-28T19:16:35.273Z"
+    },
+    {
+      "id": "aud-57450ec0",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:16:34.757Z"
+    },
+    {
+      "id": "aud-77c076d0",
+      "actor": "ops@fremove.com",
+      "actor_role": "owner",
+      "action": "domain_intel_looked_up",
+      "category": "case_workflow",
+      "severity": "info",
+      "outcome": "success",
+      "entity_type": "case",
+      "entity_id": "sara-brand-store-demo.example",
+      "organization_name": "Domain Intelligence",
+      "details": {
+        "domain": "sara-brand-store-demo.example",
+        "registrar": null,
+        "ip_asn": null,
+        "abuse_emails": []
+      },
+      "created_at": "2026-11-28T19:16:22.979Z"
+    },
+    {
+      "id": "aud-4c9c27e1",
+      "actor": "ops@fremove.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "demo"
+      },
+      "created_at": "2026-11-28T19:16:22.249Z"
+    },
     {
       "id": "aud-79cdf1d7",
       "actor": "ops@fremove.com",
@@ -958,6 +1934,139 @@
     }
   ],
   "visitorSessions": [
+    {
+      "id": "vis-e57fca8b",
+      "visitor_key": "v-xuv7lto5",
+      "session_key": "s-h72rt1ga",
+      "ip_address": "127.0.0.1",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Linux",
+      "referrer_domain": "Direct",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 1,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-29T16:04:08.758Z",
+      "last_seen_at": "2026-11-29T16:04:08.758Z"
+    },
+    {
+      "id": "vis-5dc23b05",
+      "visitor_key": "v-59t8wf98",
+      "session_key": "s-fogwcqp8",
+      "ip_address": "127.0.0.1",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Linux",
+      "referrer_domain": "Direct",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 1,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-29T16:03:35.716Z",
+      "last_seen_at": "2026-11-29T16:03:35.716Z"
+    },
+    {
+      "id": "vis-00fce0ed",
+      "visitor_key": "v-d7u3j9wi",
+      "session_key": "s-c9fomuby",
+      "ip_address": "127.0.0.1",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Linux",
+      "referrer_domain": "Direct",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 1,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-29T16:02:29.247Z",
+      "last_seen_at": "2026-11-29T16:02:29.247Z"
+    },
+    {
+      "id": "vis-94c58983",
+      "visitor_key": "v-3x17besj",
+      "session_key": "s-7v1lzxw5",
+      "ip_address": "127.0.0.1",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Linux",
+      "referrer_domain": "Direct",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 1,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-29T16:02:13.641Z",
+      "last_seen_at": "2026-11-29T16:02:13.641Z"
+    },
+    {
+      "id": "vis-442d021e",
+      "visitor_key": "v-mbmf9vot",
+      "session_key": "s-cj2d5afw",
+      "ip_address": "127.0.0.1",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Linux",
+      "referrer_domain": "Direct",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 1,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-29T15:38:10.173Z",
+      "last_seen_at": "2026-11-29T15:38:10.173Z"
+    },
+    {
+      "id": "vis-27f0028d",
+      "visitor_key": "v-buoftk20",
+      "session_key": "s-p1krrt1v",
+      "ip_address": "151.236.170.154",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Windows",
+      "referrer_domain": "ais-dev-jpqevaije2bn5c23fafib2-161014789401.europe-west3.run.app",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 1,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-29T15:37:20.234Z",
+      "last_seen_at": "2026-11-29T15:37:20.234Z"
+    },
+    {
+      "id": "vis-f2f572d5",
+      "visitor_key": "v-p04x9xn3",
+      "session_key": "s-ekj2l5g1",
+      "ip_address": "127.0.0.1",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Linux",
+      "referrer_domain": "Direct",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 1,
+      "inquiry_submitted": false,
+      "started_at": "2026-11-28T19:40:22.256Z",
+      "last_seen_at": "2026-11-28T19:40:22.256Z"
+    },
     {
       "id": "vis-83eebe53",
       "visitor_key": "v-buoftk20",

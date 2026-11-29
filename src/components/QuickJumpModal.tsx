@@ -101,7 +101,7 @@ export function QuickJumpModal({ open, onClose, lang, sections, cases }: QuickJu
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-[#041E4A]/45 p-4 pt-16 sm:pt-24 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[#07142B]/50 p-4 pt-16 sm:pt-24 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label={q.title}
@@ -109,11 +109,11 @@ export function QuickJumpModal({ open, onClose, lang, sections, cases }: QuickJu
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[600px] overflow-hidden rounded-2xl border border-[#DCE7F2] bg-white shadow-2xl shadow-[#041E4A]/18"
+        className="w-full max-w-[600px] overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl shadow-[#07142B]/20"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 border-b border-[#DCE7F2] px-4 py-3.5">
-          <Search className="h-4 w-4 text-[#0057B8] shrink-0" />
+        <div className="flex items-center gap-3 border-b border-slate-200/80 px-4 py-3.5">
+          <Search className="h-4 w-4 text-[#0B4EA2] shrink-0" />
           <input
             ref={inputRef}
             type="search"
@@ -124,13 +124,13 @@ export function QuickJumpModal({ open, onClose, lang, sections, cases }: QuickJu
             }}
             placeholder={q.placeholder}
             data-testid="quick-jump-input"
-            className="w-full bg-transparent text-sm text-[#041E4A] placeholder:text-slate-400 outline-none"
+            className="w-full bg-transparent text-sm text-[#07142B] placeholder:text-slate-400 outline-none"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label={t.common.close}
-            className="rounded-lg border border-[#DCE7F2] p-1 text-slate-500 hover:bg-[#EFF5FA] hover:text-[#041E4A] cursor-pointer shrink-0"
+            className="rounded-lg border border-slate-200/90 p-1 text-slate-500 hover:bg-slate-100 hover:text-[#07142B] cursor-pointer shrink-0"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -160,12 +160,12 @@ export function QuickJumpModal({ open, onClose, lang, sections, cases }: QuickJu
                           }}
                           className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-xs transition cursor-pointer ${
                             isActive
-                              ? 'bg-[#EFF7FC] text-[#041E4A] border border-[#0057B8]/25'
-                              : 'text-slate-700 hover:bg-[#F7FAFC] border border-transparent'
+                              ? 'bg-[#EFF6FF] text-[#07142B] border border-[#0B4EA2]/25'
+                              : 'text-slate-700 hover:bg-[#F8FAFC] border border-transparent'
                           }`}
                         >
                           <span className="flex items-center gap-2.5 min-w-0">
-                            <Compass className="h-3.5 w-3.5 text-[#0057B8] shrink-0" />
+                            <Compass className="h-3.5 w-3.5 text-[#0B4EA2] shrink-0" />
                             <span className="truncate font-medium">{sec.label}</span>
                           </span>
                           <ArrowRight className="h-3.5 w-3.5 text-slate-400 shrink-0 rtl:rotate-180" />
@@ -196,17 +196,17 @@ export function QuickJumpModal({ open, onClose, lang, sections, cases }: QuickJu
                           }}
                           className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-xs transition cursor-pointer ${
                             isActive
-                              ? 'bg-[#EFF7FC] text-[#041E4A] border border-[#0057B8]/25'
-                              : 'text-slate-700 hover:bg-[#F7FAFC] border border-transparent'
+                              ? 'bg-[#EFF6FF] text-[#07142B] border border-[#0B4EA2]/25'
+                              : 'text-slate-700 hover:bg-[#F8FAFC] border border-transparent'
                           }`}
                         >
                           <span className="flex items-center gap-2.5 min-w-0">
-                            <Briefcase className="h-3.5 w-3.5 text-[#00758A] shrink-0" />
-                            <span className="font-mono font-semibold text-[#0057B8] shrink-0" dir="ltr">
+                            <Briefcase className="h-3.5 w-3.5 text-[#0B7285] shrink-0" />
+                            <span className="font-mono font-semibold text-[#0B4EA2] shrink-0" dir="ltr">
                               {c.case_number}
                             </span>
                             <span className="text-slate-300 shrink-0">·</span>
-                            <span className="truncate font-medium text-[#041E4A]" dir="auto">
+                            <span className="truncate font-medium text-[#07142B]" dir="auto">
                               {c.title}
                             </span>
                           </span>
@@ -223,7 +223,7 @@ export function QuickJumpModal({ open, onClose, lang, sections, cases }: QuickJu
           )}
         </div>
 
-        <div className="border-t border-[#EFF5FA] bg-[#F7FAFC] px-4 py-2 text-[11px] text-slate-500">
+        <div className="border-t border-slate-100 bg-[#F8FAFC] px-4 py-2 text-[11px] text-slate-500">
           {q.hint}
         </div>
       </div>

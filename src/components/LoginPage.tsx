@@ -126,19 +126,19 @@ export function LoginPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#F7FAFC] text-[#041E4A] flex flex-col">
-      <header className="border-b border-[#DCE7F2] bg-white">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#07142B] flex flex-col">
+      <header className="border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1160px] items-center justify-between gap-4 px-5 py-3 sm:px-8">
           <div className="flex items-center gap-4 min-w-0">
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-[#041E4A] cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-[#07142B] cursor-pointer whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
               <span>{t.backHome}</span>
             </button>
-            <span className="hidden sm:inline-block h-4 w-px bg-[#DCE7F2]" aria-hidden="true" />
+            <span className="hidden sm:inline-block h-4 w-px bg-slate-200" aria-hidden="true" />
             <button
               type="button"
               onClick={() => onNavigate('/')}
@@ -149,7 +149,7 @@ export function LoginPage({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden md:inline text-xs font-medium text-[#00758A]">
+            <span className="hidden md:inline text-xs font-medium text-[#0B7285]">
               {t.portalTag}
             </span>
             {onChangeLang && <PortalLanguageSwitcher lang={lang} onChangeLang={onChangeLang} />}
@@ -163,9 +163,11 @@ export function LoginPage({
             demoEnabled ? 'lg:grid-cols-[1.05fr_0.95fr] lg:items-start' : 'max-w-[540px] mx-auto'
           }`}
         >
-          <section className="rounded-2xl border border-[#DCE7F2] bg-white p-7 sm:p-9 shadow-[0_18px_40px_-24px_rgba(4,30,74,0.14)]">
-            <div className="text-xs font-semibold text-[#00758A]">{t.eyebrow}</div>
-            <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#041E4A] sm:text-3xl">
+          <section className="rounded-2xl border border-slate-200/90 bg-white p-7 sm:p-9 shadow-[0_20px_48px_-24px_rgba(7,20,43,0.14)]">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0B7285]">
+              {t.eyebrow}
+            </div>
+            <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#07142B] sm:text-3xl">
               {t.title}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">{t.subtitle}</p>
@@ -184,24 +186,24 @@ export function LoginPage({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={t.emailPlaceholder}
                     dir="ltr"
-                    className="mt-2 w-full rounded-xl border border-[#C7D7E8] bg-[#F7FAFC] px-3.5 py-2.5 text-sm text-[#041E4A] placeholder-slate-400 outline-none transition focus:border-[#0057B8] focus:bg-white focus:ring-2 focus:ring-[#0057B8]/15"
+                    className="mt-2 w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-[#07142B] placeholder-slate-400 outline-none transition focus:border-[#0B4EA2] focus:bg-white focus:ring-2 focus:ring-[#0B4EA2]/15"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0057B8] px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#004494] disabled:opacity-60 cursor-pointer"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#07142B] px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0E2448] disabled:opacity-60 cursor-pointer"
                 >
-                  <KeyRound className="h-4 w-4" />
+                  <KeyRound className="h-4 w-4 text-[#22D3EE]" />
                   <span>{busy ? t.sendingCode : t.sendCode}</span>
                 </button>
               </form>
             ) : (
               <form onSubmit={handleVerify} className="mt-7 space-y-5">
                 {devCode && (
-                  <div className="rounded-xl border border-[#0057B8]/25 bg-[#EFF7FC] px-4 py-3 text-xs text-[#041E4A]">
+                  <div className="rounded-xl border border-[#0B4EA2]/25 bg-[#EFF6FF] px-4 py-3 text-xs text-[#07142B]">
                     {t.devCodePrefix}{' '}
-                    <strong className="font-mono tracking-widest text-[#0057B8]" dir="ltr">
+                    <strong className="font-mono tracking-widest text-[#0B4EA2]" dir="ltr">
                       {devCode}
                     </strong>
                   </div>
@@ -218,21 +220,21 @@ export function LoginPage({
                     onChange={(e) => setCode(e.target.value)}
                     placeholder="000000"
                     dir="ltr"
-                    className="mt-2 w-full rounded-xl border border-[#C7D7E8] bg-[#F7FAFC] px-3.5 py-2.5 font-mono text-base tracking-[0.28em] text-[#041E4A] outline-none transition focus:border-[#0057B8] focus:bg-white focus:ring-2 focus:ring-[#0057B8]/15"
+                    className="mt-2 w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 font-mono text-base tracking-[0.28em] text-[#07142B] outline-none transition focus:border-[#0B4EA2] focus:bg-white focus:ring-2 focus:ring-[#0B4EA2]/15"
                   />
                 </div>
                 <div className="flex flex-wrap gap-3">
                   <button
                     type="submit"
                     disabled={busy}
-                    className="flex-1 rounded-xl bg-[#0057B8] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#004494] disabled:opacity-60 cursor-pointer"
+                    className="flex-1 rounded-xl bg-[#07142B] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0E2448] disabled:opacity-60 cursor-pointer"
                   >
                     {busy ? t.signingInBtn : t.signInBtn}
                   </button>
                   <button
                     type="button"
                     onClick={() => setStep('email')}
-                    className="rounded-xl border border-[#DCE7F2] px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-[#EFF5FA] cursor-pointer"
+                    className="rounded-xl border border-slate-200/90 px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 cursor-pointer"
                   >
                     {t.changeEmail}
                   </button>
@@ -255,9 +257,11 @@ export function LoginPage({
 
           <aside className="space-y-4">
             {demoEnabled && (
-              <div className="rounded-2xl border border-[#DCE7F2] bg-white p-6 sm:p-7 shadow-[0_12px_32px_-22px_rgba(4,30,74,0.12)]">
-                <div className="text-xs font-semibold text-[#00758A]">{t.demoEyebrow}</div>
-                <h2 className="mt-1.5 font-display text-lg font-bold text-[#041E4A]">
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-7 shadow-[0_16px_40px_-24px_rgba(7,20,43,0.12)]">
+                <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0B7285]">
+                  {t.demoEyebrow}
+                </div>
+                <h2 className="mt-1.5 font-display text-lg font-bold text-[#07142B]">
                   {t.demoTitle}
                 </h2>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{t.demoSubtitle}</p>
@@ -268,14 +272,14 @@ export function LoginPage({
                     disabled={busy}
                     data-testid="demo-customer-btn"
                     onClick={() => handleDemoLogin('customer', '/workspace')}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-4 py-3 text-start transition hover:border-[#0057B8]/50 hover:bg-white hover:shadow-xs disabled:opacity-60 cursor-pointer"
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-4 py-3 text-start transition hover:border-[#0B4EA2]/45 hover:bg-white hover:shadow-xs disabled:opacity-60 cursor-pointer"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#0057B8]/15 bg-[#EFF7FC] text-[#0057B8]">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#0B4EA2]/15 bg-[#EFF6FF] text-[#0B4EA2]">
                         <UserCheck className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[#041E4A]">
+                        <div className="text-sm font-semibold text-[#07142B]">
                           {t.demoCustomerTitle}
                         </div>
                         <div className="text-xs text-slate-500">{t.demoCustomerDesc}</div>
@@ -289,14 +293,14 @@ export function LoginPage({
                     disabled={busy}
                     data-testid="demo-staff-btn"
                     onClick={() => handleDemoLogin('staff', '/staff')}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-4 py-3 text-start transition hover:border-[#00758A]/60 hover:bg-white hover:shadow-xs disabled:opacity-60 cursor-pointer"
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-4 py-3 text-start transition hover:border-[#0B7285]/45 hover:bg-white hover:shadow-xs disabled:opacity-60 cursor-pointer"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#00869E]/20 bg-[#E6F6F8] text-[#00758A]">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#0B7285]/20 bg-[#ECFEFF] text-[#0B7285]">
                         <Users className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[#041E4A]">{t.demoStaffTitle}</div>
+                        <div className="text-sm font-semibold text-[#07142B]">{t.demoStaffTitle}</div>
                         <div className="text-xs text-slate-500">{t.demoStaffDesc}</div>
                       </div>
                     </div>
@@ -308,10 +312,10 @@ export function LoginPage({
                     disabled={busy}
                     data-testid="demo-admin-btn"
                     onClick={() => handleDemoLogin('staff', '/platform-ops')}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#041E4A] bg-[#041E4A] px-4 py-3 text-start transition hover:bg-[#07224D] hover:shadow-sm disabled:opacity-60 cursor-pointer"
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#07142B] bg-[#07142B] px-4 py-3 text-start transition hover:bg-[#0E2448] hover:shadow-sm disabled:opacity-60 cursor-pointer"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-[#07224D] text-[#00C8D7]">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.08] text-[#22D3EE]">
                         <ShieldCheck className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
@@ -319,14 +323,14 @@ export function LoginPage({
                         <div className="text-xs text-slate-300">{t.demoAdminDesc}</div>
                       </div>
                     </div>
-                    <ArrowRight className="h-4 w-4 text-[#7CE7F5] shrink-0 rtl:rotate-180" />
+                    <ArrowRight className="h-4 w-4 text-[#22D3EE] shrink-0 rtl:rotate-180" />
                   </button>
                 </div>
               </div>
             )}
 
-            <div className="flex items-start gap-3 rounded-2xl border border-[#DCE7F2] bg-white/80 p-4 text-xs text-slate-600">
-              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#00758A]" />
+            <div className="flex items-start gap-3 rounded-2xl border border-slate-200/90 bg-white/90 p-4 text-xs text-slate-600">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#0B7285]" />
               <p>{t.securityNote}</p>
             </div>
           </aside>

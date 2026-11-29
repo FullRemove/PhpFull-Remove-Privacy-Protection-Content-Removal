@@ -13,6 +13,14 @@ $stats = compute_case_stats($cases);
 $inquiries = $pdo->query('SELECT * FROM inquiries ORDER BY created_at DESC')->fetchAll();
 $staff = $pdo->query('SELECT * FROM staff_members')->fetchAll();
 $invitations = $pdo->query('SELECT * FROM staff_invitations ORDER BY created_at DESC')->fetchAll();
+$customerRows = $pdo->query('SELECT * FROM users WHERE role = "customer"')->fetchAll();
+$customerKyc = [];
+foreach ($customerRows as $custRow) {
+    $emKey = strtolower((string) ($custRow['email'] ?? ''));
+    if ($emKey !== '') {
+        $customerKyc[$emKey] = format_kyc_summary($custRow);
+    }
+}
 
 json_response([
     'organization' => ['name' => 'Full Remove Operations'],
@@ -28,4 +36,5 @@ json_response([
     'inquiries' => $inquiries,
     'staff' => $staff,
     'invitations' => $invitations,
+    'customer_kyc' => empty($customerKyc) ? (object) [] : $customerKyc,
 ]);

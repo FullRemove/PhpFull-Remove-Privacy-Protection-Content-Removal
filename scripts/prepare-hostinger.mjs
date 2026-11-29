@@ -20,11 +20,15 @@ export function validateHostingerBundle(input) {
     'config.php',
     'schema.sql',
     'api/health.php',
+    'api/kyc-file-download.php',
     'api/_lib/bootstrap.php',
     'api/_lib/audit.php',
     'api/_lib/domain.php',
     'api/_lib/.htaccess',
+    'api/cron/watchlist-sweep.php',
+    'api/staff/kyc-review.php',
     'api/staff/audit-activity.php',
+    'api/staff/domain-intel.php',
     'api/platform/audit-logs.php',
     'vault/.htaccess',
     'vault/index.html',
@@ -44,12 +48,12 @@ export function validateHostingerBundle(input) {
     const tableName = tableMatch[1];
     const body = tableMatch[2];
     const colLengths = new Map();
-    const colRegex = /^\s*`([^`]+)`\s+VARCHAR\((\d+)\)/gim;
+    const colRegex = /`([^`]+)`\s+VARCHAR\((\d+)\)/gi;
     let colMatch;
     while ((colMatch = colRegex.exec(body)) !== null) {
       colLengths.set(colMatch[1], Number(colMatch[2]));
     }
-    const keyRegex = /^\s*(?:PRIMARY KEY|(?:UNIQUE )?KEY `[^`]+`)\s*\(([^)]+)\)/gim;
+    const keyRegex = /(?:PRIMARY\s+KEY|(?:UNIQUE\s+)?KEY\s+`[^`]+`)\s*\(([^)]+)\)/gi;
     let keyMatch;
     while ((keyMatch = keyRegex.exec(body)) !== null) {
       const cols = keyMatch[1]

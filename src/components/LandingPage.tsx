@@ -287,32 +287,34 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
   };
 
   return (
-    <div dir={copy.dir} className="min-h-screen bg-[#F7FAFC] text-[#041E4A]">
+    <div dir={copy.dir} className="min-h-screen bg-[#F8FAFC] text-[#07142B]">
       <LandingHeader lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} />
 
       <main>
-        {/* 1. PROPOSITION — Official Brand Porcelain Studio Hero */}
-        <section className="border-b border-[#DCE7F2] bg-[#F7FAFC]">
+        {/* 1. PROPOSITION — Swiss Legal Atelier Hero */}
+        <section className="border-b border-slate-200/80 bg-[#F8FAFC]">
           <div className="mx-auto max-w-[1240px] px-5 pb-16 pt-12 sm:px-8 lg:pb-24 lg:pt-18">
             <div className="grid gap-12 lg:grid-cols-12 lg:items-stretch">
               <div className="flex flex-col justify-between lg:col-span-6">
                 <div>
-                  <p className="text-sm font-semibold text-[#00758A]">{copy.hero.eyebrow}</p>
-                  <h1 className="mt-4 font-display text-4xl font-extrabold leading-[1.06] tracking-tight text-[#041E4A] sm:text-5xl lg:text-[3.5rem] [text-wrap:balance]">
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0B7285]">
+                    {copy.hero.eyebrow}
+                  </p>
+                  <h1 className="mt-4 font-display text-4xl font-extrabold leading-[1.06] tracking-tight text-[#07142B] sm:text-5xl lg:text-[3.5rem] [text-wrap:balance]">
                     {copy.hero.titlePrefix}
-                    <span className="text-[#0057B8]">{copy.hero.titleHighlight}</span>
+                    <span className="text-[#0B4EA2]">{copy.hero.titleHighlight}</span>
                   </h1>
                   <p className="mt-5 max-w-[54ch] text-base leading-relaxed text-slate-600 sm:text-lg">
                     {copy.hero.lead}
                   </p>
 
-                  <div className="mt-8 flex flex-wrap items-center gap-4">
+                  <div className="mt-8 flex flex-wrap items-center gap-3.5">
                     <button
                       type="button"
                       onClick={() =>
                         document.querySelector('#estimator')?.scrollIntoView({ behavior: 'smooth' })
                       }
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#0057B8] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_10px_24px_-8px_rgba(0,87,184,0.45)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#004494] cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#07142B] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_14px_30px_-10px_rgba(7,20,43,0.42)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#0E2448] cursor-pointer whitespace-nowrap"
                     >
                       <span>{copy.hero.primaryCta}</span>
                       <ArrowRight className="h-4 w-4 rtl:rotate-180" />
@@ -322,22 +324,22 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                       onClick={() =>
                         document.querySelector('#pricing')?.scrollIntoView({ behavior: 'smooth' })
                       }
-                      className="inline-flex items-center gap-2 rounded-xl border border-[#C7D7E8] bg-white px-5 py-3.5 text-sm font-semibold text-[#041E4A] transition-colors duration-150 hover:border-[#0057B8]/40 hover:bg-[#EFF5FA] cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-5 py-3.5 text-sm font-semibold text-[#07142B] shadow-xs transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                     >
                       <span>{copy.hero.secondaryCta}</span>
                     </button>
                   </div>
                 </div>
 
-                <p className="mt-8 border-t border-[#DCE7F2] pt-5 text-xs font-medium text-slate-500">
+                <p className="mt-8 border-t border-slate-200/80 pt-5 text-xs font-medium text-slate-500">
                   {copy.hero.note}
                 </p>
               </div>
 
-              {/* Hero Right Column — Editorial Studio Image + Clean 4-Step Case Rail */}
+              {/* Hero Right Column — Editorial Studio Image + Frosted Obsidian 4-Step Telemetry Rail */}
               <div className="lg:col-span-6 flex">
-                <div className="flex w-full flex-col justify-between overflow-hidden rounded-2xl border border-[#DCE7F2] bg-white shadow-[0_24px_48px_-24px_rgba(4,30,74,0.16)]">
-                  <div className="relative flex-1 min-h-[260px] w-full overflow-hidden bg-[#EFF5FA]">
+                <div className="flex w-full flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/90 bg-[#07142B] shadow-[0_24px_56px_-20px_rgba(7,20,43,0.28)]">
+                  <div className="relative flex-1 min-h-[260px] w-full overflow-hidden bg-[#050F20]">
                     {!heroImgFailed ? (
                       <img
                         src={HERO_STUDIO_IMG}
@@ -347,17 +349,19 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-[#EFF5FA]">
-                        <ShieldCheck className="h-14 w-14 text-[#0057B8]/50" />
+                      <div className="flex h-full w-full items-center justify-center bg-[#07142B]">
+                        <ShieldCheck className="h-14 w-14 text-[#22D3EE]/60" />
                       </div>
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#031738]/80 via-[#031738]/20 to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#07142B] via-[#07142B]/30 to-transparent" />
                     <div className="absolute bottom-4 start-5 end-5 flex items-end justify-between gap-4 text-white">
                       <div>
-                        <div className="text-xs font-medium text-slate-200">
+                        <div className="text-[11px] font-medium uppercase tracking-wider text-slate-300">
                           {copy.hero.cardLabel}
                         </div>
-                        <div className="font-display text-base font-bold">{copy.hero.cardTitle}</div>
+                        <div className="font-display text-base font-bold text-white">
+                          {copy.hero.cardTitle}
+                        </div>
                       </div>
                       <span className="text-xs font-semibold text-emerald-300 whitespace-nowrap">
                         {copy.hero.cardStatus}
@@ -365,16 +369,16 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                     </div>
                   </div>
 
-                  <div className="grid divide-y divide-[#DCE7F2] border-t border-[#DCE7F2] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+                  <div className="grid divide-y divide-white/10 border-t border-white/10 bg-[#07142B] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                     {copy.hero.steps.map((step, idx) => (
-                      <div key={step.title} className="p-4 bg-white">
+                      <div key={step.title} className="p-4">
                         <div
                           className={`mb-2.5 h-1 w-full rounded-full ${
                             step.done
-                              ? 'bg-emerald-600'
+                              ? 'bg-emerald-400'
                               : step.active
-                                ? 'bg-[#0057B8]'
-                                : 'bg-[#DCE7F2]'
+                                ? 'bg-[#22D3EE]'
+                                : 'bg-white/15'
                           }`}
                         />
                         <div className="flex items-center justify-between text-[11px]">
@@ -382,17 +386,17 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                           <span
                             className={
                               step.done
-                                ? 'text-emerald-700 font-semibold'
+                                ? 'text-emerald-300 font-semibold'
                                 : step.active
-                                  ? 'text-[#0057B8] font-semibold'
+                                  ? 'text-[#22D3EE] font-semibold'
                                   : 'text-slate-400'
                             }
                           >
                             {step.state}
                           </span>
                         </div>
-                        <div className="mt-1.5 text-xs font-bold text-[#041E4A]">{step.title}</div>
-                        <div className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                        <div className="mt-1.5 text-xs font-bold text-white">{step.title}</div>
+                        <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
                           {step.sub}
                         </div>
                       </div>
@@ -403,12 +407,14 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
             </div>
 
             {/* Quiet Unboxed Trust Line */}
-            <div className="mt-14 flex flex-col gap-3 border-t border-[#DCE7F2] pt-6 sm:flex-row sm:items-center sm:justify-between">
-              <span className="text-xs font-semibold text-slate-500">{copy.trust.label}</span>
+            <div className="mt-14 flex flex-col gap-3 border-t border-slate-200/80 pt-6 sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                {copy.trust.label}
+              </span>
               <div className="flex flex-wrap items-center gap-x-7 gap-y-2 text-xs font-medium text-slate-700">
                 {copy.trust.items.map((item, idx) => (
                   <span key={item} className="inline-flex items-center gap-2">
-                    <span className="font-mono font-semibold text-[#00758A] tabular-nums">
+                    <span className="font-mono font-semibold text-[#0B7285] tabular-nums">
                       0{idx + 1}
                     </span>
                     <span>{item}</span>
@@ -420,14 +426,14 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
         </section>
 
         {/* 2. CAPABILITIES — Pure White Editorial Bento */}
-        <section id="services" className="border-b border-[#DCE7F2] bg-white py-20 lg:py-24">
+        <section id="services" className="border-b border-slate-200/80 bg-white py-20 lg:py-24">
           <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
             <div className="grid gap-10 lg:grid-cols-12 lg:items-end">
               <div className="lg:col-span-7">
-                <p className="text-sm font-semibold text-[#00758A]">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0B7285]">
                   {copy.servicesSection.eyebrow}
                 </p>
-                <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#041E4A] sm:text-4xl [text-wrap:balance]">
+                <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#07142B] sm:text-4xl [text-wrap:balance]">
                   {copy.servicesSection.heading}
                 </h2>
                 <p className="mt-4 max-w-[60ch] text-base leading-relaxed text-slate-600">
@@ -435,7 +441,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                 </p>
               </div>
               <div className="lg:col-span-5">
-                <div className="overflow-hidden rounded-2xl border border-[#DCE7F2] bg-[#EFF5FA]">
+                <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-100">
                   <div className="aspect-[16/9] w-full overflow-hidden">
                     {!vaultImgFailed ? (
                       <img
@@ -446,8 +452,8 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full items-center justify-center bg-[#EFF5FA]">
-                        <Scale className="h-10 w-10 text-[#0057B8]" />
+                      <div className="flex h-full items-center justify-center bg-slate-100">
+                        <Scale className="h-10 w-10 text-[#0B4EA2]" />
                       </div>
                     )}
                   </div>
@@ -459,20 +465,20 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
               {copy.servicesSection.items.map((item, idx) => (
                 <article
                   key={item.title}
-                  className={`flex flex-col justify-between rounded-2xl border border-[#DCE7F2] bg-[#F7FAFC] p-6 sm:p-7 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#00869E]/45 hover:bg-white hover:shadow-[0_12px_28px_-18px_rgba(4,30,74,0.16)] ${
+                  className={`flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-[#F8FAFC] p-6 sm:p-7 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#0B7285]/45 hover:bg-white hover:shadow-[0_16px_36px_-22px_rgba(7,20,43,0.16)] ${
                     idx < 2 || idx >= 6 ? 'lg:col-span-2' : 'lg:col-span-1'
                   }`}
                 >
                   <div>
-                    <div className="flex items-center justify-between border-b border-[#DCE7F2] pb-3 text-xs">
-                      <span className="font-mono font-semibold tabular-nums text-[#0057B8]">
+                    <div className="flex items-center justify-between border-b border-slate-200/80 pb-3 text-xs">
+                      <span className="font-mono font-semibold tabular-nums text-[#0B4EA2]">
                         {String(idx + 1).padStart(2, '0')}
                       </span>
                       <span className="font-medium text-slate-500">
                         {item.category}
                       </span>
                     </div>
-                    <h3 className="mt-4 font-display text-lg font-bold leading-snug text-[#041E4A]">
+                    <h3 className="mt-4 font-display text-lg font-bold leading-snug text-[#07142B]">
                       {item.title}
                     </h3>
                     <p className="mt-2.5 text-sm leading-relaxed text-slate-600">{item.body}</p>
@@ -484,13 +490,13 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
         </section>
 
         {/* 3. INTERACTIVE CASE READINESS WORKBENCH */}
-        <section id="estimator" className="border-b border-[#DCE7F2] bg-[#EFF5FA] py-20 lg:py-24">
+        <section id="estimator" className="border-b border-slate-200/80 bg-[#F1F5F9] py-20 lg:py-24">
           <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
             <div className="max-w-[680px]">
-              <p className="text-sm font-semibold text-[#00758A]">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0B7285]">
                 {copy.estimatorSection.eyebrow}
               </p>
-              <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#041E4A] sm:text-4xl [text-wrap:balance]">
+              <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#07142B] sm:text-4xl [text-wrap:balance]">
                 {copy.estimatorSection.heading}
               </h2>
               <p className="mt-3 text-base leading-relaxed text-slate-600">
@@ -498,10 +504,10 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
               </p>
             </div>
 
-            <div className="mt-10 grid gap-8 rounded-2xl border border-[#DCE7F2] bg-white p-6 sm:p-8 shadow-[0_16px_40px_-24px_rgba(4,30,74,0.12)] lg:grid-cols-12">
+            <div className="mt-10 grid gap-8 rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-8 shadow-[0_20px_48px_-24px_rgba(7,20,43,0.12)] lg:grid-cols-12">
               <div className="space-y-6 lg:col-span-6">
                 <div>
-                  <label className="block text-sm font-bold text-[#041E4A]">
+                  <label className="block text-sm font-bold text-[#07142B]">
                     {copy.estimatorSection.issueLabel}
                   </label>
                   <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
@@ -516,14 +522,14 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                           onClick={() => setIssueCategory(pkg.code as TriageIssueCategory)}
                           className={`flex flex-col justify-between rounded-xl border px-3.5 py-3 text-start transition-all duration-150 cursor-pointer ${
                             isSelected
-                              ? 'border-[#0057B8] bg-[#0057B8] text-white shadow-sm'
-                              : 'border-[#DCE7F2] bg-[#F7FAFC] text-[#041E4A] hover:border-[#00869E]/45 hover:bg-white'
+                              ? 'border-[#07142B] bg-[#07142B] text-white shadow-sm'
+                              : 'border-slate-200/90 bg-[#F8FAFC] text-[#07142B] hover:border-slate-300 hover:bg-white'
                           }`}
                         >
                           <div className="text-xs font-semibold leading-snug">{displayLabel}</div>
                           <div
                             className={`mt-1 font-mono text-[11px] tabular-nums ${
-                              isSelected ? 'text-[#BAE6FD]' : 'text-slate-500'
+                              isSelected ? 'text-[#22D3EE]' : 'text-slate-500'
                             }`}
                           >
                             {formatCurrencyUsd(pkg.priceUsd)} {planMatch?.unit || pkg.unitLabel}
@@ -535,7 +541,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-[#041E4A]">
+                  <label className="block text-sm font-bold text-[#07142B]">
                     {copy.estimatorSection.platformLabel}
                   </label>
                   <div className="mt-2.5 flex flex-wrap gap-2">
@@ -546,8 +552,8 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                         onClick={() => setEstPlatform(p)}
                         className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors duration-150 cursor-pointer ${
                           estPlatform === p
-                            ? 'border-[#041E4A] bg-[#041E4A] text-white'
-                            : 'border-[#DCE7F2] bg-[#F7FAFC] text-slate-700 hover:border-[#00869E]/45 hover:bg-white'
+                            ? 'border-[#07142B] bg-[#07142B] text-white'
+                            : 'border-slate-200/90 bg-[#F8FAFC] text-slate-700 hover:border-slate-300 hover:bg-white'
                         }`}
                       >
                         {p}
@@ -556,13 +562,13 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                   </div>
                 </div>
 
-                <div className="space-y-3 border-t border-[#DCE7F2] pt-5">
+                <div className="space-y-3 border-t border-slate-200/80 pt-5">
                   <label className="flex items-center gap-3 text-sm text-slate-700 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={hasDirectUrl}
                       onChange={(e) => setHasDirectUrl(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-[#0057B8]"
+                      className="h-4 w-4 rounded border-slate-300 text-[#07142B]"
                     />
                     <span>{copy.estimatorSection.urlToggle}</span>
                   </label>
@@ -571,7 +577,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                       type="checkbox"
                       checked={hasOwnershipOrId}
                       onChange={(e) => setHasOwnershipOrId(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-[#0057B8]"
+                      className="h-4 w-4 rounded border-slate-300 text-[#07142B]"
                     />
                     <span>{copy.estimatorSection.proofToggle}</span>
                   </label>
@@ -587,12 +593,12 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                 </div>
               </div>
 
-              {/* High-contrast Official Deep Navy Case Readiness Card */}
-              <div className="flex flex-col justify-between rounded-2xl bg-[#031738] p-6 sm:p-7 text-white lg:col-span-6">
+              {/* High-contrast Deep Midnight Obsidian Case Readiness Card */}
+              <div className="flex flex-col justify-between rounded-2xl bg-[#07142B] p-6 sm:p-7 text-white lg:col-span-6">
                 <div>
                   <div className="flex items-baseline justify-between gap-4 border-b border-white/10 pb-4">
                     <div>
-                      <div className="text-xs font-medium text-[#7CE7F5]">
+                      <div className="text-xs font-medium text-[#22D3EE]">
                         {copy.estimatorSection.readinessLabel}
                       </div>
                       <div className="mt-1 font-display text-3xl font-extrabold tabular-nums text-white">
@@ -615,7 +621,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
 
                   <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-white/10">
                     <div
-                      className="h-full rounded-full bg-[#00B8D4] transition-all duration-300"
+                      className="h-full rounded-full bg-[#22D3EE] transition-all duration-300"
                       style={{ width: `${readiness.readinessScore}%` }}
                     />
                   </div>
@@ -634,7 +640,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                             <div className="mt-1 text-sm font-bold text-white">
                               {recPlan?.name || readiness.recommendedPackage.name}
                             </div>
-                            <div className="mt-0.5 font-mono text-base font-bold text-[#7CE7F5] tabular-nums">
+                            <div className="mt-0.5 font-mono text-base font-bold text-[#22D3EE] tabular-nums">
                               {formatCurrencyUsd(readiness.recommendedPackage.priceUsd)}{' '}
                               <span className="text-xs font-normal text-slate-400">
                                 {recPlan?.unit || readiness.recommendedPackage.unitLabel}
@@ -661,7 +667,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                     <ul className="mt-2.5 space-y-2 text-xs text-slate-300">
                       {readiness.checklist.map((line) => (
                         <li key={line} className="flex items-start gap-2.5">
-                          <FileCheck2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00C8D7]" />
+                          <FileCheck2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#22D3EE]" />
                           <span>{line}</span>
                         </li>
                       ))}
@@ -682,7 +688,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                         `Platform: ${estPlatform} · Readiness: ${readiness.readinessScore}% · Direct link: ${hasDirectUrl ? 'Yes' : 'No'}${activeExtortionThreat ? ' · URGENT: Threats or blackmail involved' : ''}.`
                       );
                     }}
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#0066CC] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#0057B8] cursor-pointer whitespace-nowrap"
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#0B4EA2] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#093E83] cursor-pointer whitespace-nowrap"
                   >
                     <span>{copy.estimatorSection.useInInquiryCta}</span>
                     <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
@@ -700,12 +706,14 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
           </div>
         </section>
 
-        {/* 4. PROCESS & VERIFIED OUTCOMES — Official Deep Brand Navy Contrast Band */}
-        <section id="process" className="border-b border-[#0C2D5E] bg-[#031738] py-20 lg:py-24 text-white">
+        {/* 4. PROCESS & VERIFIED OUTCOMES — Deep Midnight Obsidian Contrast Band */}
+        <section id="process" className="border-b border-white/10 bg-[#07142B] py-20 lg:py-24 text-white">
           <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
             <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-6">
-                <p className="text-sm font-semibold text-[#00C8D7]">{copy.processSection.eyebrow}</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
+                  {copy.processSection.eyebrow}
+                </p>
                 <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-white sm:text-4xl [text-wrap:balance]">
                   {copy.processSection.heading}
                 </h2>
@@ -721,7 +729,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
               </div>
 
               <div className="lg:col-span-6">
-                <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#07224D]">
+                <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#050F20]">
                   <div className="aspect-[16/10] w-full overflow-hidden">
                     {!deskImgFailed ? (
                       <img
@@ -732,8 +740,8 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full items-center justify-center bg-[#07224D]">
-                        <Lock className="h-10 w-10 text-[#00C8D7]" />
+                      <div className="flex h-full items-center justify-center bg-[#050F20]">
+                        <Lock className="h-10 w-10 text-[#22D3EE]" />
                       </div>
                     )}
                   </div>
@@ -745,9 +753,9 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
               {copy.processSection.steps.map((step) => (
                 <div
                   key={step.number}
-                  className="rounded-2xl border border-white/10 bg-[#07224D] p-6"
+                  className="rounded-2xl border border-white/10 bg-white/[0.04] p-6"
                 >
-                  <div className="font-mono text-xs font-bold tabular-nums text-[#00C8D7]">
+                  <div className="font-mono text-xs font-bold tabular-nums text-[#22D3EE]">
                     {step.number}
                   </div>
                   <h3 className="mt-3 font-display text-lg font-bold text-white">{step.title}</h3>
@@ -759,7 +767,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
             {/* Proof Metrics + Platform Channels */}
             <div className="mt-18 border-t border-white/10 pt-16" id="approach">
               <div className="max-w-[660px]">
-                <p className="text-sm font-semibold text-[#00C8D7]">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
                   {copy.outcomesSection.eyebrow}
                 </p>
                 <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-white [text-wrap:balance]">
@@ -777,10 +785,10 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                 )}
               </div>
 
-              <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="mt-8 grid divide-y divide-white/10 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
                 {copy.outcomesSection.metrics.map((m) => (
-                  <div key={m.label} className="rounded-2xl border border-white/10 bg-[#07224D] p-6">
-                    <div className="font-display text-2xl font-extrabold tabular-nums text-[#00C8D7]">
+                  <div key={m.label} className="p-6">
+                    <div className="font-display text-2xl font-extrabold tabular-nums text-[#22D3EE]">
                       {m.value}
                     </div>
                     <div className="mt-1.5 text-sm font-bold text-white">{m.label}</div>
@@ -790,16 +798,16 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
               </div>
 
               <div className="mt-10 grid gap-6 lg:grid-cols-12">
-                <div className="rounded-2xl border border-white/10 bg-[#07224D] p-6 sm:p-7 lg:col-span-6">
+                <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 sm:p-7 lg:col-span-6">
                   <div className="text-sm font-bold text-white">
                     {copy.outcomesSection.channelsTitle}
                   </div>
-                  <div className="mt-4 divide-y divide-white/8">
+                  <div className="mt-4 divide-y divide-white/10">
                     {copy.outcomesSection.channels.map((ch) => (
                       <div key={ch.platform} className="py-3.5 first:pt-0 last:pb-0">
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                           <span className="text-sm font-semibold text-white">{ch.platform}</span>
-                          <span className="text-xs font-medium text-[#7CE7F5]">{ch.pathway}</span>
+                          <span className="text-xs font-medium text-[#22D3EE]">{ch.pathway}</span>
                         </div>
                         <p className="mt-1 text-xs text-slate-400">{ch.focus}</p>
                       </div>
@@ -811,7 +819,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                   {copy.approachSection.cards.map((card) => (
                     <div
                       key={card.title}
-                      className="rounded-2xl border border-white/10 bg-[#07224D] p-6"
+                      className="rounded-2xl border border-white/10 bg-white/[0.04] p-6"
                     >
                       <h3 className="font-display text-base font-bold text-white">{card.title}</h3>
                       <p className="mt-2 text-xs leading-relaxed text-slate-300">{card.body}</p>
@@ -823,12 +831,14 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
           </div>
         </section>
 
-        {/* 5. TRANSPARENT PRICING — Porcelain Surface */}
-        <section id="pricing" className="border-b border-[#DCE7F2] bg-[#F7FAFC] py-20 lg:py-24">
+        {/* 5. TRANSPARENT PRICING — Alabaster Surface with Obsidian Featured Card */}
+        <section id="pricing" className="border-b border-slate-200/80 bg-[#F8FAFC] py-20 lg:py-24">
           <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
             <div className="max-w-[700px]">
-              <p className="text-sm font-semibold text-[#00758A]">{copy.pricingSection.eyebrow}</p>
-              <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#041E4A] sm:text-4xl [text-wrap:balance]">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0B7285]">
+                {copy.pricingSection.eyebrow}
+              </p>
+              <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#07142B] sm:text-4xl [text-wrap:balance]">
                 {copy.pricingSection.heading}
               </h2>
               <p className="mt-3 text-base leading-relaxed text-slate-600">
@@ -846,30 +856,66 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                     key={plan.code}
                     className={`flex flex-col justify-between rounded-2xl border p-6 transition-all duration-150 hover:-translate-y-0.5 ${
                       featured
-                        ? 'border-[#0057B8] border-t-2 border-t-[#0057B8] bg-white ring-1 ring-[#0057B8]/15 shadow-[0_18px_40px_-20px_rgba(0,87,184,0.24)]'
-                        : 'border-[#DCE7F2] bg-white shadow-[0_4px_20px_-14px_rgba(4,30,74,0.08)] hover:border-[#00869E]/45 hover:shadow-[0_14px_30px_-18px_rgba(4,30,74,0.14)]'
+                        ? 'border-[#07142B] border-t-2 border-t-[#22D3EE] bg-[#07142B] text-white shadow-[0_24px_48px_-20px_rgba(7,20,43,0.45)]'
+                        : 'border-slate-200/90 bg-white text-[#07142B] shadow-[0_6px_22px_-16px_rgba(7,20,43,0.08)] hover:border-slate-300 hover:shadow-[0_16px_34px_-20px_rgba(7,20,43,0.14)]'
                     }`}
                   >
                     <div>
                       {plan.badge && (
-                        <div className="mb-1.5 text-xs font-semibold text-[#00758A]">
+                        <div
+                          className={`mb-1.5 text-xs font-semibold ${
+                            featured ? 'text-[#22D3EE]' : 'text-[#0B7285]'
+                          }`}
+                        >
                           {plan.badge}
                         </div>
                       )}
-                      <h3 className="font-display text-lg font-bold leading-snug text-[#041E4A]">
+                      <h3
+                        className={`font-display text-lg font-bold leading-snug ${
+                          featured ? 'text-white' : 'text-[#07142B]'
+                        }`}
+                      >
                         {plan.name}
                       </h3>
-                      <div className="mt-4 flex items-baseline gap-1.5 border-b border-[#EFF5FA] pb-4">
-                        <span className="font-display text-3xl font-extrabold tabular-nums text-[#041E4A]">
+                      <div
+                        className={`mt-4 flex items-baseline gap-1.5 border-b pb-4 ${
+                          featured ? 'border-white/10' : 'border-slate-100'
+                        }`}
+                      >
+                        <span
+                          className={`font-display text-3xl font-extrabold tabular-nums ${
+                            featured ? 'text-white' : 'text-[#07142B]'
+                          }`}
+                        >
                           {formatCurrencyUsd(price)}
                         </span>
-                        <span className="text-xs font-medium text-slate-500">{plan.unit}</span>
+                        <span
+                          className={`text-xs font-medium ${
+                            featured ? 'text-slate-400' : 'text-slate-500'
+                          }`}
+                        >
+                          {plan.unit}
+                        </span>
                       </div>
-                      <p className="mt-4 text-xs leading-relaxed text-slate-600">{plan.desc}</p>
-                      <ul className="mt-4 space-y-2.5 text-xs text-slate-700">
+                      <p
+                        className={`mt-4 text-xs leading-relaxed ${
+                          featured ? 'text-slate-300' : 'text-slate-600'
+                        }`}
+                      >
+                        {plan.desc}
+                      </p>
+                      <ul
+                        className={`mt-4 space-y-2.5 text-xs ${
+                          featured ? 'text-slate-200' : 'text-slate-700'
+                        }`}
+                      >
                         {plan.features.map((feat) => (
                           <li key={feat} className="flex items-start gap-2.5">
-                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00758A]" />
+                            <Check
+                              className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                                featured ? 'text-[#22D3EE]' : 'text-[#0B7285]'
+                              }`}
+                            />
                             <span>{feat}</span>
                           </li>
                         ))}
@@ -881,8 +927,8 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                       onClick={() => prefillInquiry(plan.name)}
                       className={`mt-6 w-full rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors duration-150 cursor-pointer ${
                         featured
-                          ? 'bg-[#0057B8] text-white hover:bg-[#004494]'
-                          : 'border border-[#DCE7F2] bg-[#F7FAFC] text-[#041E4A] hover:border-[#00869E]/45 hover:bg-[#EFF5FA]'
+                          ? 'bg-white text-[#07142B] hover:bg-slate-100'
+                          : 'border border-slate-200/90 bg-[#F8FAFC] text-[#07142B] hover:border-[#07142B] hover:bg-[#07142B] hover:text-white'
                       }`}
                     >
                       {plan.cta}
@@ -902,15 +948,15 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
         <section
           id="security-trust"
           data-testid="security-trust-section"
-          className="border-b border-[#DCE7F2] bg-white py-20 lg:py-24"
+          className="border-b border-slate-200/80 bg-white py-20 lg:py-24"
         >
           <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
             <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
               <div className="max-w-[700px]">
-                <p className="text-sm font-semibold text-[#00758A]">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0B7285]">
                   {copy.securityTrustSection.eyebrow}
                 </p>
-                <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#041E4A] sm:text-4xl [text-wrap:balance]">
+                <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#07142B] sm:text-4xl [text-wrap:balance]">
                   {copy.securityTrustSection.heading}
                 </h2>
                 <p className="mt-3 text-base leading-relaxed text-slate-600">
@@ -920,9 +966,9 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
               <button
                 type="button"
                 onClick={() => onNavigate('/privacy')}
-                className="inline-flex w-fit shrink-0 items-center gap-2 rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-4 py-2.5 text-xs font-semibold text-[#041E4A] transition-colors duration-150 hover:border-[#0057B8]/40 hover:bg-[#EFF7FC] hover:text-[#0057B8] cursor-pointer whitespace-nowrap"
+                className="inline-flex w-fit shrink-0 items-center gap-2 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-4 py-2.5 text-xs font-semibold text-[#07142B] transition-colors duration-150 hover:border-slate-300 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
               >
-                <ShieldCheck className="h-4 w-4 text-[#00758A]" />
+                <ShieldCheck className="h-4 w-4 text-[#0B7285]" />
                 <span>{copy.securityTrustSection.privacyAction}</span>
                 <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
               </button>
@@ -938,15 +984,15 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                       : ShieldCheck;
                 const badgeClass =
                   item.id === 'encryption'
-                    ? 'border-[#0057B8]/20 bg-[#EFF7FC] text-[#0057B8]'
+                    ? 'border-[#0B4EA2]/20 bg-[#EFF6FF] text-[#0B4EA2]'
                     : item.id === 'experts'
-                      ? 'border-[#00869E]/25 bg-[#E6F6F8] text-[#00758A]'
-                      : 'border-[#041E4A] bg-[#041E4A] text-[#00C8D7]';
+                      ? 'border-[#0B7285]/20 bg-[#ECFEFF] text-[#0B7285]'
+                      : 'border-[#07142B] bg-[#07142B] text-[#22D3EE]';
 
                 return (
                   <article
                     key={item.id}
-                    className="flex flex-col justify-between rounded-2xl border border-[#DCE7F2] bg-[#F7FAFC] p-6 sm:p-7 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#00869E]/45 hover:bg-white hover:shadow-[0_14px_30px_-18px_rgba(4,30,74,0.16)]"
+                    className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-[#F8FAFC] p-6 sm:p-7 transition-all duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:bg-white hover:shadow-[0_16px_36px_-22px_rgba(7,20,43,0.16)]"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-3">
@@ -959,7 +1005,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                           {item.tag}
                         </span>
                       </div>
-                      <h3 className="mt-5 font-display text-lg font-bold text-[#041E4A]">
+                      <h3 className="mt-5 font-display text-lg font-bold text-[#07142B]">
                         {item.title}
                       </h3>
                       <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
@@ -967,8 +1013,8 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                       </p>
                     </div>
 
-                    <div className="mt-6 flex items-start gap-2.5 border-t border-[#DCE7F2] pt-4 text-xs font-medium text-[#041E4A]">
-                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00758A]" />
+                    <div className="mt-6 flex items-start gap-2.5 border-t border-slate-200/80 pt-4 text-xs font-medium text-[#07142B]">
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0B7285]" />
                       <span>{item.proof}</span>
                     </div>
                   </article>
@@ -984,15 +1030,15 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
           data-testid="success-stories-section"
           aria-roledescription="carousel"
           aria-label={copy.successStoriesSection.eyebrow}
-          className="border-b border-[#DCE7F2] bg-[#EFF5FA] py-20 lg:py-24"
+          className="border-b border-slate-200/80 bg-[#F1F5F9] py-20 lg:py-24"
         >
           <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
             <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
               <div className="max-w-[700px]">
-                <p className="text-sm font-semibold text-[#00758A]">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0B7285]">
                   {copy.successStoriesSection.eyebrow}
                 </p>
-                <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#041E4A] sm:text-4xl [text-wrap:balance]">
+                <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#07142B] sm:text-4xl [text-wrap:balance]">
                   {copy.successStoriesSection.heading}
                 </h2>
                 <p className="mt-3 text-base leading-relaxed text-slate-600">
@@ -1006,7 +1052,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                   data-testid="stories-prev-btn"
                   onClick={handlePrevStory}
                   aria-label={copy.successStoriesSection.prevLabel}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#C7D7E8] bg-white text-[#041E4A] transition-colors duration-150 hover:border-[#0057B8] hover:bg-[#EFF7FC] hover:text-[#0057B8] cursor-pointer"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-[#07142B] transition-colors duration-150 hover:border-[#07142B] hover:bg-[#07142B] hover:text-white cursor-pointer"
                 >
                   <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
                 </button>
@@ -1015,7 +1061,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                   data-testid="stories-next-btn"
                   onClick={handleNextStory}
                   aria-label={copy.successStoriesSection.nextLabel}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#C7D7E8] bg-white text-[#041E4A] transition-colors duration-150 hover:border-[#0057B8] hover:bg-[#EFF7FC] hover:text-[#0057B8] cursor-pointer"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-[#07142B] transition-colors duration-150 hover:border-[#07142B] hover:bg-[#07142B] hover:text-white cursor-pointer"
                 >
                   <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                 </button>
@@ -1026,25 +1072,25 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
               {activeStorySlice.map((story) => (
                 <article
                   key={`${story.id}-${safeStoryIndex}`}
-                  className="flex flex-col justify-between rounded-2xl border border-[#DCE7F2] bg-white p-6 sm:p-7 shadow-[0_12px_28px_-20px_rgba(4,30,74,0.14)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#00869E]/45 hover:shadow-[0_16px_36px_-20px_rgba(4,30,74,0.2)] animate-[frFadeUp_180ms_cubic-bezier(0.16,1,0.3,1)]"
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-7 shadow-[0_12px_28px_-20px_rgba(7,20,43,0.12)] transition-all duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[0_18px_38px_-20px_rgba(7,20,43,0.18)] animate-[frFadeUp_180ms_cubic-bezier(0.16,1,0.3,1)]"
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-3 border-b border-[#EFF5FA] pb-4">
+                    <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
                       <div>
-                        <div className="text-xs font-semibold text-[#00758A]">
+                        <div className="text-xs font-semibold text-[#0B7285]">
                           {story.category}
                         </div>
                         <div className="mt-0.5 text-[11px] font-medium text-slate-500">
                           {story.platform}
                         </div>
                       </div>
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#0057B8]/20 bg-[#EFF7FC] text-[#0057B8]">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 bg-[#F8FAFC] text-[#0B4EA2]">
                         <Quote className="h-4 w-4" aria-hidden="true" />
                       </div>
                     </div>
 
                     <figure className="mt-5">
-                      <blockquote className="text-sm leading-relaxed text-[#041E4A] sm:text-[15px]">
+                      <blockquote className="text-sm leading-relaxed text-[#07142B] sm:text-[15px]">
                         “{story.quote}”
                       </blockquote>
                       <figcaption className="mt-4 text-xs font-bold text-slate-600">
@@ -1053,7 +1099,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                     </figure>
                   </div>
 
-                  <div className="mt-6 flex items-center justify-between gap-3 border-t border-[#EFF5FA] pt-4 text-xs">
+                  <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
                       <Check className="h-3.5 w-3.5 shrink-0" />
                       <span>{story.outcome}</span>
@@ -1091,8 +1137,8 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                       onClick={() => setStoryIndex(idx)}
                       className={`h-2 rounded-sm transition-all duration-150 cursor-pointer ${
                         active
-                          ? 'w-8 bg-[#0057B8]'
-                          : 'w-4 bg-[#C7D7E8] hover:bg-[#00869E]/60'
+                          ? 'w-8 bg-[#07142B]'
+                          : 'w-4 bg-slate-300 hover:bg-slate-400'
                       }`}
                     />
                   );
@@ -1103,15 +1149,17 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
         </section>
 
         {/* 8. FAQ ACCORDION — Crisp White Surface */}
-        <section id="faq" className="border-b border-[#DCE7F2] bg-white py-20 lg:py-24">
+        <section id="faq" className="border-b border-slate-200/80 bg-white py-20 lg:py-24">
           <div className="mx-auto max-w-[920px] px-5 sm:px-8">
-            <p className="text-sm font-semibold text-[#00758A]">{copy.faqSection.eyebrow}</p>
-            <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#041E4A]">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0B7285]">
+              {copy.faqSection.eyebrow}
+            </p>
+            <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#07142B]">
               {copy.faqSection.heading}
             </h2>
             <p className="mt-2 text-base text-slate-600">{copy.faqSection.intro}</p>
 
-            <div className="mt-8 divide-y divide-[#DCE7F2] border-y border-[#DCE7F2]">
+            <div className="mt-8 divide-y divide-slate-200/80 border-y border-slate-200/80">
               {copy.faqSection.items.map((item, idx) => {
                 const isOpen = openFaqIdx === idx;
                 return (
@@ -1120,12 +1168,12 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                       type="button"
                       onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
                       aria-expanded={isOpen}
-                      className="flex w-full items-center justify-between gap-4 py-5 text-start font-display text-base font-bold text-[#041E4A] hover:text-[#0057B8] cursor-pointer"
+                      className="flex w-full items-center justify-between gap-4 py-5 text-start font-display text-base font-bold text-[#07142B] hover:text-[#0B4EA2] cursor-pointer"
                     >
                       <span>{item.q}</span>
                       <ChevronDown
                         className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${
-                          isOpen ? 'rotate-180 text-[#0057B8]' : ''
+                          isOpen ? 'rotate-180 text-[#0B4EA2]' : ''
                         }`}
                       />
                     </button>
@@ -1141,12 +1189,12 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
           </div>
         </section>
 
-        {/* 7. CONVERSION — Confidential Inquiry & Tracker */}
-        <section id="contact" className="bg-[#031738] py-20 lg:py-24 text-white">
+        {/* 9. CONVERSION — Confidential Inquiry & Tracker */}
+        <section id="contact" className="bg-[#07142B] py-20 lg:py-24 text-white">
           <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
             <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
               <div className="lg:col-span-5">
-                <p className="text-sm font-semibold text-[#00C8D7]">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#22D3EE]">
                   {copy.contactSection.eyebrow}
                 </p>
                 <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-white [text-wrap:balance]">
@@ -1160,7 +1208,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                   <button
                     type="button"
                     onClick={() => onNavigate('/login')}
-                    className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-bold text-[#041E4A] transition hover:bg-[#EFF5FA] cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-bold text-[#07142B] transition hover:bg-slate-100 cursor-pointer whitespace-nowrap"
                   >
                     <span>{copy.nav.getStarted}</span>
                     <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
@@ -1179,11 +1227,11 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                 {/* Confidential Reference Tracker */}
                 <form
                   onSubmit={handleTrackInquiry}
-                  className="mt-8 rounded-2xl border border-white/10 bg-[#07224D] p-5 space-y-3"
+                  className="mt-8 rounded-2xl border border-white/10 bg-white/[0.04] p-5 space-y-3"
                 >
                   <label
                     htmlFor="inquiry-tracker-input"
-                    className="block text-xs font-semibold text-[#7CE7F5]"
+                    className="block text-xs font-semibold text-[#22D3EE]"
                   >
                     {copy.contactSection.tracker.heading}
                   </label>
@@ -1195,12 +1243,12 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                       onChange={(e) => setTrackCode(e.target.value)}
                       placeholder={copy.contactSection.tracker.placeholder}
                       dir="ltr"
-                      className="flex-1 min-w-0 rounded-xl border border-white/15 bg-[#031738] px-3.5 py-2 font-mono text-xs text-white placeholder-slate-400 outline-none focus:border-[#00B8D4]"
+                      className="flex-1 min-w-0 rounded-xl border border-white/15 bg-[#050F20] px-3.5 py-2 font-mono text-xs text-white placeholder-slate-400 outline-none focus:border-[#22D3EE]"
                     />
                     <button
                       type="submit"
                       disabled={trackingBusy}
-                      className="shrink-0 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/10 disabled:opacity-60 cursor-pointer"
+                      className="shrink-0 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/15 disabled:opacity-60 cursor-pointer"
                     >
                       {trackingBusy
                         ? copy.contactSection.tracker.checking
@@ -1224,7 +1272,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                           <span className="text-slate-400">
                             {copy.contactSection.tracker.openedCaseLabel}:
                           </span>
-                          <span className="font-bold text-[#7CE7F5]">
+                          <span className="font-bold text-[#22D3EE]">
                             {trackResult.case_number}
                           </span>
                         </div>
@@ -1236,7 +1284,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
 
               <form
                 onSubmit={handleSubmitInquiry}
-                className="rounded-2xl border border-white/10 bg-[#07224D] p-6 sm:p-8 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.45)] lg:col-span-7"
+                className="rounded-2xl border border-white/10 bg-white/[0.04] p-6 sm:p-8 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.45)] lg:col-span-7"
               >
                 <input
                   type="text"
@@ -1263,7 +1311,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder={copy.contactSection.form.namePlaceholder}
-                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#031738] px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition focus:border-[#00B8D4] focus:ring-2 focus:ring-[#00B8D4]/20"
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050F20] px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition focus:border-[#22D3EE] focus:ring-2 focus:ring-[#22D3EE]/20"
                     />
                   </div>
                   <div>
@@ -1281,7 +1329,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder={copy.contactSection.form.emailPlaceholder}
                       dir="ltr"
-                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#031738] px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition focus:border-[#00B8D4] focus:ring-2 focus:ring-[#00B8D4]/20"
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050F20] px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition focus:border-[#22D3EE] focus:ring-2 focus:ring-[#22D3EE]/20"
                     />
                   </div>
                 </div>
@@ -1297,7 +1345,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                     id="inq-service"
                     value={interest}
                     onChange={(e) => setInterest(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#031738] px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-[#00B8D4] focus:ring-2 focus:ring-[#00B8D4]/20"
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050F20] px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-[#22D3EE] focus:ring-2 focus:ring-[#22D3EE]/20"
                   >
                     <option value="">{copy.contactSection.form.otherOption}</option>
                     {copy.pricingSection.plans.map((p) => (
@@ -1322,7 +1370,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder={copy.contactSection.form.messagePlaceholder}
-                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#031738] px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition focus:border-[#00B8D4] focus:ring-2 focus:ring-[#00B8D4]/20"
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050F20] px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition focus:border-[#22D3EE] focus:ring-2 focus:ring-[#22D3EE]/20"
                   />
                 </div>
 
@@ -1330,7 +1378,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#0066CC] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#0057B8] disabled:opacity-60 cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#0B4EA2] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#093E83] disabled:opacity-60 cursor-pointer"
                   >
                     <span>
                       {submitting
@@ -1365,7 +1413,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
       </main>
 
       {/* QUIET FOOTER */}
-      <footer className="border-t border-[#0C2D5E] bg-[#02122B] py-14 text-slate-400">
+      <footer className="border-t border-white/10 bg-[#050F20] py-14 text-slate-400">
         <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
           <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
             <div className="lg:col-span-2">
@@ -1387,7 +1435,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                   <button
                     type="button"
                     onClick={() => onNavigate('/verify')}
-                    className="hover:text-[#7CE7F5] cursor-pointer"
+                    className="hover:text-[#22D3EE] cursor-pointer"
                   >
                     {copy.footer.verifyLink}
                   </button>
@@ -1396,7 +1444,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                   <button
                     type="button"
                     onClick={() => onNavigate('/privacy')}
-                    className="hover:text-[#7CE7F5] cursor-pointer"
+                    className="hover:text-[#22D3EE] cursor-pointer"
                   >
                     {copy.footer.privacyLink}
                   </button>
@@ -1405,7 +1453,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                   <button
                     type="button"
                     onClick={() => onNavigate('/terms')}
-                    className="hover:text-[#7CE7F5] cursor-pointer"
+                    className="hover:text-[#22D3EE] cursor-pointer"
                   >
                     {copy.footer.termsLink}
                   </button>
@@ -1414,7 +1462,7 @@ export function LandingPage({ lang, onChangeLang, onNavigate }: LandingPageProps
                   <button
                     type="button"
                     onClick={() => onNavigate('/login')}
-                    className="hover:text-[#7CE7F5] cursor-pointer"
+                    className="hover:text-[#22D3EE] cursor-pointer"
                   >
                     {copy.nav.getStarted}
                   </button>

@@ -224,24 +224,30 @@ function check_rate_limit(string $bucket, int $maxRequests, int $windowSeconds):
     }
 }
 
+function get_header_value(string $headerName): string
+{
+    $serverKey = 'HTTP_' . strtoupper(str_replace('-', '_', $headerName));
+    $val = (string) ($_SERVER[$serverKey] ?? $_SERVER['REDIRECT_' . $serverKey] ?? '');
+    if ($val === '' && function_exists('getallheaders')) {
+        $needle = strtolower($headerName);
+        foreach (getallheaders() as $name => $headerVal) {
+            if (strtolower((string) $name) === $needle) {
+                $val = (string) $headerVal;
+                break;
+            }
+        }
+    }
+    return trim($val);
+}
+
 function get_bearer_or_cookie_token(): string
 {
     if (!empty($_COOKIE['fr_session'])) {
         return trim((string) $_COOKIE['fr_session']);
     }
-    $authHeader = (string) (
-        $_SERVER['HTTP_AUTHORIZATION']
-        ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
-        ?? $_SERVER['HTTP_X_AUTHORIZATION']
-        ?? ''
-    );
-    if ($authHeader === '' && function_exists('getallheaders')) {
-        foreach (getallheaders() as $name => $value) {
-            if (strtolower((string) $name) === 'authorization') {
-                $authHeader = (string) $value;
-                break;
-            }
-        }
+    $authHeader = get_header_value('Authorization');
+    if ($authHeader === '') {
+        $authHeader = get_header_value('X-Authorization');
     }
     if (preg_match('/^Bearer\s+(.+)$/i', trim($authHeader), $m)) {
         return trim($m[1]);
@@ -275,6 +281,37 @@ function clear_session_cookie(): void
     setcookie('fr_session', '', $options);
 }
 
+function normalize_kyc_status(?string $raw): string
+{
+    $clean = strtolower(trim((string) $raw));
+    if ($clean === 'verified' || $clean === 'rejected' || $clean === 'pending') {
+        return $clean;
+    }
+    return 'pending';
+}
+
+function format_kyc_summary(array $row): array
+{
+    $out = [
+        'email' => (string) ($row['email'] ?? ''),
+        'kyc_status' => normalize_kyc_status($row['kyc_status'] ?? 'pending'),
+        'kyc_note' => (string) ($row['kyc_note'] ?? ''),
+        'kyc_reviewed_by' => (string) ($row['kyc_reviewed_by'] ?? ''),
+        'kyc_reviewed_at' => (string) ($row['kyc_reviewed_at'] ?? ''),
+        'id_document_name' => (string) ($row['id_document_name'] ?? ''),
+        'id_document_uploaded_at' => (string) ($row['id_document_uploaded_at'] ?? ''),
+        'has_id_document_file' => !empty($row['id_document_vault_id']),
+        'id_document_mime' => (string) ($row['id_document_mime'] ?? ''),
+        'id_document_size_bytes' => isset($row['id_document_size_bytes']) && $row['id_document_size_bytes'] !== null ? (int) $row['id_document_size_bytes'] : null,
+        'face_photo_name' => (string) ($row['face_photo_name'] ?? ''),
+        'face_photo_uploaded_at' => (string) ($row['face_photo_uploaded_at'] ?? ''),
+        'has_face_photo_file' => !empty($row['face_photo_vault_id']),
+        'face_photo_mime' => (string) ($row['face_photo_mime'] ?? ''),
+        'face_photo_size_bytes' => isset($row['face_photo_size_bytes']) && $row['face_photo_size_bytes'] !== null ? (int) $row['face_photo_size_bytes'] : null,
+    ];
+    return $out;
+}
+
 function format_user_row(?array $row): ?array
 {
     if (!$row) {
@@ -286,6 +323,9 @@ function format_user_row(?array $row): ?array
         'phone' => $row['phone'] ?? '',
         'role' => $row['role'],
         'access_status' => $row['access_status'] ?? 'active',
+        'kyc_status' => normalize_kyc_status($row['kyc_status'] ?? 'pending'),
+        'has_id_document_file' => !empty($row['id_document_vault_id']),
+        'has_face_photo_file' => !empty($row['face_photo_vault_id']),
         'created_at' => $row['created_at'],
     ];
     if (!empty($row['workspace_name'])) {
@@ -297,11 +337,32 @@ function format_user_row(?array $row): ?array
     if (!empty($row['id_document_uploaded_at'])) {
         $user['id_document_uploaded_at'] = $row['id_document_uploaded_at'];
     }
+    if (!empty($row['id_document_mime'])) {
+        $user['id_document_mime'] = $row['id_document_mime'];
+    }
+    if (isset($row['id_document_size_bytes']) && $row['id_document_size_bytes'] !== null) {
+        $user['id_document_size_bytes'] = (int) $row['id_document_size_bytes'];
+    }
     if (!empty($row['face_photo_name'])) {
         $user['face_photo_name'] = $row['face_photo_name'];
     }
     if (!empty($row['face_photo_uploaded_at'])) {
         $user['face_photo_uploaded_at'] = $row['face_photo_uploaded_at'];
+    }
+    if (!empty($row['face_photo_mime'])) {
+        $user['face_photo_mime'] = $row['face_photo_mime'];
+    }
+    if (isset($row['face_photo_size_bytes']) && $row['face_photo_size_bytes'] !== null) {
+        $user['face_photo_size_bytes'] = (int) $row['face_photo_size_bytes'];
+    }
+    if (!empty($row['kyc_note'])) {
+        $user['kyc_note'] = $row['kyc_note'];
+    }
+    if (!empty($row['kyc_reviewed_by'])) {
+        $user['kyc_reviewed_by'] = $row['kyc_reviewed_by'];
+    }
+    if (!empty($row['kyc_reviewed_at'])) {
+        $user['kyc_reviewed_at'] = $row['kyc_reviewed_at'];
     }
     return $user;
 }
@@ -555,6 +616,91 @@ function delete_vault_file(string $evidenceId): bool
     return @unlink($targetPath);
 }
 
+const MAX_EVIDENCE_UPLOAD_BYTES = 26214400; // 25 MB
+const MAX_KYC_UPLOAD_BYTES = 10485760; // 10 MB
+
+function sanitize_upload_filename(string $rawName, string $fallback = 'upload.bin'): string
+{
+    $base = trim(basename(str_replace('\\', '/', $rawName)));
+    $cleaned = ltrim((string) preg_replace('/[^a-zA-Z0-9._-]/', '_', $base), '_');
+    if ($cleaned === '' || $cleaned === '.' || $cleaned === '..') {
+        return $fallback;
+    }
+    return substr($cleaned, 0, 160);
+}
+
+function detect_upload_mime(string $bytes, string $clientMime): string
+{
+    if (function_exists('finfo_open')) {
+        $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+        if ($finfo !== false) {
+            $detected = @finfo_buffer($finfo, $bytes);
+            @finfo_close($finfo);
+            if (is_string($detected) && $detected !== '' && $detected !== 'application/octet-stream') {
+                return strtolower(trim($detected));
+            }
+        }
+    }
+    return strtolower(trim($clientMime));
+}
+
+function validate_evidence_upload(string $fileName, string $mime, int $size): array
+{
+    $cleanName = strtolower(trim($fileName));
+    $ext = str_contains($cleanName, '.') ? strtolower((string) pathinfo($cleanName, PATHINFO_EXTENSION)) : '';
+    $m = strtolower(trim($mime));
+
+    $normalizedMime = null;
+    if ($m === 'application/pdf' || $ext === 'pdf') {
+        $normalizedMime = 'application/pdf';
+    } elseif ($m === 'image/png' || $ext === 'png') {
+        $normalizedMime = 'image/png';
+    } elseif ($m === 'image/jpeg' || $m === 'image/jpg' || $ext === 'jpg' || $ext === 'jpeg') {
+        $normalizedMime = 'image/jpeg';
+    } elseif ($m === 'video/mp4' || $ext === 'mp4') {
+        $normalizedMime = 'video/mp4';
+    } elseif ($m === 'video/webm' || $ext === 'webm') {
+        $normalizedMime = 'video/webm';
+    } elseif ($m === 'video/quicktime' || $ext === 'mov') {
+        $normalizedMime = 'video/quicktime';
+    }
+
+    if ($normalizedMime === null) {
+        return ['ok' => false, 'error' => 'Unsupported evidence file type. Upload PDF, JPEG, PNG, MP4, WebM, or MOV.'];
+    }
+    if ($size < 0 || $size > MAX_EVIDENCE_UPLOAD_BYTES) {
+        return ['ok' => false, 'error' => 'Uploaded evidence file exceeds 25 MB maximum limit.'];
+    }
+    return ['ok' => true, 'mime' => $normalizedMime];
+}
+
+function validate_kyc_upload(string $fileName, string $mime, int $size, string $slot): array
+{
+    $cleanName = strtolower(trim($fileName));
+    $ext = str_contains($cleanName, '.') ? strtolower((string) pathinfo($cleanName, PATHINFO_EXTENSION)) : '';
+    $m = strtolower(trim($mime));
+
+    $normalizedMime = null;
+    if ($slot === 'id_document' && ($m === 'application/pdf' || $ext === 'pdf')) {
+        $normalizedMime = 'application/pdf';
+    } elseif ($m === 'image/png' || $ext === 'png') {
+        $normalizedMime = 'image/png';
+    } elseif ($m === 'image/jpeg' || $m === 'image/jpg' || $ext === 'jpg' || $ext === 'jpeg') {
+        $normalizedMime = 'image/jpeg';
+    } elseif ($slot === 'face_photo' && ($m === 'image/webp' || $ext === 'webp')) {
+        $normalizedMime = 'image/webp';
+    }
+
+    if ($normalizedMime === null) {
+        $hint = $slot === 'id_document' ? 'PDF, JPEG, or PNG' : 'JPEG, PNG, or WebP';
+        return ['ok' => false, 'error' => "Unsupported KYC file format. Allowed formats: {$hint}."];
+    }
+    if ($size <= 0 || $size > MAX_KYC_UPLOAD_BYTES) {
+        return ['ok' => false, 'error' => 'KYC file exceeds 10 MB maximum limit.'];
+    }
+    return ['ok' => true, 'mime' => $normalizedMime];
+}
+
 function is_smtp_configured(): bool
 {
     return trim((string) cfg('SMTP_HOST', '')) !== ''
@@ -577,14 +723,20 @@ function smtp_expect($fp, int $expectedCode): void
     }
 }
 
-function send_otp_email_if_configured(string $recipientEmail, string $code): void
+function send_smtp_email_if_configured(string $recipientEmail, string $subject, string $htmlBody): bool
 {
     $host = trim((string) cfg('SMTP_HOST', ''));
     $user = trim((string) cfg('SMTP_USER', ''));
     $pass = trim((string) cfg('SMTP_PASS', ''));
     if ($host === '' || $user === '' || $pass === '') {
-        return;
+        return false;
     }
+
+    $cleanRecipient = str_replace(["\r", "\n"], '', trim($recipientEmail));
+    if (!filter_var($cleanRecipient, FILTER_VALIDATE_EMAIL)) {
+        throw new RuntimeException('Invalid recipient email address.');
+    }
+    $cleanSubject = str_replace(["\r", "\n"], ' ', trim($subject));
 
     $port = (int) cfg('SMTP_PORT', 465);
     if ($port <= 0) {
@@ -592,7 +744,7 @@ function send_otp_email_if_configured(string $recipientEmail, string $code): voi
     }
     $secureVal = cfg('SMTP_SECURE', $port === 465);
     $useSsl = is_bool($secureVal) ? $secureVal : strtolower((string) $secureVal) === 'true';
-    $fromEmail = trim((string) cfg('FROM_EMAIL', '')) ?: $user;
+    $fromEmail = str_replace(["\r", "\n"], '', trim((string) cfg('FROM_EMAIL', '')) ?: $user);
 
     $transportHost = ($useSsl && $port === 465 ? 'ssl://' : 'tcp://') . $host;
     $fp = @stream_socket_client($transportHost . ':' . $port, $errno, $errstr, 10);
@@ -603,7 +755,7 @@ function send_otp_email_if_configured(string $recipientEmail, string $code): voi
 
     try {
         smtp_expect($fp, 220);
-        $serverName = $_SERVER['SERVER_NAME'] ?? 'localhost';
+        $serverName = preg_replace('/[^a-zA-Z0-9.-]/', '', (string) ($_SERVER['SERVER_NAME'] ?? 'localhost')) ?: 'localhost';
         fwrite($fp, "EHLO {$serverName}\r\n");
         smtp_expect($fp, 250);
 
@@ -626,36 +778,44 @@ function send_otp_email_if_configured(string $recipientEmail, string $code): voi
 
         fwrite($fp, "MAIL FROM:<{$fromEmail}>\r\n");
         smtp_expect($fp, 250);
-        fwrite($fp, "RCPT TO:<{$recipientEmail}>\r\n");
+        fwrite($fp, "RCPT TO:<{$cleanRecipient}>\r\n");
         smtp_expect($fp, 250);
         fwrite($fp, "DATA\r\n");
         smtp_expect($fp, 354);
 
-        $subject = "Your Full Remove verification code: {$code}";
-        $html = '<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #DCE7F2;border-radius:12px;color:#041E4A;">'
-            . '<p style="font-size:12px;font-weight:700;color:#00758A;margin:0 0 8px;">FULL REMOVE · CLIENT PORTAL</p>'
-            . '<h2 style="margin:0 0 12px;font-size:20px;">Your sign-in verification code</h2>'
-            . '<p style="font-size:14px;line-height:1.5;color:#475569;margin:0 0 18px;">Enter this one-time code to access your private case workspace. It expires in 15 minutes.</p>'
-            . '<div style="font-family:monospace;font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 18px;background:#EFF5FA;border:1px solid #DCE7F2;border-radius:8px;text-align:center;color:#041E4A;">'
-            . htmlspecialchars($code, ENT_QUOTES, 'UTF-8')
-            . '</div>'
-            . '<p style="font-size:12px;color:#64748b;margin:18px 0 0;">If you did not request this login code, no action is needed.</p>'
-            . '</div>';
-
         $headers = [
             "From: \"Full Remove Portal\" <{$fromEmail}>",
-            "To: <{$recipientEmail}>",
-            "Subject: {$subject}",
+            "To: <{$cleanRecipient}>",
+            "Subject: {$cleanSubject}",
             'MIME-Version: 1.0',
             'Content-Type: text/html; charset=UTF-8',
         ];
-        $payload = implode("\r\n", $headers) . "\r\n\r\n" . $html . "\r\n.\r\n";
+        // Escape leading dot lines per SMTP RFC 5321 dot-stuffing
+        $safeBody = preg_replace('/^\./m', '..', str_replace("\r\n.", "\r\n..", $htmlBody)) ?? $htmlBody;
+        $payload = implode("\r\n", $headers) . "\r\n\r\n" . $safeBody . "\r\n.\r\n";
         fwrite($fp, $payload);
         smtp_expect($fp, 250);
         fwrite($fp, "QUIT\r\n");
+        return true;
     } finally {
         fclose($fp);
     }
+}
+
+function send_otp_email_if_configured(string $recipientEmail, string $code): void
+{
+    $subject = "Your Full Remove verification code: {$code}";
+    $html = '<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #DCE7F2;border-radius:12px;color:#041E4A;">'
+        . '<p style="font-size:12px;font-weight:700;color:#00758A;margin:0 0 8px;">FULL REMOVE · CLIENT PORTAL</p>'
+        . '<h2 style="margin:0 0 12px;font-size:20px;">Your sign-in verification code</h2>'
+        . '<p style="font-size:14px;line-height:1.5;color:#475569;margin:0 0 18px;">Enter this one-time code to access your private case workspace. It expires in 15 minutes.</p>'
+        . '<div style="font-family:monospace;font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 18px;background:#EFF5FA;border:1px solid #DCE7F2;border-radius:8px;text-align:center;color:#041E4A;">'
+        . htmlspecialchars($code, ENT_QUOTES, 'UTF-8')
+        . '</div>'
+        . '<p style="font-size:12px;color:#64748b;margin:18px 0 0;">If you did not request this login code, no action is needed.</p>'
+        . '</div>';
+
+    send_smtp_email_if_configured($recipientEmail, $subject, $html);
 }
 
 function is_private_or_reserved_ip(string $ip): bool

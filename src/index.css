@@ -4,15 +4,15 @@
   --font-display: "Outfit", "Noto Sans Arabic", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", "Noto Sans Arabic", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-porcelain: #f7fafc;
-  --color-mist: #eff5fa;
-  --color-ink: #041e4a;
-  --color-midnight: #031738;
-  --color-midnight-card: #07224d;
-  --color-sapphire: #0057b8;
-  --color-cobalt: #0066cc;
-  --color-teal-brand: #00758a;
-  --color-aqua-brand: #00b8d4;
+  --color-porcelain: #f8fafc;
+  --color-mist: #f1f5f9;
+  --color-ink: #07142b;
+  --color-midnight: #050f20;
+  --color-midnight-card: #0c1f3d;
+  --color-sapphire: #0b4ea2;
+  --color-cobalt: #1d4ed8;
+  --color-teal-brand: #0b7285;
+  --color-aqua-brand: #06b6d4;
   --color-emerald-brand: #059669;
 }
 
@@ -20,14 +20,14 @@
   html {
     scroll-behavior: smooth;
     scroll-padding-top: 84px;
-    background-color: #f7fafc;
-    color: #041e4a;
+    background-color: #f8fafc;
+    color: #07142b;
   }
 
   body {
     margin: 0;
-    background-color: #f7fafc;
-    color: #041e4a;
+    background-color: #f8fafc;
+    color: #07142b;
     font-family: "Plus Jakarta Sans", "Noto Sans Arabic", system-ui, sans-serif;
     line-height: 1.65;
     -webkit-font-smoothing: antialiased;
@@ -35,8 +35,8 @@
   }
 
   ::selection {
-    background-color: rgba(0, 134, 158, 0.18);
-    color: #041e4a;
+    background-color: rgba(11, 78, 162, 0.14);
+    color: #07142b;
   }
 
   h1, h2, h3, h4 {
@@ -53,13 +53,13 @@
   select:focus-visible,
   textarea:focus-visible,
   [tabindex]:focus-visible {
-    outline: 2px solid #0057b8;
+    outline: 2px solid #0b4ea2;
     outline-offset: 2px;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #c7d7e8 transparent;
+    scrollbar-color: #cbd5e1 transparent;
   }
 
   [dir="rtl"] body,

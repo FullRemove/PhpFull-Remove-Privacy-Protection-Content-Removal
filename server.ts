@@ -5,10 +5,13 @@ import { WebSocketServer, WebSocket } from 'ws';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import dns from 'dns/promises';
 import { fileURLToPath } from 'url';
+import multer from 'multer';
 import nodemailer from 'nodemailer';
 import {
   applyCaseTransition,
+  buildReappearanceAlertEmail,
   buildThirtyDayAuditSeries,
   canCustomerRequestRecheck,
   classifyHttpCheckResult,
@@ -18,27 +21,41 @@ import {
   computePlatformAnalyticsBreakdown,
   computePlatformOverview,
   computeVerificationSealCode,
+  extractLookupHostname,
   filterStaffAuditEntriesByActorOrAction,
+  findRdapBaseUrlFromDnsBootstrap,
+  findRdapBaseUrlFromIpBootstrap,
   getInquiryTrackingCode,
   getServiceByCode,
   hasPlatformPermission,
   isPublicHttpUrlSafe,
   isReappearedSweepFinding,
+  MAX_EVIDENCE_FILE_BYTES,
+  MAX_KYC_FILE_BYTES,
+  normalizeKycStatus,
   normalizeTrackingCode,
+  parseRdapDomainResponse,
+  parseRdapIpResponse,
   resolveAuditEventCategoryKey,
+  resolveWatchlistAlertRecipients,
   sanitizeAuditEntryForStaff,
+  sanitizeUploadFilename,
   summarizeWatchlistSweep,
   validateCaseInput,
   validateEmail,
+  validateEvidenceUploadFile,
   validateInquiryInput,
+  validateKycUploadFile,
   validateRecheckRequestInput,
   type AuditEventRecord,
   type CaseActionType,
   type CaseStatus,
   type ComplaintType,
+  type DomainIntelLookupResult,
   type EvidenceCategory,
   type InquiryRecord,
   type InvoiceRecord,
+  type KycVerificationStatus,
   type PaymentSubmission,
   type PlatformPermission,
   type PlatformRoleName,
@@ -58,8 +75,18 @@ interface UserAccount {
   role: 'customer' | 'owner' | 'admin' | 'analyst' | 'viewer';
   id_document_name?: string;
   id_document_uploaded_at?: string;
+  id_document_vault_id?: string;
+  id_document_mime?: string;
+  id_document_size_bytes?: number;
   face_photo_name?: string;
   face_photo_uploaded_at?: string;
+  face_photo_vault_id?: string;
+  face_photo_mime?: string;
+  face_photo_size_bytes?: number;
+  kyc_status?: KycVerificationStatus;
+  kyc_note?: string;
+  kyc_reviewed_by?: string;
+  kyc_reviewed_at?: string;
   created_at: string;
 }
 
@@ -168,17 +195,26 @@ function isSmtpConfigured(): boolean {
   return Boolean(cleanEnv('SMTP_HOST') && cleanEnv('SMTP_USER') && cleanEnv('SMTP_PASS'));
 }
 
-async function sendOtpEmailIfConfigured(recipientEmail: string, code: string): Promise<void> {
+async function sendEmailIfConfigured(
+  recipientEmail: string,
+  subject: string,
+  html: string,
+  text?: string
+): Promise<boolean> {
   const host = cleanEnv('SMTP_HOST');
   const user = cleanEnv('SMTP_USER');
   const pass = cleanEnv('SMTP_PASS');
-  if (!host || !user || !pass) return;
+  if (!host || !user || !pass) return false;
 
+  const cleanRecipient = String(recipientEmail || '').replace(/[\r\n\0]+/g, '').trim().toLowerCase();
+  if (!validateEmail(cleanRecipient)) return false;
+
+  const cleanSubject = String(subject || '').replace(/[\r\n\0]+/g, ' ').trim();
   const parsedPort = Number(cleanEnv('SMTP_PORT') || 465);
   const port = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 465;
   const rawSecure = cleanEnv('SMTP_SECURE');
   const secure = rawSecure ? rawSecure.toLowerCase() === 'true' : port === 465;
-  const fromAddress = cleanEnv('FROM_EMAIL') || user;
+  const fromAddress = (cleanEnv('FROM_EMAIL') || user).replace(/[\r\n\0]+/g, '').trim();
 
   const transporter = nodemailer.createTransport({
     host,
@@ -189,17 +225,28 @@ async function sendOtpEmailIfConfigured(recipientEmail: string, code: string): P
 
   await transporter.sendMail({
     from: `"Full Remove Portal" <${fromAddress}>`,
-    to: recipientEmail,
-    subject: `Your Full Remove verification code: ${code}`,
-    text: `Your one-time Full Remove verification code is: ${code}\n\nThis code expires in 15 minutes. If you did not request this sign-in, please ignore this email.`,
-    html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #DCE7F2;border-radius:12px;color:#041E4A;">
+    to: cleanRecipient,
+    subject: cleanSubject,
+    text: text || cleanSubject,
+    html,
+  });
+  return true;
+}
+
+async function sendOtpEmailIfConfigured(recipientEmail: string, code: string): Promise<void> {
+  const safeCode = String(code || '').replace(/[^0-9A-Za-z-]/g, '');
+  await sendEmailIfConfigured(
+    recipientEmail,
+    `Your Full Remove verification code: ${safeCode}`,
+    `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #DCE7F2;border-radius:12px;color:#041E4A;">
       <p style="font-size:12px;font-weight:700;color:#00758A;margin:0 0 8px;">FULL REMOVE · CLIENT PORTAL</p>
       <h2 style="margin:0 0 12px;font-size:20px;">Your sign-in verification code</h2>
       <p style="font-size:14px;line-height:1.5;color:#475569;margin:0 0 18px;">Enter this one-time code to access your private case workspace. It expires in 15 minutes.</p>
-      <div style="font-family:monospace;font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 18px;background:#EFF5FA;border:1px solid #DCE7F2;border-radius:8px;text-align:center;color:#041E4A;">${code}</div>
+      <div style="font-family:monospace;font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 18px;background:#EFF5FA;border:1px solid #DCE7F2;border-radius:8px;text-align:center;color:#041E4A;">${safeCode}</div>
       <p style="font-size:12px;color:#64748b;margin:18px 0 0;">If you did not request this login code, no action is needed.</p>
     </div>`,
-  });
+    `Your one-time Full Remove verification code is: ${safeCode}\n\nThis code expires in 15 minutes. If you did not request this sign-in, please ignore this email.`
+  );
 }
 
 const rateBuckets = new Map<string, number[]>();
@@ -269,6 +316,54 @@ function readAndDecryptVaultFile(evidenceId: string): Buffer | null {
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
 
+function deleteVaultFile(vaultId?: string | null): boolean {
+  if (!vaultId) return false;
+  const safeId = path.basename(String(vaultId)).replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!safeId) return false;
+  const targetPath = path.join(VAULT_DIR, `${safeId}.enc`);
+  if (!fs.existsSync(targetPath)) return false;
+  try {
+    fs.unlinkSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function formatKycSummary(u: UserAccount) {
+  return {
+    email: u.email,
+    kyc_status: normalizeKycStatus(u.kyc_status),
+    kyc_note: u.kyc_note || '',
+    kyc_reviewed_by: u.kyc_reviewed_by || '',
+    kyc_reviewed_at: u.kyc_reviewed_at || '',
+    id_document_name: u.id_document_name || '',
+    id_document_uploaded_at: u.id_document_uploaded_at || '',
+    has_id_document_file: Boolean(u.id_document_vault_id),
+    id_document_mime: u.id_document_mime || '',
+    id_document_size_bytes: typeof u.id_document_size_bytes === 'number' ? u.id_document_size_bytes : null,
+    face_photo_name: u.face_photo_name || '',
+    face_photo_uploaded_at: u.face_photo_uploaded_at || '',
+    has_face_photo_file: Boolean(u.face_photo_vault_id),
+    face_photo_mime: u.face_photo_mime || '',
+    face_photo_size_bytes: typeof u.face_photo_size_bytes === 'number' ? u.face_photo_size_bytes : null,
+  };
+}
+
+function formatUserForClient(u: UserAccount) {
+  const {
+    id_document_vault_id,
+    face_photo_vault_id,
+    ...rest
+  } = u;
+  return {
+    ...rest,
+    kyc_status: normalizeKycStatus(u.kyc_status),
+    has_id_document_file: Boolean(id_document_vault_id),
+    has_face_photo_file: Boolean(face_photo_vault_id),
+  };
+}
+
 async function checkUrlAvailabilitySafe(rawUrl: string): Promise<{
   ok: boolean;
   error?: string;
@@ -309,6 +404,321 @@ async function checkUrlAvailabilitySafe(rawUrl: string): Promise<{
       diagnostic_note: `Live probe inconclusive (${msg.slice(0, 120)})`,
     };
   }
+}
+
+function isIpv6PrivateOrLoopback(ip: string): boolean {
+  const norm = ip.trim().toLowerCase();
+  return (
+    norm === '::1' ||
+    norm === '::' ||
+    norm.startsWith('fe80:') ||
+    norm.startsWith('fc') ||
+    norm.startsWith('fd') ||
+    norm.startsWith('::ffff:127.') ||
+    norm.startsWith('::ffff:10.') ||
+    norm.startsWith('::ffff:192.168.') ||
+    norm.startsWith('::ffff:169.254.')
+  );
+}
+
+async function fetchRdapJsonSafe(
+  startUrl: string,
+  maxRedirects = 3
+): Promise<{ data: unknown; finalUrl: string } | null> {
+  let currentUrl = startUrl;
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const guard = isPublicHttpUrlSafe(currentUrl);
+    if (!guard.ok || !guard.url || guard.url.protocol !== 'https:') {
+      return null;
+    }
+    try {
+      const response = await fetch(guard.url.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(7000),
+        headers: {
+          Accept: 'application/rdap+json, application/json',
+          'User-Agent': 'FullRemove-DomainIntel/1.0 (+https://www.fremove.com)',
+        },
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location) return null;
+        currentUrl = new URL(location, guard.url).toString();
+        continue;
+      }
+      if (!response.ok) {
+        return null;
+      }
+      const text = await response.text();
+      if (!text || text.length > 512 * 1024) {
+        return null;
+      }
+      return { data: JSON.parse(text), finalUrl: guard.url.toString() };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+const IANA_RDAP_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const ianaBootstrapCache: Record<'dns' | 'ipv4', { data: unknown; fetchedAt: number } | null> = {
+  dns: null,
+  ipv4: null,
+};
+
+const COMMON_TLD_RDAP_FALLBACK: Record<string, string> = {
+  com: 'https://rdap.verisign.com/com/v1/',
+  net: 'https://rdap.verisign.com/net/v1/',
+  org: 'https://rdap.publicinterestregistry.org/rdap/',
+  info: 'https://rdap.identitydigital.services/rdap/',
+  biz: 'https://rdap.nic.biz/',
+  io: 'https://rdap.nic.io/',
+  co: 'https://rdap.nic.co/',
+  xyz: 'https://rdap.centralnic.com/xyz/',
+};
+
+async function getIanaRdapBootstrap(kind: 'dns' | 'ipv4'): Promise<unknown | null> {
+  const existing = ianaBootstrapCache[kind];
+  if (existing && Date.now() - existing.fetchedAt < IANA_RDAP_CACHE_TTL_MS) {
+    return existing.data;
+  }
+  const url =
+    kind === 'dns'
+      ? 'https://data.iana.org/rdap/dns.json'
+      : 'https://data.iana.org/rdap/ipv4.json';
+  const fetched = await fetchRdapJsonSafe(url, 2);
+  if (fetched && fetched.data) {
+    ianaBootstrapCache[kind] = { data: fetched.data, fetchedAt: Date.now() };
+    return fetched.data;
+  }
+  return existing ? existing.data : null;
+}
+
+async function resolveAuthoritativeDomainRdap(
+  registrableDomain: string
+): Promise<{ data: unknown; finalUrl: string } | null> {
+  const tld = registrableDomain.split('.').pop()?.toLowerCase() || '';
+  const dnsBootstrap = await getIanaRdapBootstrap('dns');
+  const fromBootstrap = dnsBootstrap ? findRdapBaseUrlFromDnsBootstrap(tld, dnsBootstrap) : null;
+  const fallbackBase = COMMON_TLD_RDAP_FALLBACK[tld] || null;
+  const candidateBases = Array.from(
+    new Set([fromBootstrap, fallbackBase, 'https://rdap.org/'].filter(Boolean) as string[])
+  );
+
+  for (const base of candidateBases) {
+    const targetUrl = `${base.endsWith('/') ? base : `${base}/`}domain/${encodeURIComponent(registrableDomain)}`;
+    const result = await fetchRdapJsonSafe(targetUrl);
+    if (result) return result;
+  }
+  return null;
+}
+
+async function resolveAuthoritativeIpRdap(
+  ipAddress: string
+): Promise<{ data: unknown; finalUrl: string } | null> {
+  const isV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(ipAddress.trim());
+  let bootstrapBase: string | null = null;
+  if (isV4) {
+    const ipBootstrap = await getIanaRdapBootstrap('ipv4');
+    if (ipBootstrap) {
+      bootstrapBase = findRdapBaseUrlFromIpBootstrap(ipAddress, ipBootstrap);
+    }
+  }
+  const candidateBases = Array.from(
+    new Set(
+      [
+        bootstrapBase,
+        'https://rdap.arin.net/registry/',
+        'https://rdap.db.ripe.net/',
+        'https://rdap.apnic.net/',
+        'https://rdap.org/',
+      ].filter(Boolean) as string[]
+    )
+  );
+
+  for (const base of candidateBases) {
+    const targetUrl = `${base.endsWith('/') ? base : `${base}/`}ip/${encodeURIComponent(ipAddress)}`;
+    const result = await fetchRdapJsonSafe(targetUrl);
+    if (result) return result;
+  }
+  return null;
+}
+
+async function lookupAsnViaDnsCymru(ipv4: string): Promise<string | null> {
+  const parts = ipv4.trim().split('.');
+  if (parts.length !== 4) return null;
+  const queryName = `${parts[3]}.${parts[2]}.${parts[1]}.${parts[0]}.origin.asn.cymru.com`;
+  try {
+    const txtRecords = await Promise.race([
+      dns.resolveTxt(queryName),
+      new Promise<string[][]>((_, reject) =>
+        setTimeout(() => reject(new Error('DNS ASN timeout')), 2500)
+      ),
+    ]);
+    for (const entry of txtRecords) {
+      const joined = entry.join('').trim();
+      const firstPipe = joined.split('|')[0]?.trim() || '';
+      const asnDigits = firstPipe.split(/\s+/)[0]?.replace(/[^0-9]/g, '');
+      if (asnDigits) {
+        return `AS${asnDigits}`;
+      }
+    }
+  } catch {
+    // Fallback cleanly to RDAP IP ASN
+  }
+  return null;
+}
+
+async function lookupDomainIntelSafe(rawTarget: string): Promise<DomainIntelLookupResult> {
+  const checkedAt = new Date().toISOString();
+  const parsed = extractLookupHostname(rawTarget);
+  if (!parsed.ok || !parsed.hostname || !parsed.registrableDomain) {
+    return {
+      ok: false,
+      domain: '',
+      registrableDomain: '',
+      registrarName: null,
+      registrarIanaId: null,
+      registrarAbuseEmail: null,
+      registrarAbusePhone: null,
+      nameservers: [],
+      resolvedIps: [],
+      ipAsn: null,
+      ipOrg: null,
+      ipCountry: null,
+      hostingAbuseEmail: null,
+      allAbuseEmails: [],
+      rdapSourceUrl: null,
+      ipRdapSourceUrl: null,
+      statusFlags: [],
+      checkedAt,
+      error: parsed.error || 'Invalid target domain.',
+    };
+  }
+
+  const domain = parsed.hostname;
+  const registrableDomain = parsed.registrableDomain;
+
+  const [v4Res, v6Res, nsHostRes, nsRegRes, domainRdapFetch] = await Promise.allSettled([
+    dns.resolve4(domain),
+    dns.resolve6(domain),
+    dns.resolveNs(domain),
+    domain !== registrableDomain ? dns.resolveNs(registrableDomain) : Promise.resolve([] as string[]),
+    resolveAuthoritativeDomainRdap(registrableDomain),
+  ]);
+
+  const ipv4List =
+    v4Res.status === 'fulfilled'
+      ? v4Res.value.filter((ip) => isPublicHttpUrlSafe(`http://${ip}`).ok)
+      : [];
+  const ipv6List =
+    v6Res.status === 'fulfilled'
+      ? v6Res.value.filter((ip) => !isIpv6PrivateOrLoopback(ip))
+      : [];
+  const resolvedIps = Array.from(new Set([...ipv4List, ...ipv6List])).slice(0, 8);
+
+  const dnsNs = new Set<string>();
+  for (const resItem of [nsHostRes, nsRegRes]) {
+    if (resItem.status === 'fulfilled') {
+      for (const ns of resItem.value) {
+        const clean = String(ns || '').replace(/\.+$/, '').trim().toLowerCase();
+        if (clean) dnsNs.add(clean);
+      }
+    }
+  }
+
+  let rdapSourceUrl: string | null = null;
+  let rdapParsed = parseRdapDomainResponse(null);
+  if (domainRdapFetch.status === 'fulfilled' && domainRdapFetch.value) {
+    rdapSourceUrl = domainRdapFetch.value.finalUrl;
+    rdapParsed = parseRdapDomainResponse(domainRdapFetch.value.data);
+
+    // Thin registries (e.g., Verisign .com/.net) link to the authoritative registrar RDAP endpoint
+    if ((!rdapParsed.registrarAbuseEmail || !rdapParsed.registrarName) && rdapParsed.relatedRdapUrl) {
+      const relatedFetch = await fetchRdapJsonSafe(rdapParsed.relatedRdapUrl);
+      if (relatedFetch) {
+        const relParsed = parseRdapDomainResponse(relatedFetch.data);
+        rdapParsed = {
+          registrarName: relParsed.registrarName || rdapParsed.registrarName,
+          registrarIanaId: relParsed.registrarIanaId || rdapParsed.registrarIanaId,
+          registrarAbuseEmail: relParsed.registrarAbuseEmail || rdapParsed.registrarAbuseEmail,
+          registrarAbusePhone: relParsed.registrarAbusePhone || rdapParsed.registrarAbusePhone,
+          nameservers:
+            relParsed.nameservers.length > 0 ? relParsed.nameservers : rdapParsed.nameservers,
+          statusFlags:
+            relParsed.statusFlags.length > 0 ? relParsed.statusFlags : rdapParsed.statusFlags,
+          relatedRdapUrl: rdapParsed.relatedRdapUrl,
+        };
+      }
+    }
+  }
+
+  for (const ns of rdapParsed.nameservers) {
+    dnsNs.add(ns);
+  }
+  const nameservers = Array.from(dnsNs).slice(0, 8);
+
+  let ipAsn: string | null = null;
+  let ipOrg: string | null = null;
+  let ipCountry: string | null = null;
+  let hostingAbuseEmail: string | null = null;
+  let ipRdapSourceUrl: string | null = null;
+  const ipEmails: string[] = [];
+
+  const primaryIp = resolvedIps[0] || null;
+  if (primaryIp) {
+    const [ipRdapRes, cymruRes] = await Promise.allSettled([
+      resolveAuthoritativeIpRdap(primaryIp),
+      ipv4List[0] ? lookupAsnViaDnsCymru(ipv4List[0]) : Promise.resolve(null),
+    ]);
+
+    if (ipRdapRes.status === 'fulfilled' && ipRdapRes.value) {
+      ipRdapSourceUrl = ipRdapRes.value.finalUrl;
+      const parsedIp = parseRdapIpResponse(ipRdapRes.value.data);
+      ipAsn = parsedIp.ipAsn;
+      ipOrg = parsedIp.ipOrg;
+      ipCountry = parsedIp.ipCountry;
+      hostingAbuseEmail = parsedIp.hostingAbuseEmail;
+      ipEmails.push(...parsedIp.allEmails);
+    }
+    if (!ipAsn && cymruRes.status === 'fulfilled' && cymruRes.value) {
+      ipAsn = cymruRes.value;
+    }
+  }
+
+  const allAbuseEmails: string[] = [];
+  for (const candidate of [
+    rdapParsed.registrarAbuseEmail,
+    hostingAbuseEmail,
+    ...ipEmails.filter((e) => e.includes('abuse')),
+  ]) {
+    if (candidate && validateEmail(candidate) && !allAbuseEmails.includes(candidate)) {
+      allAbuseEmails.push(candidate);
+    }
+  }
+
+  return {
+    ok: true,
+    domain,
+    registrableDomain,
+    registrarName: rdapParsed.registrarName,
+    registrarIanaId: rdapParsed.registrarIanaId,
+    registrarAbuseEmail: rdapParsed.registrarAbuseEmail,
+    registrarAbusePhone: rdapParsed.registrarAbusePhone,
+    nameservers,
+    resolvedIps,
+    ipAsn,
+    ipOrg,
+    ipCountry,
+    hostingAbuseEmail,
+    allAbuseEmails,
+    rdapSourceUrl,
+    ipRdapSourceUrl,
+    statusFlags: rdapParsed.statusFlags.slice(0, 6),
+    checkedAt,
+  };
 }
 
 function createSeedStore(): StoreData {
@@ -1061,12 +1471,22 @@ function recordAudit(
   entity_type: string,
   entity_id: string,
   organization_name: string,
-  details: Record<string, unknown> = {}
+  details: Record<string, unknown> = {},
+  meta?: {
+    actorRole?: string;
+    category?: string;
+    severity?: AuditEventRecord['severity'];
+    outcome?: AuditEventRecord['outcome'];
+  }
 ): AuditEventRecord {
   const event: AuditEventRecord = {
     id: 'aud-' + crypto.randomUUID().slice(0, 8),
     actor,
+    ...(meta?.actorRole ? { actor_role: meta.actorRole } : {}),
     action,
+    ...(meta?.category ? { category: meta.category } : {}),
+    ...(meta?.severity ? { severity: meta.severity } : {}),
+    ...(meta?.outcome ? { outcome: meta.outcome } : {}),
     entity_type,
     entity_id,
     organization_name,
@@ -1201,6 +1621,7 @@ async function startServer() {
       '/api/workspace.php': '/api/workspace',
       '/api/cases.php': '/api/cases',
       '/api/profile.php': '/api/profile',
+      '/api/kyc-file-download.php': '/api/kyc-file',
       '/api/data-requests.php': '/api/data-requests',
       '/api/account-export.php': '/api/account/export',
       '/api/billing-attach-package.php': '/api/billing/attach-package',
@@ -1208,9 +1629,12 @@ async function startServer() {
       '/api/billing-instant-checkout.php': '/api/billing/instant-checkout',
       '/api/support.php': '/api/support',
       '/api/staff/workspace.php': '/api/staff/workspace',
+      '/api/staff/kyc-review.php': '/api/staff/kyc-review',
       '/api/staff/audit-activity.php': '/api/staff/audit-activity',
       '/api/staff/cases-bulk-action.php': '/api/staff/cases/bulk-action',
       '/api/staff/watchlist-sweep.php': '/api/staff/watchlist/sweep',
+      '/api/staff/domain-intel.php': '/api/staff/domain-intel',
+      '/api/cron/watchlist-sweep.php': '/api/cron/watchlist-sweep',
       '/api/staff/invitations.php': '/api/staff/invitations',
       '/api/platform/operations.php': '/api/platform/operations',
       '/api/platform/audit-logs.php': '/api/platform/operations?view=audit',
@@ -1577,7 +2001,7 @@ async function startServer() {
     );
     saveStore(store);
     setSessionCookie(req, res, token);
-    res.json({ ok: true, user, token });
+    res.json({ ok: true, user: formatUserForClient(user), token });
   });
 
   app.post('/api/auth/demo', (req, res) => {
@@ -1600,13 +2024,13 @@ async function startServer() {
     );
     saveStore(store);
     setSessionCookie(req, res, token);
-    res.json({ ok: true, user, token });
+    res.json({ ok: true, user: formatUserForClient(user), token });
   });
 
   app.get('/api/auth/session', (req, res) => {
     const store = loadStore();
     const user = getSessionUser(req, store);
-    res.json({ user });
+    res.json({ user: user ? formatUserForClient(user) : null });
   });
 
   app.post('/api/auth/signout', (req, res) => {
@@ -1663,7 +2087,7 @@ async function startServer() {
       .slice(0, 8);
 
     res.json({
-      user,
+      user: formatUserForClient(user),
       stats: computeCaseStats(userCases),
       cases: userCases,
       recentActivity,
@@ -1742,108 +2166,170 @@ async function startServer() {
     res.json({ ok: true, case: safeNewCase });
   });
 
-  app.post('/api/cases/:id/evidence', (req, res) => {
-    const store = loadStore();
-    const user = requireActiveUser(req, res, store);
-    if (!user) return;
-    const target = store.cases.find((c) => c.id === req.params.id);
-    if (!target || (target.customer_email !== user.email && user.role === 'customer')) {
-      res.status(404).json({ error: 'Case not found.' });
-      return;
-    }
-    const {
-      title = '',
-      category = 'screenshot',
-      reference_url = '',
-      file_name = '',
-      file_content_base64 = '',
-      mime_type = '',
-      notes = '',
-    } = req.body || {};
-    if (!String(title).trim()) {
-      res.status(400).json({ error: 'Evidence title is required.' });
-      return;
-    }
+  const evidenceMultipartUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: MAX_EVIDENCE_FILE_BYTES },
+  }).single('file');
 
-    const evId = 'ev-' + crypto.randomUUID().slice(0, 8);
-    const now = new Date().toISOString();
-    let fileBuffer: Buffer | null = null;
-    if (typeof file_content_base64 === 'string' && file_content_base64.trim().length > 0) {
-      const cleaned = file_content_base64.replace(/^data:[^;]+;base64,/, '').trim();
-      fileBuffer = Buffer.from(cleaned, 'base64');
-      if (fileBuffer.length > 3 * 1024 * 1024) {
-        res.status(400).json({ error: 'Uploaded evidence file exceeds 3 MB maximum limit.' });
+  app.post('/api/cases/:id/evidence', (req, res) => {
+    const processEvidence = () => {
+      const store = loadStore();
+      const user = requireActiveUser(req, res, store);
+      if (!user) return;
+      const target = store.cases.find((c) => c.id === req.params.id);
+      if (!target || (target.customer_email !== user.email && user.role === 'customer')) {
+        res.status(404).json({ error: 'Case not found.' });
         return;
       }
-    }
 
-    const digest = fileBuffer
-      ? crypto.createHash('sha256').update(fileBuffer).digest('hex').slice(0, 16)
-      : crypto
-          .createHash('sha256')
-          .update(`${target.id}|${title}|${file_name}|${reference_url}|${now}`)
-          .digest('hex')
-          .slice(0, 16);
+      const body = req.body || {};
+      const title = String(body.title || '').trim();
+      const category = String(body.category || 'screenshot');
+      const reference_url = String(body.reference_url || '');
+      const notes = String(body.notes || '');
+      let file_name = String(body.file_name || '');
+      let mime_type = String(body.mime_type || '');
+      const file_content_base64 = String(body.file_content_base64 || '');
 
-    if (fileBuffer) {
-      encryptAndStoreVaultFile(evId, fileBuffer);
-    }
-
-    if (!Array.isArray(target.evidence)) target.evidence = [];
-    const item = {
-      id: evId,
-      title: String(title).trim().slice(0, 160),
-      category: (
-        ['screenshot', 'ownership_proof', 'identity', 'correspondence', 'threat_log'].includes(
-          String(category)
-        )
-          ? category
-          : 'screenshot'
-      ) as EvidenceCategory,
-      reference_url: String(reference_url).trim() || undefined,
-      file_name: String(file_name).trim() || undefined,
-      sha256_preview: digest,
-      has_encrypted_file: Boolean(fileBuffer),
-      mime_type: fileBuffer ? String(mime_type || 'application/octet-stream').slice(0, 100) : undefined,
-      file_size_bytes: fileBuffer ? fileBuffer.length : undefined,
-      notes: String(notes).trim() || undefined,
-      uploaded_by_role: (user.role === 'customer' ? 'customer' : 'staff') as 'customer' | 'staff',
-      uploaded_by_email: user.email,
-      created_at: now,
-    };
-    target.evidence.unshift(item);
-    target.activity.push({
-      id: 'act-' + crypto.randomUUID().slice(0, 8),
-      activity_type: 'evidence_added',
-      message: `Evidence archived${fileBuffer ? ' (AES-256-GCM encrypted)' : ''}: "${item.title}" (${digest}).`,
-      visibility: 'customer',
-      created_at: now,
-    });
-    target.updated_at = now;
-    recordAudit(
-      store,
-      user.email,
-      user.role === 'customer' ? 'case_evidence_uploaded' : 'case_evidence_added',
-      'case',
-      target.case_number,
-      getCustomerWorkspaceName(store, target.customer_email),
-      {
-        evidence_title: item.title,
-        category: item.category,
-        sha256_preview: digest,
-        encrypted_binary: Boolean(fileBuffer),
+      if (!title) {
+        res.status(400).json({ error: 'Evidence title is required.' });
+        return;
       }
-    );
-    saveStore(store);
-    pushCustomerEvent(target.customer_email, {
-      type: 'case:updated',
-      case: sanitizeCaseForCustomer(target),
-    });
-    res.json({
-      ok: true,
-      evidence: item,
-      case: user.role === 'customer' ? sanitizeCaseForCustomer(target) : target,
-    });
+
+      const evId = 'ev-' + crypto.randomUUID().slice(0, 8);
+      const now = new Date().toISOString();
+      let fileBuffer: Buffer | null = null;
+      const uploaded = (req as Request & { file?: Express.Multer.File }).file;
+
+      if (uploaded) {
+        const cleanName = sanitizeUploadFilename(uploaded.originalname || file_name || 'evidence.bin', 'evidence.bin');
+        const check = validateEvidenceUploadFile({
+          name: cleanName,
+          type: uploaded.mimetype || mime_type,
+          size: uploaded.size,
+        });
+        if (!check.ok) {
+          res.status(400).json({
+            error:
+              check.reason === 'file_too_large'
+                ? 'Uploaded evidence file exceeds 25 MB maximum limit.'
+                : 'Unsupported evidence file type. Upload PDF, JPEG, PNG, MP4, WebM, or MOV.',
+          });
+          return;
+        }
+        fileBuffer = uploaded.buffer;
+        file_name = cleanName;
+        mime_type = check.normalizedMime;
+      } else if (file_content_base64.trim().length > 0) {
+        const cleaned = file_content_base64.replace(/^data:[^;]+;base64,/, '').trim();
+        const decoded = Buffer.from(cleaned, 'base64');
+        const cleanName = sanitizeUploadFilename(file_name || 'evidence.bin', 'evidence.bin');
+        const check = validateEvidenceUploadFile({
+          name: cleanName,
+          type: mime_type,
+          size: decoded.length,
+        });
+        if (!check.ok) {
+          res.status(400).json({
+            error:
+              check.reason === 'file_too_large'
+                ? 'Uploaded evidence file exceeds 25 MB maximum limit.'
+                : 'Unsupported evidence file type. Upload PDF, JPEG, PNG, MP4, WebM, or MOV.',
+          });
+          return;
+        }
+        fileBuffer = decoded;
+        file_name = cleanName;
+        mime_type = check.normalizedMime;
+      }
+
+      const digest = fileBuffer
+        ? crypto.createHash('sha256').update(fileBuffer).digest('hex').slice(0, 16)
+        : crypto
+            .createHash('sha256')
+            .update(`${target.id}|${title}|${file_name}|${reference_url}|${now}`)
+            .digest('hex')
+            .slice(0, 16);
+
+      if (fileBuffer) {
+        encryptAndStoreVaultFile(evId, fileBuffer);
+      }
+
+      if (!Array.isArray(target.evidence)) target.evidence = [];
+      const item = {
+        id: evId,
+        title: title.slice(0, 160),
+        category: (
+          ['screenshot', 'ownership_proof', 'identity', 'correspondence', 'threat_log'].includes(
+            category
+          )
+            ? category
+            : 'screenshot'
+        ) as EvidenceCategory,
+        reference_url: reference_url.trim() || undefined,
+        file_name: file_name.trim() || undefined,
+        sha256_preview: digest,
+        has_encrypted_file: Boolean(fileBuffer),
+        mime_type: fileBuffer ? String(mime_type || 'application/octet-stream').slice(0, 100) : undefined,
+        file_size_bytes: fileBuffer ? fileBuffer.length : undefined,
+        notes: notes.trim() || undefined,
+        uploaded_by_role: (user.role === 'customer' ? 'customer' : 'staff') as 'customer' | 'staff',
+        uploaded_by_email: user.email,
+        created_at: now,
+      };
+      target.evidence.unshift(item);
+      target.activity.push({
+        id: 'act-' + crypto.randomUUID().slice(0, 8),
+        activity_type: 'evidence_added',
+        message: `Evidence archived${fileBuffer ? ' (AES-256-GCM encrypted)' : ''}: "${item.title}" (${digest}).`,
+        visibility: 'customer',
+        created_at: now,
+      });
+      target.updated_at = now;
+      recordAudit(
+        store,
+        user.email,
+        user.role === 'customer' ? 'case_evidence_uploaded' : 'case_evidence_added',
+        'case',
+        target.case_number,
+        getCustomerWorkspaceName(store, target.customer_email),
+        {
+          evidence_title: item.title,
+          category: item.category,
+          sha256_preview: digest,
+          encrypted_binary: Boolean(fileBuffer),
+          mime_type: item.mime_type || null,
+          file_size_bytes: item.file_size_bytes || null,
+        }
+      );
+      saveStore(store);
+      pushCustomerEvent(target.customer_email, {
+        type: 'case:updated',
+        case: sanitizeCaseForCustomer(target),
+      });
+      res.json({
+        ok: true,
+        evidence: item,
+        case: user.role === 'customer' ? sanitizeCaseForCustomer(target) : target,
+      });
+    };
+
+    if (req.is('multipart/form-data')) {
+      evidenceMultipartUpload(req, res, (err) => {
+        if (err) {
+          const isSize = err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE';
+          res.status(400).json({
+            error: isSize
+              ? 'Uploaded evidence file exceeds 25 MB maximum limit.'
+              : err.message || 'Multipart evidence upload failed.',
+          });
+          return;
+        }
+        processEvidence();
+      });
+    } else {
+      processEvidence();
+    }
   });
 
   app.get('/api/cases/:id/evidence/:evidenceId/download', (req, res) => {
@@ -1875,7 +2361,8 @@ async function startServer() {
       { evidence_id: ev.id, file_name: ev.file_name }
     );
     saveStore(store);
-    const safeFilename = (ev.file_name || `${ev.id}.bin`).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const safeFilename = sanitizeUploadFilename(ev.file_name || `${ev.id}.bin`, `${ev.id}.bin`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Type', ev.mime_type || 'application/octet-stream');
     res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
     res.send(plain);
@@ -2004,45 +2491,262 @@ async function startServer() {
     });
   });
 
-  app.patch('/api/profile', (req, res) => {
+  const kycMultipartUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: MAX_KYC_FILE_BYTES },
+  }).fields([
+    { name: 'id_document_file', maxCount: 1 },
+    { name: 'face_photo_file', maxCount: 1 },
+  ]);
+
+  const handleProfileUpdate = (req: Request, res: Response) => {
+    const runProfileLogic = () => {
+      const store = loadStore();
+      const user = requireActiveUser(req, res, store);
+      if (!user) return;
+      const body = req.body || {};
+      const filesMap = (req as Request & { files?: Record<string, Express.Multer.File[]> }).files || {};
+      const idFile = filesMap.id_document_file?.[0];
+      const faceFile = filesMap.face_photo_file?.[0];
+
+      const {
+        name,
+        phone,
+        id_document_name,
+        face_photo_name,
+        clear_id_document,
+        clear_face_photo,
+      } = body;
+
+      const clearId = clear_id_document === true || clear_id_document === 'true' || clear_id_document === '1';
+      const clearFace = clear_face_photo === true || clear_face_photo === 'true' || clear_face_photo === '1';
+
+      if (typeof name === 'string' && name.trim()) user.name = name.trim().slice(0, 120);
+      if (typeof phone === 'string') user.phone = phone.trim().slice(0, 30);
+
+      let kycChanged = false;
+      let uploadedIdVault = false;
+      let uploadedFaceVault = false;
+      const oldIdVault = user.id_document_vault_id;
+      const oldIdName = user.id_document_name;
+      const oldFaceVault = user.face_photo_vault_id;
+      const oldFaceName = user.face_photo_name;
+
+      if (idFile) {
+        const cleanName = sanitizeUploadFilename(idFile.originalname || 'id-document.pdf', 'id-document.pdf');
+        const check = validateKycUploadFile(
+          { name: cleanName, type: idFile.mimetype, size: idFile.size },
+          'id_document'
+        );
+        if (!check.ok) {
+          res.status(400).json({
+            error:
+              check.reason === 'file_too_large'
+                ? 'ID document exceeds 10 MB maximum limit.'
+                : 'Unsupported KYC file format. Allowed formats: PDF, JPEG, or PNG.',
+          });
+          return;
+        }
+        const vaultId = 'kyc-' + crypto.randomUUID().slice(0, 8);
+        encryptAndStoreVaultFile(vaultId, idFile.buffer);
+        if (oldIdVault) deleteVaultFile(oldIdVault);
+        user.id_document_vault_id = vaultId;
+        user.id_document_name = cleanName;
+        user.id_document_uploaded_at = new Date().toISOString();
+        user.id_document_mime = check.normalizedMime;
+        user.id_document_size_bytes = idFile.size;
+        uploadedIdVault = true;
+        kycChanged = true;
+      } else if (
+        typeof id_document_name === 'string' &&
+        id_document_name.trim() &&
+        id_document_name.trim() !== (user.id_document_name || '')
+      ) {
+        user.id_document_name = sanitizeUploadFilename(id_document_name.trim(), 'id-document.pdf');
+        user.id_document_uploaded_at = new Date().toISOString();
+        kycChanged = true;
+      }
+
+      if (clearId) {
+        if (user.id_document_vault_id) deleteVaultFile(user.id_document_vault_id);
+        delete user.id_document_vault_id;
+        delete user.id_document_name;
+        delete user.id_document_uploaded_at;
+        delete user.id_document_mime;
+        delete user.id_document_size_bytes;
+        kycChanged = true;
+      }
+
+      if (faceFile) {
+        const cleanName = sanitizeUploadFilename(faceFile.originalname || 'face-photo.jpg', 'face-photo.jpg');
+        const check = validateKycUploadFile(
+          { name: cleanName, type: faceFile.mimetype, size: faceFile.size },
+          'face_photo'
+        );
+        if (!check.ok) {
+          res.status(400).json({
+            error:
+              check.reason === 'file_too_large'
+                ? 'Face verification photo exceeds 10 MB maximum limit.'
+                : 'Unsupported KYC file format. Allowed formats: JPEG, PNG, or WebP.',
+          });
+          return;
+        }
+        const vaultId = 'kyc-' + crypto.randomUUID().slice(0, 8);
+        encryptAndStoreVaultFile(vaultId, faceFile.buffer);
+        if (oldFaceVault) deleteVaultFile(oldFaceVault);
+        user.face_photo_vault_id = vaultId;
+        user.face_photo_name = cleanName;
+        user.face_photo_uploaded_at = new Date().toISOString();
+        user.face_photo_mime = check.normalizedMime;
+        user.face_photo_size_bytes = faceFile.size;
+        uploadedFaceVault = true;
+        kycChanged = true;
+      } else if (
+        typeof face_photo_name === 'string' &&
+        face_photo_name.trim() &&
+        face_photo_name.trim() !== (user.face_photo_name || '')
+      ) {
+        user.face_photo_name = sanitizeUploadFilename(face_photo_name.trim(), 'face-photo.jpg');
+        user.face_photo_uploaded_at = new Date().toISOString();
+        kycChanged = true;
+      }
+
+      if (clearFace) {
+        if (user.face_photo_vault_id) deleteVaultFile(user.face_photo_vault_id);
+        delete user.face_photo_vault_id;
+        delete user.face_photo_name;
+        delete user.face_photo_uploaded_at;
+        delete user.face_photo_mime;
+        delete user.face_photo_size_bytes;
+        kycChanged = true;
+      }
+
+      if (kycChanged) {
+        user.kyc_status = 'pending';
+        delete user.kyc_note;
+        delete user.kyc_reviewed_by;
+        delete user.kyc_reviewed_at;
+      }
+
+      store.users[user.email] = user;
+      const orgName = getCustomerWorkspaceName(store, user.email);
+      if (clearId && oldIdName) {
+        recordAudit(store, user.email, 'identity_document_deleted', 'user', user.email, orgName, {
+          deleted_file_name: oldIdName,
+          vault_file_removed: Boolean(oldIdVault),
+        });
+      }
+      if (clearFace && oldFaceName) {
+        recordAudit(store, user.email, 'face_photo_deleted', 'user', user.email, orgName, {
+          deleted_file_name: oldFaceName,
+          vault_file_removed: Boolean(oldFaceVault),
+        });
+      }
+      recordAudit(store, user.email, 'customer_profile_updated', 'user', user.email, orgName, {
+        updated_id_doc: uploadedIdVault || clearId,
+        updated_face_photo: uploadedFaceVault || clearFace,
+        encrypted_vault_id_doc: Boolean(user.id_document_vault_id),
+        encrypted_vault_face_photo: Boolean(user.face_photo_vault_id),
+        kyc_status: normalizeKycStatus(user.kyc_status),
+      });
+      saveStore(store);
+      res.json({ ok: true, user: formatUserForClient(user) });
+    };
+
+    if (req.is('multipart/form-data')) {
+      kycMultipartUpload(req, res, (err) => {
+        if (err) {
+          const isSize = err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE';
+          res.status(400).json({
+            error: isSize
+              ? 'KYC file exceeds 10 MB maximum limit.'
+              : err.message || 'Multipart KYC upload failed.',
+          });
+          return;
+        }
+        runProfileLogic();
+      });
+    } else {
+      runProfileLogic();
+    }
+  };
+
+  app.post('/api/profile', handleProfileUpdate);
+  app.patch('/api/profile', handleProfileUpdate);
+
+  app.get('/api/kyc-file', (req, res) => {
     const store = loadStore();
     const user = requireActiveUser(req, res, store);
     if (!user) return;
-    const { name, phone, id_document_name, face_photo_name, clear_id_document, clear_face_photo } =
-      req.body || {};
-    if (typeof name === 'string' && name.trim()) user.name = name.trim().slice(0, 120);
-    if (typeof phone === 'string') user.phone = phone.trim().slice(0, 30);
-    if (typeof id_document_name === 'string' && id_document_name.trim()) {
-      user.id_document_name = id_document_name.trim();
-      user.id_document_uploaded_at = new Date().toISOString();
+
+    const slot = String(req.query.type || '').trim();
+    if (slot !== 'id_document' && slot !== 'face_photo') {
+      res.status(400).json({ error: 'Valid KYC document type (id_document or face_photo) is required.' });
+      return;
     }
-    if (clear_id_document) {
-      delete user.id_document_name;
-      delete user.id_document_uploaded_at;
+    const requestedEmail = String(req.query.email || '').trim().toLowerCase();
+    const targetEmail = requestedEmail || user.email.toLowerCase();
+    const isStaff = ['owner', 'admin', 'analyst', 'viewer'].includes(user.role);
+
+    if (targetEmail !== user.email.toLowerCase() && !isStaff) {
+      recordAudit(
+        store,
+        user.email,
+        'kyc_access_denied',
+        'user',
+        targetEmail,
+        getCustomerWorkspaceName(store, user.email),
+        { slot },
+        { actorRole: user.role, category: 'security_role', severity: 'warning', outcome: 'denied' }
+      );
+      saveStore(store);
+      res.status(403).json({ error: 'Not authorized to access another user KYC vault document.' });
+      return;
     }
-    if (typeof face_photo_name === 'string' && face_photo_name.trim()) {
-      user.face_photo_name = face_photo_name.trim();
-      user.face_photo_uploaded_at = new Date().toISOString();
+
+    const targetUser =
+      Object.values(store.users).find((u) => u.email.toLowerCase() === targetEmail) || null;
+    if (!targetUser) {
+      res.status(404).json({ error: 'Customer account not found.' });
+      return;
     }
-    if (clear_face_photo) {
-      delete user.face_photo_name;
-      delete user.face_photo_uploaded_at;
+
+    const vaultId = slot === 'id_document' ? targetUser.id_document_vault_id : targetUser.face_photo_vault_id;
+    const fileName = slot === 'id_document'
+      ? targetUser.id_document_name || 'id-document.bin'
+      : targetUser.face_photo_name || 'face-photo.bin';
+    const mimeType = slot === 'id_document'
+      ? targetUser.id_document_mime || 'application/octet-stream'
+      : targetUser.face_photo_mime || 'application/octet-stream';
+
+    if (!vaultId) {
+      res.status(404).json({ error: 'Encrypted KYC vault file not found for this slot.' });
+      return;
     }
-    store.users[user.email] = user;
+    const plain = readAndDecryptVaultFile(vaultId);
+    if (!plain) {
+      res.status(404).json({ error: 'Encrypted KYC vault file is missing or corrupted.' });
+      return;
+    }
+
     recordAudit(
       store,
       user.email,
-      'customer_profile_updated',
+      'kyc_document_downloaded',
       'user',
-      user.email,
-      getCustomerWorkspaceName(store, user.email),
-      {
-        updated_id_doc: Boolean(id_document_name || clear_id_document),
-        updated_face_photo: Boolean(face_photo_name || clear_face_photo),
-      }
+      targetUser.email,
+      getCustomerWorkspaceName(store, targetUser.email),
+      { slot, file_name: fileName },
+      { category: 'support_privacy' }
     );
     saveStore(store);
-    res.json({ ok: true, user });
+
+    const safeFilename = sanitizeUploadFilename(fileName, `${slot}.bin`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+    res.send(plain);
   });
 
   app.post('/api/data-requests', (req, res) => {
@@ -2380,10 +3084,16 @@ async function startServer() {
     const user = requireStaff(req, res, store);
     if (!user) return;
     const stats = computeCaseStats(store.cases);
+    const customer_kyc: Record<string, ReturnType<typeof formatKycSummary>> = {};
+    for (const u of Object.values(store.users)) {
+      if (u && u.role === 'customer') {
+        customer_kyc[u.email.toLowerCase()] = formatKycSummary(u);
+      }
+    }
     res.json({
       organization: { name: 'Full Remove Operations' },
       current_role: user.role,
-      user,
+      user: formatUserForClient(user),
       totals: {
         total: stats.total,
         open: stats.inProgress,
@@ -2394,7 +3104,87 @@ async function startServer() {
       inquiries: store.inquiries,
       staff: store.staffMembers,
       invitations: store.invitations,
+      customer_kyc,
     });
+  });
+
+  app.post('/api/staff/kyc-review', (req, res) => {
+    const store = loadStore();
+    const user = requireStaff(req, res, store);
+    if (!user) return;
+    if (user.role === 'viewer') {
+      res.status(403).json({ error: 'Viewers cannot modify customer KYC verification status.' });
+      return;
+    }
+    const targetEmail = String(req.body?.email || '').trim().toLowerCase();
+    if (!validateEmail(targetEmail)) {
+      res.status(400).json({ error: 'Valid customer email is required.' });
+      return;
+    }
+    const targetUser =
+      Object.values(store.users).find((u) => u.email.toLowerCase() === targetEmail) || null;
+    if (!targetUser) {
+      res.status(404).json({ error: 'Customer account not found.' });
+      return;
+    }
+    const rawStatus = String(req.body?.kyc_status || '').trim().toLowerCase();
+    if (rawStatus !== 'pending' && rawStatus !== 'verified' && rawStatus !== 'rejected') {
+      res.status(400).json({ error: 'KYC status must be pending, verified, or rejected.' });
+      return;
+    }
+    const nextStatus = rawStatus as KycVerificationStatus;
+    const prevStatus = normalizeKycStatus(targetUser.kyc_status);
+    const kycNote = String(req.body?.kyc_note || '').trim().slice(0, 500);
+    const now = new Date().toISOString();
+
+    targetUser.kyc_status = nextStatus;
+    targetUser.kyc_note = kycNote || undefined;
+    targetUser.kyc_reviewed_by = user.email;
+    targetUser.kyc_reviewed_at = now;
+    store.users[targetUser.email] = targetUser;
+
+    const statusLabel =
+      nextStatus === 'verified'
+        ? 'verified'
+        : nextStatus === 'rejected'
+          ? 'rejected'
+          : 'returned to pending review';
+    addAndPushNotification(store, {
+      id: 'not-' + crypto.randomUUID().slice(0, 8),
+      user_email: targetUser.email,
+      title: `Identity verification ${statusLabel}`,
+      body:
+        kycNote ||
+        (nextStatus === 'verified'
+          ? 'Your identity document and verification photo have been verified by our compliance team.'
+          : nextStatus === 'rejected'
+            ? 'Your KYC verification documents could not be accepted. Please upload clearer files in the Account tab.'
+            : 'Your KYC verification status has been returned to pending review.'),
+      read: false,
+      created_at: now,
+    });
+    pushCustomerEvent(targetUser.email, { type: 'workspace:refresh' });
+
+    recordAudit(
+      store,
+      user.email,
+      `customer_kyc_${nextStatus}`,
+      'customer',
+      targetUser.email,
+      getCustomerWorkspaceName(store, targetUser.email),
+      {
+        previous_kyc_status: prevStatus,
+        new_kyc_status: nextStatus,
+        kyc_note: kycNote,
+      },
+      {
+        actorRole: user.role,
+        category: 'security_role',
+        severity: nextStatus === 'rejected' ? 'warning' : 'info',
+      }
+    );
+    saveStore(store);
+    res.json({ ok: true, kyc: formatKycSummary(targetUser) });
   });
 
   app.get('/api/staff/audit-activity', (req, res) => {
@@ -2884,19 +3674,74 @@ async function startServer() {
     });
   });
 
+  app.post('/api/staff/domain-intel', async (req, res) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(ip, 'domain_intel', 30, 60_000)) {
+      res.status(429).json({ error: 'Too many lookup requests. Please wait a moment and try again.' });
+      return;
+    }
+
+    const store = loadStore();
+    const user = requireStaff(req, res, store);
+    if (!user) return;
+
+    let rawTarget = String(req.body?.target || req.body?.domain || req.body?.url || '').trim();
+    const caseId = typeof req.body?.case_id === 'string' ? req.body.case_id.trim() : '';
+    if (!rawTarget && caseId) {
+      const matched = store.cases.find((c) => c.id === caseId);
+      if (matched) rawTarget = matched.source_url;
+    }
+
+    const intel = await lookupDomainIntelSafe(rawTarget);
+    if (!intel.ok) {
+      res.status(400).json({ ok: false, error: intel.error || 'Invalid target domain.' });
+      return;
+    }
+
+    recordAudit(
+      store,
+      user.email,
+      'domain_intel_looked_up',
+      'case',
+      intel.registrableDomain || intel.domain,
+      'Domain Intelligence',
+      {
+        domain: intel.domain,
+        registrar: intel.registrarName,
+        ip_asn: intel.ipAsn,
+        abuse_emails: intel.allAbuseEmails,
+      },
+      { actorRole: user.role, category: 'case_workflow', severity: 'info', outcome: 'success' }
+    );
+    saveStore(store);
+
+    res.json({ ok: true, intel });
+  });
+
   async function executeWatchlistSweep(
     store: StoreData,
     actorEmail: string,
-    targetIds?: string[]
+    targetIds?: string[],
+    options: { sendEmailAlerts?: boolean; limit?: number } = {}
   ) {
+    const safeLimit = Math.max(1, Math.min(50, Number(options.limit ?? 20) || 20));
+    const sendEmailAlerts = options.sendEmailAlerts !== false;
+    const smtpReady = sendEmailAlerts && isSmtpConfigured();
+
     const idSet =
       Array.isArray(targetIds) && targetIds.length > 0 ? new Set(targetIds.map(String)) : null;
     const watchedCases = store.cases
       .filter((c) => Boolean(c.monitoring_enabled) && (!idSet || idSet.has(c.id)))
-      .slice(0, 20);
+      .slice(0, safeLimit);
 
     const now = new Date().toISOString();
-    const results: WatchlistSweepItemResult[] = [];
+    const results: Array<WatchlistSweepItemResult & { emailAlertSent: boolean }> = [];
+    let emailsSentCount = 0;
+    let emailErrorsCount = 0;
+
+    const fallbackStaffEmails = store.staffMembers
+      .filter((m) => m.status === 'active' && (m.role === 'owner' || m.role === 'admin'))
+      .map((m) => m.email);
 
     for (let i = 0; i < watchedCases.length; i += 4) {
       const batch = watchedCases.slice(i, i + 4);
@@ -2923,6 +3768,7 @@ async function startServer() {
         c.last_monitored_at = now;
         c.updated_at = now;
 
+        let caseEmailsSent = 0;
         if (reappearedAlert) {
           addAndPushNotification(store, {
             id: 'not-' + crypto.randomUUID().slice(0, 8),
@@ -2933,6 +3779,64 @@ async function startServer() {
             created_at: now,
           });
           pushCustomerEvent(c.customer_email, { type: 'workspace:refresh' });
+
+          if (smtpReady) {
+            const emailPayload = buildReappearanceAlertEmail({
+              caseNumber: c.case_number,
+              title: c.title,
+              platform: c.platform,
+              sourceUrl: c.source_url,
+              previousStatus,
+              diagnosticNote: probe.diagnostic_note,
+              checkedAt: now,
+            });
+            const recipients = resolveWatchlistAlertRecipients({
+              customerEmail: c.customer_email,
+              assignedTo: c.assigned_to,
+              configuredAlertEmails: cleanEnv('ALERT_STAFF_EMAILS'),
+              fallbackStaffEmails,
+            });
+            const deliveredRecipients: string[] = [];
+            for (const recipient of recipients) {
+              try {
+                const sent = await sendEmailIfConfigured(
+                  recipient,
+                  emailPayload.subject,
+                  emailPayload.html,
+                  emailPayload.text
+                );
+                if (sent) {
+                  emailsSentCount += 1;
+                  caseEmailsSent += 1;
+                  deliveredRecipients.push(recipient);
+                }
+              } catch (mailErr) {
+                emailErrorsCount += 1;
+                console.error(
+                  `[Full Remove Cron Alert] Failed sending to ${recipient}:`,
+                  mailErr instanceof Error ? mailErr.message : mailErr
+                );
+              }
+            }
+            if (caseEmailsSent > 0) {
+              recordAudit(
+                store,
+                actorEmail,
+                'watchlist_reappearance_alerted',
+                'case',
+                c.case_number,
+                getCustomerWorkspaceName(store, c.customer_email),
+                {
+                  previous_status: previousStatus,
+                  result: resultType,
+                  http_status: probe.http_status,
+                  emails_sent: caseEmailsSent,
+                  recipients: deliveredRecipients,
+                },
+                { category: 'case_workflow', severity: 'warning', outcome: 'success' }
+              );
+            }
+          }
         }
 
         pushCustomerEvent(c.customer_email, {
@@ -2949,11 +3853,17 @@ async function startServer() {
           httpStatus: probe.http_status,
           diagnosticNote: probe.diagnostic_note,
           reappearedAlert,
+          emailAlertSent: caseEmailsSent > 0,
         });
       }
     }
 
-    const summary = summarizeWatchlistSweep(results);
+    const summary = {
+      ...summarizeWatchlistSweep(results),
+      emailsSentCount,
+      emailErrorsCount,
+      smtpConfigured: isSmtpConfigured(),
+    };
     recordAudit(
       store,
       actorEmail,
@@ -2968,6 +3878,8 @@ async function startServer() {
     return {
       summary,
       results,
+      emails_sent: emailsSentCount,
+      email_errors: emailErrorsCount,
       checked_at: now,
     };
   }
@@ -2983,11 +3895,75 @@ async function startServer() {
     const targetIds = Array.isArray(req.body?.ids)
       ? req.body.ids.filter((id: unknown): id is string => typeof id === 'string')
       : undefined;
-    const sweep = await executeWatchlistSweep(store, user.email, targetIds);
+    const sweep = await executeWatchlistSweep(store, user.email, targetIds, {
+      sendEmailAlerts: true,
+      limit: 20,
+    });
     res.json({
       ok: true,
       ...sweep,
       cases: store.cases,
+    });
+  });
+
+  app.all('/api/cron/watchlist-sweep', async (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      res.status(405).json({ ok: false, error: 'Method not allowed.' });
+      return;
+    }
+
+    const configuredSecret = cleanEnv('CRON_SECRET');
+    if (!configuredSecret) {
+      res.status(503).json({
+        ok: false,
+        error: 'Cron HTTP trigger is disabled until CRON_SECRET is configured.',
+      });
+      return;
+    }
+
+    const headerToken = String(req.headers['x-cron-token'] || '').trim();
+    const authHeader = String(req.headers['authorization'] || '').trim();
+    const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+    const providedToken = headerToken || (bearerMatch ? bearerMatch[1].trim() : '');
+
+    const expectedBuf = Buffer.from(configuredSecret, 'utf8');
+    const providedBuf = Buffer.from(providedToken, 'utf8');
+    const valid =
+      providedToken.length > 0 &&
+      expectedBuf.length === providedBuf.length &&
+      crypto.timingSafeEqual(expectedBuf, providedBuf);
+
+    if (!valid) {
+      const store = loadStore();
+      recordAudit(
+        store,
+        getClientIp(req),
+        'cron_auth_denied',
+        'cron',
+        'watchlist_sweep',
+        'Watchlist Cron',
+        { method: req.method },
+        { actorRole: 'anonymous', category: 'security_role', severity: 'warning', outcome: 'denied' }
+      );
+      saveStore(store);
+      res.status(403).json({
+        ok: false,
+        error: 'Invalid or missing X-Cron-Token / Authorization Bearer credential.',
+      });
+      return;
+    }
+
+    const parsedLimit = Number(req.query?.limit ?? 50);
+    const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(50, Math.round(parsedLimit))) : 50;
+    const store = loadStore();
+    const sweep = await executeWatchlistSweep(store, 'cron@http', undefined, {
+      sendEmailAlerts: true,
+      limit,
+    });
+    res.json({
+      ok: true,
+      trigger: 'http',
+      ...sweep,
     });
   });
 
@@ -3276,6 +4252,9 @@ async function startServer() {
           support_count: userTickets.length,
           registered_at: u.created_at,
           access_status: u.access_status || 'active',
+          kyc_status: normalizeKycStatus(u.kyc_status),
+          has_id_document_file: Boolean(u.id_document_vault_id),
+          has_face_photo_file: Boolean(u.face_photo_vault_id),
         };
       });
       const attention = store.cases.filter((c) => c.status === 'needs_information').length;
@@ -3339,8 +4318,8 @@ async function startServer() {
         actor,
         sections,
         customer: {
+          ...formatKycSummary(u),
           full_name: u.name,
-          email: u.email,
           phone_number: u.phone,
           workspace_name: getCustomerWorkspaceName(store, u.email),
           access_status: u.access_status || 'active',
@@ -3606,6 +4585,7 @@ async function startServer() {
     support_status: 'write_support',
     request_review: 'write_requests',
     customer_status: 'write_roles',
+    kyc_review: 'write_cases',
     set_role: 'write_roles',
     suspend_role: 'write_roles',
     broadcast_notice: 'broadcast',
@@ -4017,6 +4997,91 @@ async function startServer() {
       return;
     }
 
+    if (action === 'kyc_review') {
+      const email = String(req.body?.email || id || '').trim().toLowerCase();
+      if (!validateEmail(email)) {
+        res.status(400).json({ error: 'Valid customer email is required.' });
+        return;
+      }
+      const targetUser =
+        Object.values(store.users).find((u) => u.email.toLowerCase() === email) || null;
+      if (!targetUser) {
+        res.status(404).json({ error: 'Customer account not found.' });
+        return;
+      }
+      const rawStatus = String(req.body?.kyc_status || '').trim().toLowerCase();
+      if (rawStatus !== 'pending' && rawStatus !== 'verified' && rawStatus !== 'rejected') {
+        res.status(400).json({ error: 'KYC status must be pending, verified, or rejected.' });
+        return;
+      }
+      const nextStatus = rawStatus as KycVerificationStatus;
+      const prevStatus = normalizeKycStatus(targetUser.kyc_status);
+      const kycNote = String(req.body?.kyc_note || '').trim().slice(0, 500);
+
+      targetUser.kyc_status = nextStatus;
+      targetUser.kyc_note = kycNote || undefined;
+      targetUser.kyc_reviewed_by = user.email;
+      targetUser.kyc_reviewed_at = now;
+      store.users[targetUser.email] = targetUser;
+
+      const statusLabel =
+        nextStatus === 'verified'
+          ? 'verified'
+          : nextStatus === 'rejected'
+            ? 'rejected'
+            : 'returned to pending review';
+      addAndPushNotification(store, {
+        id: 'not-' + crypto.randomUUID().slice(0, 8),
+        user_email: targetUser.email,
+        title: `Identity verification ${statusLabel}`,
+        body:
+          kycNote ||
+          (nextStatus === 'verified'
+            ? 'Your identity document and verification photo have been verified by our compliance team.'
+            : nextStatus === 'rejected'
+              ? 'Your KYC verification documents could not be accepted. Please upload clearer files in the Account tab.'
+              : 'Your KYC verification status has been returned to pending review.'),
+        read: false,
+        created_at: now,
+      });
+      pushCustomerEvent(targetUser.email, { type: 'workspace:refresh' });
+
+      recordAudit(
+        store,
+        user.email,
+        `customer_kyc_${nextStatus}`,
+        'customer',
+        targetUser.email,
+        getCustomerWorkspaceName(store, targetUser.email),
+        {
+          previous_kyc_status: prevStatus,
+          new_kyc_status: nextStatus,
+          kyc_note: kycNote,
+        },
+        {
+          actorRole: current_role,
+          category: 'security_role',
+          severity: nextStatus === 'rejected' ? 'warning' : 'info',
+        }
+      );
+      saveStore(store);
+      res.json({
+        ok: true,
+        customer: {
+          ...formatKycSummary(targetUser),
+          full_name: targetUser.name,
+          phone_number: targetUser.phone,
+          workspace_name: getCustomerWorkspaceName(store, targetUser.email),
+          access_status: targetUser.access_status || 'active',
+          profile_created_at: targetUser.created_at,
+          profile_updated_at: targetUser.id_document_uploaded_at || targetUser.created_at,
+          identity_document_name: targetUser.id_document_name || '',
+          identity_photo_name: targetUser.face_photo_name || '',
+        },
+      });
+      return;
+    }
+
     if (action === 'set_role') {
       const email = String(req.body?.email || '').trim().toLowerCase();
       const role = String(req.body?.role || 'operations_admin') as PlatformRoleName;
@@ -4388,9 +5453,35 @@ async function startServer() {
   }, 25_000);
   wsHeartbeatTimer.unref();
 
+  const rawIntervalMinutes = Number(cleanEnv('WATCHLIST_INTERVAL_MINUTES') || 0);
+  let watchlistCronTimer: ReturnType<typeof setInterval> | null = null;
+  let watchlistSweepActive = false;
+  if (Number.isFinite(rawIntervalMinutes) && rawIntervalMinutes > 0) {
+    const intervalMs = Math.max(60_000, Math.round(rawIntervalMinutes * 60_000));
+    watchlistCronTimer = setInterval(() => {
+      if (watchlistSweepActive) return;
+      watchlistSweepActive = true;
+      const store = loadStore();
+      executeWatchlistSweep(store, 'cron@interval', undefined, {
+        sendEmailAlerts: true,
+        limit: 50,
+      })
+        .catch((err) => {
+          console.error('[Full Remove Cron] Scheduled watchlist sweep failed:', err);
+        })
+        .finally(() => {
+          watchlistSweepActive = false;
+        });
+    }, intervalMs);
+    watchlistCronTimer.unref();
+  }
+
   const handleShutdown = (signal: string) => {
     console.log(`Received ${signal}, shutting down Full Remove server...`);
     clearInterval(wsHeartbeatTimer);
+    if (watchlistCronTimer) {
+      clearInterval(watchlistCronTimer);
+    }
     httpServer.close(() => {
       process.exit(0);
     });

@@ -300,6 +300,21 @@ export interface PortalCopy {
       phonePlaceholder: string;
       idDocPlaceholder: string;
       photoPlaceholder: string;
+      idDocUploadLabel: string;
+      facePhotoUploadLabel: string;
+      kycHint: string;
+      kycFileLimitError: string;
+      kycFileTypeError: string;
+      kycEncryptedBadge: string;
+      kycDownloadBtn: string;
+      kycClearBtn: string;
+      kycStatusLabel: string;
+      kycReviewedNoteLabel: string;
+      kycStatuses: {
+        pending: string;
+        verified: string;
+        rejected: string;
+      };
       saveProfileBtn: string;
       privacyTitle: string;
       exportJson: string;
@@ -443,6 +458,15 @@ export interface PortalCopy {
       teamNotePlaceholder: string;
       saveNoteBtn: string;
       noticeRecorded: (caseNum: string) => string;
+      kycSectionTitle: string;
+      kycIdDocLabel: string;
+      kycFacePhotoLabel: string;
+      kycNoFile: string;
+      kycNotePlaceholder: string;
+      kycVerifyBtn: string;
+      kycRejectBtn: string;
+      kycResetPendingBtn: string;
+      kycUpdatedToast: (status: string) => string;
     };
     noticeModal: {
       eyebrow: string;
@@ -460,6 +484,22 @@ export interface PortalCopy {
       refPlaceholder: string;
       recordBtn: string;
       recordingBtn: string;
+      domainIntel: {
+        heading: string;
+        lookupPlaceholder: string;
+        lookupBtn: string;
+        lookingUpBtn: string;
+        registrarLabel: string;
+        registrarAbuseLabel: string;
+        hostingLabel: string;
+        hostingAbuseLabel: string;
+        nameserversLabel: string;
+        ipsLabel: string;
+        unavailable: string;
+        emptyNotice: string;
+        applyToNotice: string;
+        copyEmail: string;
+      };
     };
     auditActivity: AuditActivityChartLabels;
   };
@@ -513,6 +553,7 @@ export interface PortalCopy {
         contact: string;
         cases: string;
         invoices: string;
+        kyc: string;
         access: string;
         actions: string;
       };
@@ -610,6 +651,8 @@ export interface PortalCopy {
       phone: string;
       workspace: string;
       idDoc: string;
+      facePhoto: string;
+      kycTitle: string;
     };
     caseModal: {
       statusControl: string;
@@ -1263,12 +1306,27 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         empty: 'No alerts yet.',
       },
       accountTab: {
-        profileTitle: 'Your contact & ID details',
+        profileTitle: 'Your contact & KYC identity vault',
         fullNamePlaceholder: 'Full name',
         phonePlaceholder: 'Phone or WhatsApp',
-        idDocPlaceholder: 'ID file name (optional, e.g. passport.pdf)',
-        photoPlaceholder: 'Verification photo name (optional)',
-        saveProfileBtn: 'Save details',
+        idDocPlaceholder: 'Government ID / Passport (PDF, JPG, PNG)',
+        photoPlaceholder: 'Verification selfie photo (JPG, PNG, WebP)',
+        idDocUploadLabel: 'Government ID / Passport (AES-256-GCM encrypted)',
+        facePhotoUploadLabel: 'Face verification photo (AES-256-GCM encrypted)',
+        kycHint: 'Files are encrypted inside our vault/. Uploading a new document resets KYC review to Pending.',
+        kycFileLimitError: 'KYC file exceeds the 10 MB upload limit.',
+        kycFileTypeError: 'Unsupported KYC file format. Use PDF/JPEG/PNG for ID or JPEG/PNG/WebP for face photo.',
+        kycEncryptedBadge: 'AES-256-GCM Vault',
+        kycDownloadBtn: 'Download encrypted copy',
+        kycClearBtn: 'Remove',
+        kycStatusLabel: 'KYC verification status',
+        kycReviewedNoteLabel: 'Reviewer note',
+        kycStatuses: {
+          pending: 'Pending verification',
+          verified: 'Verified',
+          rejected: 'Rejected',
+        },
+        saveProfileBtn: 'Save details & KYC vault',
         privacyTitle: 'Your data & privacy',
         exportJson: 'Download my data (JSON)',
         requestExport: 'Ask for a copy of all my data',
@@ -1276,7 +1334,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         notesPlaceholder: 'Any notes for our privacy team...',
         submitRequestBtn: 'Send request',
         submittedTitle: 'Your privacy requests',
-        profileSaved: 'Your details have been saved.',
+        profileSaved: 'Your details and encrypted KYC vault have been saved.',
         requestSaved: 'Your privacy request has been sent.',
       },
       caseModal: {
@@ -1288,8 +1346,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         timelineTitle: 'Case timeline',
         submissionsTitle: 'Reports sent to platforms',
         verificationsTitle: 'Result checks',
-        uploadTitle: 'Upload a screenshot or proof file',
-        evTitlePlaceholder: 'What is this file? (e.g. Fake profile screenshot)',
+        uploadTitle: 'Upload a video, screenshot, or proof file',
+        evTitlePlaceholder: 'What is this file? (e.g. Deepfake clip or fake profile screenshot)',
         evCategories: {
           screenshot: 'Screenshot',
           ownership_proof: 'Proof it is yours',
@@ -1297,7 +1355,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           correspondence: 'Emails or notices',
           threat_log: 'Threat or blackmail messages',
         },
-        attachFileLabel: 'Choose a file (up to 3 MB)',
+        attachFileLabel: 'Choose a file (PDF, JPG, PNG, MP4, WebM, MOV · up to 25 MB)',
         stagedLabel: (name, size) => `Ready: ${name} (${size})`,
         previewFile: 'Preview file',
         fileNamePlaceholder: 'File name (optional)',
@@ -1418,6 +1476,15 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         teamNotePlaceholder: 'Note visible only to staff...',
         saveNoteBtn: 'Save note',
         noticeRecorded: (c) => `Report saved for ${c}.`,
+        kycSectionTitle: 'Client KYC Identity Verification',
+        kycIdDocLabel: 'Government ID',
+        kycFacePhotoLabel: 'Face photo',
+        kycNoFile: 'No file in vault',
+        kycNotePlaceholder: 'Verification decision note (optional)...',
+        kycVerifyBtn: 'Verify KYC',
+        kycRejectBtn: 'Reject KYC',
+        kycResetPendingBtn: 'Set Pending',
+        kycUpdatedToast: (status) => `KYC verification updated: ${status}.`,
       },
       noticeModal: {
         eyebrow: 'Takedown letter builder',
@@ -1435,6 +1502,22 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         refPlaceholder: 'Report ticket #',
         recordBtn: 'Save as sent',
         recordingBtn: 'Saving...',
+        domainIntel: {
+          heading: 'RDAP / DNS & Abuse Contact Lookup',
+          lookupPlaceholder: 'Domain or URL (e.g. fake-brand.com)',
+          lookupBtn: 'Lookup RDAP/DNS',
+          lookingUpBtn: 'Looking up...',
+          registrarLabel: 'Registrar & IANA',
+          registrarAbuseLabel: 'Registrar abuse email',
+          hostingLabel: 'Hosting network / ASN',
+          hostingAbuseLabel: 'Hosting abuse email',
+          nameserversLabel: 'Nameservers',
+          ipsLabel: 'Resolved IPs',
+          unavailable: 'Not published',
+          emptyNotice: 'No public DNS or RDAP records found for this hostname. Enter a live domain to query.',
+          applyToNotice: 'Sync network details into letter',
+          copyEmail: 'Copy email',
+        },
       },
       auditActivity: {
         title: 'Audit log activity (last 30 days)',
@@ -1544,6 +1627,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           contact: 'Email',
           cases: 'Cases',
           invoices: 'Invoices',
+          kyc: 'KYC',
           access: 'Access',
           actions: 'Actions',
         },
@@ -1642,6 +1726,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         phone: 'Phone',
         workspace: 'Workspace',
         idDoc: 'ID file',
+        facePhoto: 'Face photo',
+        kycTitle: 'KYC Vault & Verification',
       },
       caseModal: {
         statusControl: 'Change status',
@@ -1955,21 +2041,21 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       evidenceDropZone: {
         overviewTitle: 'Attach supporting evidence',
         overviewSubtitle:
-          'Drag and drop PDFs, JPEGs, or PNGs directly onto an active case. Files are encrypted with AES-256-GCM and fingerprinted with SHA-256.',
+          'Upload screenshots, PDFs, or deepfake/extortion video clips directly to an active case via multipart transfer. Files are encrypted with AES-256-GCM and fingerprinted with SHA-256.',
         activeCaseLabel: 'Active case',
         categoryLabel: 'Evidence type',
         titleLabel: 'Document title',
-        titlePlaceholder: 'e.g. Official ID or platform notice screenshot',
+        titlePlaceholder: 'e.g. Deepfake video clip or platform notice screenshot',
         notesPlaceholder: 'Optional context for your case analyst',
         noActiveCases: 'All cases are currently resolved or closed.',
-        dropPrompt: 'Drag and drop a PDF, JPEG, or PNG document here',
+        dropPrompt: 'Drag and drop a PDF, image, or video clip (MP4, WebM, MOV)',
         browseBtn: 'Browse file',
-        acceptedFormatsHint: 'PDF, JPEG, or PNG · Max 3 MB',
-        draggingHint: 'Drop document to stage for upload',
-        unsupportedTypeError: 'Only PDF, JPEG, and PNG documents are supported.',
-        fileTooLargeError: 'File exceeds the 3 MB upload limit.',
+        acceptedFormatsHint: 'PDF, JPEG, PNG, or Video (MP4, WebM, MOV) · Max 25 MB',
+        draggingHint: 'Drop file to stage for encrypted multipart upload',
+        unsupportedTypeError: 'Only PDF, JPEG, PNG, MP4, WebM, and MOV files are supported.',
+        fileTooLargeError: 'File exceeds the 25 MB upload limit.',
         attachBtn: 'Attach to active case',
-        attachingBtn: 'Encrypting & attaching...',
+        attachingBtn: 'Encrypting & uploading...',
         stagedReady: 'Ready for encrypted upload',
       },
     },
@@ -2365,12 +2451,27 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         empty: 'لا توجد تنبيهات حالياً.',
       },
       accountTab: {
-        profileTitle: 'بيانات التواصل والتحقق',
+        profileTitle: 'بيانات التواصل والتحقق المشفّر (KYC)',
         fullNamePlaceholder: 'الاسم الكامل',
         phonePlaceholder: 'رقم الهاتف أو واتساب',
-        idDocPlaceholder: 'اسم ملف الهوية (اختياري، مثل passport.pdf)',
-        photoPlaceholder: 'اسم صورة التحقق (اختياري)',
-        saveProfileBtn: 'حفظ البيانات',
+        idDocPlaceholder: 'وثيقة الهوية / جواز السفر (PDF, JPG, PNG)',
+        photoPlaceholder: 'صورة التحقق الشخصية (JPG, PNG, WebP)',
+        idDocUploadLabel: 'وثيقة الهوية / جواز السفر (مشفرة بـ AES-256-GCM)',
+        facePhotoUploadLabel: 'صورة الوجه للتحقق (مشفرة بـ AES-256-GCM)',
+        kycHint: 'تُخزّن الملفات مشفّرة في الخزنة الأمنية. رفع وثيقة جديدة يعيد حالة التحقق إلى قيد المراجعة.',
+        kycFileLimitError: 'حجم ملف التحقق يتجاوز الحد الأقصى المسموح به (10 ميجابايت).',
+        kycFileTypeError: 'صيغة ملف غير مدعومة. استخدم PDF/JPEG/PNG للهوية أو JPEG/PNG/WebP لصورة الوجه.',
+        kycEncryptedBadge: 'خزنة AES-256-GCM',
+        kycDownloadBtn: 'تنزيل النسخة المشفّرة',
+        kycClearBtn: 'إزالة',
+        kycStatusLabel: 'حالة التحقق من الهوية (KYC)',
+        kycReviewedNoteLabel: 'ملاحظة المراجع',
+        kycStatuses: {
+          pending: 'بانتظار التحقق',
+          verified: 'تم التحقق',
+          rejected: 'مرفوض',
+        },
+        saveProfileBtn: 'حفظ البيانات وملفات التحقق',
         privacyTitle: 'بياناتك وخصوصيتك',
         exportJson: 'تنزيل بياناتي (JSON)',
         requestExport: 'طلب نسخة من جميع بياناتي',
@@ -2378,7 +2479,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         notesPlaceholder: 'ملاحظات إضافية لفريق الخصوصية...',
         submitRequestBtn: 'إرسال الطلب',
         submittedTitle: 'طلبات الخصوصية المرسلة',
-        profileSaved: 'تم حفظ بياناتك بنجاح.',
+        profileSaved: 'تم حفظ بياناتك وملفات الخزنة بنجاح.',
         requestSaved: 'تم إرسال طلب الخصوصية للمراجعة.',
       },
       caseModal: {
@@ -2390,8 +2491,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         timelineTitle: 'سجل الحالة',
         submissionsTitle: 'البلاغات المرسلة للمنصات',
         verificationsTitle: 'نتائج الفحص',
-        uploadTitle: 'رفع لقطة شاشة أو ملف إثبات',
-        evTitlePlaceholder: 'وصف الملف (مثال: لقطة للحساب المزيف)',
+        uploadTitle: 'رفع مقطع فيديو أو لقطة شاشة أو إثبات',
+        evTitlePlaceholder: 'وصف الملف (مثال: مقطع فيديو تزييف أو لقطة شاشة)',
         evCategories: {
           screenshot: 'لقطة شاشة',
           ownership_proof: 'إثبات ملكية',
@@ -2399,7 +2500,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           correspondence: 'رسائل أو بلاغات',
           threat_log: 'سجل تهديد أو ابتزاز',
         },
-        attachFileLabel: 'اختر ملفاً (بحد أقصى ٣ ميجابايت)',
+        attachFileLabel: 'اختر ملفاً (PDF، صورة، أو فيديو MP4/WebM/MOV · حتى 25 ميجابايت)',
         stagedLabel: (name, size) => `جاهز للرفع: ${name} (${size})`,
         previewFile: 'معاينة الملف',
         fileNamePlaceholder: 'اسم الملف (اختياري)',
@@ -2520,6 +2621,15 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         teamNotePlaceholder: 'ملاحظة خاصة بالموظفين فقط...',
         saveNoteBtn: 'حفظ الملاحظة',
         noticeRecorded: (c) => `تم تسجيل البلاغ للحالة ${c}.`,
+        kycSectionTitle: 'التحقق من هوية العميل (KYC)',
+        kycIdDocLabel: 'وثيقة الهوية',
+        kycFacePhotoLabel: 'صورة الوجه',
+        kycNoFile: 'لا يوجد ملف في الخزنة',
+        kycNotePlaceholder: 'ملاحظة قرار التحقق (اختياري)...',
+        kycVerifyBtn: 'اعتماد التحقق',
+        kycRejectBtn: 'رفض الوثائق',
+        kycResetPendingBtn: 'إرجاع لقيد الانتظار',
+        kycUpdatedToast: (status) => `تم تحديث حالة التحقق: ${status}.`,
       },
       noticeModal: {
         eyebrow: 'منشئ خطاب الإزالة',
@@ -2537,6 +2647,22 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         refPlaceholder: 'رقم المرجع',
         recordBtn: 'حفظ كمُرسل',
         recordingBtn: 'جارٍ الحفظ...',
+        domainIntel: {
+          heading: 'فحص RDAP / DNS وجهات اتصال إساءة الاستضافة',
+          lookupPlaceholder: 'الدومين أو الرابط (مثال: fake-brand.com)',
+          lookupBtn: 'فحص الدومين',
+          lookingUpBtn: 'جارٍ الفحص...',
+          registrarLabel: 'المسجّل ورقم IANA',
+          registrarAbuseLabel: 'بريد إساءة الاستخدام (المسجّل)',
+          hostingLabel: 'شبكة الاستضافة / ASN',
+          hostingAbuseLabel: 'بريد إساءة الاستخدام (الاستضافة)',
+          nameserversLabel: 'خوادم الأسماء (NS)',
+          ipsLabel: 'عناوين IP',
+          unavailable: 'غير منشور',
+          emptyNotice: 'لم يتم العثور على سجلات DNS أو RDAP عامة لهذا النطاق. أدخل نطاقاً نشطاً لإعادة الفحص.',
+          applyToNotice: 'تضمين البيانات في الخطاب',
+          copyEmail: 'نسخ البريد',
+        },
       },
       auditActivity: {
         title: 'نشاط سجل التدقيق (آخر 30 يوماً)',
@@ -2646,6 +2772,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           contact: 'البريد',
           cases: 'الحالات',
           invoices: 'الفواتير',
+          kyc: 'الهوية',
           access: 'الوصول',
           actions: 'الإجراءات',
         },
@@ -2744,6 +2871,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         phone: 'الهاتف',
         workspace: 'المساحة',
         idDoc: 'ملف الهوية',
+        facePhoto: 'صورة الوجه',
+        kycTitle: 'خزنة الهوية وحالة التحقق (KYC)',
       },
       caseModal: {
         statusControl: 'تغيير الحالة',
@@ -3055,23 +3184,23 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         },
       },
       evidenceDropZone: {
-        overviewTitle: 'إرفاق مستندات الأدلة الداعمة',
+        overviewTitle: 'إرفاق مستندات ومقاطع الأدلة الداعمة',
         overviewSubtitle:
-          'اسحب وأفلت ملفات PDF أو JPEG أو PNG مباشرة إلى حالة نشطة. يتم تشفير الملفات بتقنية AES-256-GCM وتوثيقها ببصمة SHA-256.',
+          'اسحب وأفلت ملفات PDF أو صور أو مقاطع فيديو مباشرة إلى حالة نشطة عبر النقل متعدد الأجزاء. يتم تشفير الملفات بـ AES-256-GCM وتوثيقها ببصمة SHA-256.',
         activeCaseLabel: 'الحالة النشطة',
         categoryLabel: 'تصنيف الدليل',
         titleLabel: 'عنوان المستند',
-        titlePlaceholder: 'مثال: لقطة شاشة للبلاغ أو مستند إثبات الملكية',
+        titlePlaceholder: 'مثال: مقطع فيديو تزييف أو لقطة شاشة للبلاغ',
         notesPlaceholder: 'ملاحظات اختيارية لمحلل الحالة',
         noActiveCases: 'جميع الحالات مغلقة أو تم حلها حالياً.',
-        dropPrompt: 'اسحب وأفلت ملف PDF أو JPEG أو PNG هنا',
+        dropPrompt: 'اسحب وأفلت ملف PDF أو صورة أو فيديو (MP4, WebM, MOV) هنا',
         browseBtn: 'اختيار ملف',
-        acceptedFormatsHint: 'PDF أو JPEG أو PNG · الحد الأقصى 3 ميجابايت',
-        draggingHint: 'أفلت المستند لتجهيزه للرفع',
-        unsupportedTypeError: 'يُسمح فقط بملفات PDF و JPEG و PNG.',
-        fileTooLargeError: 'حجم الملف يتجاوز الحد الأقصى المسموح به (3 ميجابايت).',
+        acceptedFormatsHint: 'PDF أو JPEG أو PNG أو فيديو (MP4, WebM, MOV) · الحد الأقصى 25 ميجابايت',
+        draggingHint: 'أفلت الملف لتجهيزه للرفع المشفّر',
+        unsupportedTypeError: 'يُسمح فقط بملفات PDF و JPEG و PNG ومقاطع فيديو MP4 و WebM و MOV.',
+        fileTooLargeError: 'حجم الملف يتجاوز الحد الأقصى المسموح به (25 ميجابايت).',
         attachBtn: 'إرفاق بالحالة النشطة',
-        attachingBtn: 'جارٍ التشفير والإرفاق...',
+        attachingBtn: 'جارٍ الرفع والتشفير...',
         stagedReady: 'جاهز للرفع المشفّر',
       },
     },
@@ -3467,12 +3596,27 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         empty: 'هیچ ئاگادارکردنەوەیەک نییە.',
       },
       accountTab: {
-        profileTitle: 'زانیاری پەیوەندی و ناسنامە',
+        profileTitle: 'زانیاری پەیوەندی و خەزنەی ناسنامە (KYC)',
         fullNamePlaceholder: 'ناوی تەواو',
         phonePlaceholder: 'ژمارەی مۆبایل یان واتساپ',
-        idDocPlaceholder: 'ناوی فایلی ناسنامە (ئارەزوومەندانە، وەک passport.pdf)',
-        photoPlaceholder: 'ناوی وێنەی دڵنیاکردنەوە (ئارەزوومەندانە)',
-        saveProfileBtn: 'پاشەکەوتکردنی زانیاری',
+        idDocPlaceholder: 'بەڵگەنامەی ناسنامە / پاسپۆرت (PDF, JPG, PNG)',
+        photoPlaceholder: 'وێنەی ڕووخسار بۆ دڵنیاکردنەوە (JPG, PNG, WebP)',
+        idDocUploadLabel: 'ناسنامە یان پاسپۆرت (کۆدکراو بە AES-256-GCM)',
+        facePhotoUploadLabel: 'وێنەی ڕووخسار (کۆدکراو بە AES-256-GCM)',
+        kycHint: 'فایلەکان بە شێوەی کۆدکراو لە خەزنەی پارێزراودا هەڵدەگیرێن. بارکردنی فایلی نوێ دۆخەکە دەگەڕێنێتەوە بۆ چاوەڕوانی پشکنین.',
+        kycFileLimitError: 'قەبارەی فایلی ناسنامە لە سنووری 10 مێگابایت زیاترە.',
+        kycFileTypeError: 'فۆرماتی فایل پشتگیری ناکرێت. PDF/JPEG/PNG بۆ ناسنامە یان JPEG/PNG/WebP بۆ وێنە بەکاربهێنە.',
+        kycEncryptedBadge: 'خەزنەی AES-256-GCM',
+        kycDownloadBtn: 'داگرتنی کۆپی کۆدکراو',
+        kycClearBtn: 'لابردن',
+        kycStatusLabel: 'دۆخی پشتڕاستکردنەوەی ناسنامە (KYC)',
+        kycReviewedNoteLabel: 'تێبینی پێداچوونەوە',
+        kycStatuses: {
+          pending: 'چاوەڕوانی پشکنین',
+          verified: 'پشتڕاستکرایەوە',
+          rejected: 'ڕەتکرایەوە',
+        },
+        saveProfileBtn: 'پاشەکەوتکردنی زانیاری و خەزنەی KYC',
         privacyTitle: 'زانیاری و نهێنیپارێزی تۆ',
         exportJson: 'داگرتنی زانیارییەکانم (JSON)',
         requestExport: 'داوای کۆپی هەموو زانیارییەکانم',
@@ -3480,7 +3624,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         notesPlaceholder: 'تێبینی بۆ تیمی نهێنی...',
         submitRequestBtn: 'ناردنی داواکاری',
         submittedTitle: 'داواکارییە نێردراوەکانی نهێنی',
-        profileSaved: 'زانیارییەکانت پاشەکەوت کران.',
+        profileSaved: 'زانیارییەکان و خەزنەی KYC بە سەرکەوتوویی پاشەکەوت کران.',
         requestSaved: 'داواکاری نهێنیت بۆ پێداچوونەوە نێردرا.',
       },
       caseModal: {
@@ -3492,8 +3636,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         timelineTitle: 'کاتبەندی کەیس',
         submissionsTitle: 'سکاڵا نێردراوەکان بۆ پلاتفۆرم',
         verificationsTitle: 'پشکنینی ئەنجام',
-        uploadTitle: 'بارکردنی وێنەی شاشە یان بەڵگە',
-        evTitlePlaceholder: 'ناونیشانی فایل (نموونە: وێنەی هەژمارە ساختەکە)',
+        uploadTitle: 'بارکردنی ڤیدیۆ، وێنەی شاشە یان بەڵگە',
+        evTitlePlaceholder: 'ناونیشانی فایل (نموونە: ڤیدیۆی ساختە یان وێنەی سکرین)',
         evCategories: {
           screenshot: 'وێنەی شاشە',
           ownership_proof: 'بەڵگەی خاوەندارێتی',
@@ -3501,7 +3645,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           correspondence: 'ئیمەیڵ و نامەکان',
           threat_log: 'بەڵگەی هەڕەشە و ڕەشبگیری',
         },
-        attachFileLabel: 'فایلێک هەڵبژێرە (تا ٣ مێگابایت)',
+        attachFileLabel: 'فایلێک هەڵبژێرە (PDF, JPG, PNG, MP4, WebM, MOV · تا ٢٥ مێگابایت)',
         stagedLabel: (name, size) => `ئامادەیە: ${name} (${size})`,
         previewFile: 'پێشبینینی فایل',
         fileNamePlaceholder: 'ناوی فایل (ئارەزوومەندانە)',
@@ -3622,6 +3766,15 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         teamNotePlaceholder: 'تەنها بۆ ستاف دیارە...',
         saveNoteBtn: 'پاشەکەوتکردن',
         noticeRecorded: (c) => `سکاڵاکە بۆ ${c} تۆمارکرا.`,
+        kycSectionTitle: 'پشتڕاستکردنەوەی ناسنامەی بەکارهێنەر (KYC)',
+        kycIdDocLabel: 'ناسنامەی فەرمی',
+        kycFacePhotoLabel: 'وێنەی ڕووخسار',
+        kycNoFile: 'هیچ فایلێک لە خەزنەدا نییە',
+        kycNotePlaceholder: 'تێبینی بڕیاری پشکنین (ئارەزوومەندانە)...',
+        kycVerifyBtn: 'پشتڕاستکردنەوەی KYC',
+        kycRejectBtn: 'ڕەتکردنەوە',
+        kycResetPendingBtn: 'گەڕاندنەوە بۆ چاوەڕوان',
+        kycUpdatedToast: (status) => `دۆخی KYC نوێکرایەوە: ${status}.`,
       },
       noticeModal: {
         eyebrow: 'ئامادەکاری نامەی لابردن',
@@ -3639,6 +3792,22 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         refPlaceholder: 'ژمارەی سەرچاوە',
         recordBtn: 'تۆمارکردن وەک نێردراو',
         recordingBtn: 'تۆمار دەکرێت...',
+        domainIntel: {
+          heading: 'پشکنینی RDAP / DNS و ئیمەیڵی سکاڵای هۆست',
+          lookupPlaceholder: 'دۆمەین یان لینک (وەک: fake-brand.com)',
+          lookupBtn: 'پشکنینی دۆمەین',
+          lookingUpBtn: 'دەپشکنرێت...',
+          registrarLabel: 'تۆمارکەر و IANA',
+          registrarAbuseLabel: 'ئیمەیڵی سکاڵای تۆمارکەر',
+          hostingLabel: 'تۆڕی هۆست / ASN',
+          hostingAbuseLabel: 'ئیمەیڵی سکاڵای هۆست',
+          nameserversLabel: 'ناوسێرڤەرەکان (NS)',
+          ipsLabel: 'ناونیشانی IP',
+          unavailable: 'بڵاونەکراوەتەوە',
+          emptyNotice: 'هیچ تۆمارێکی گشتی DNS یان RDAP بۆ ئەم دۆمەینە نەدۆزرایەوە. دۆمەینێکی کارا بنووسە.',
+          applyToNotice: 'ناردنی زانیارییەکان بۆ ناو نامەکە',
+          copyEmail: 'کۆپیکردنی ئیمەیڵ',
+        },
       },
       auditActivity: {
         title: 'چالاکی تۆماری وردبینی (٣٠ ڕۆژی ڕابردوو)',
@@ -3748,6 +3917,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           contact: 'ئیمەیڵ',
           cases: 'کەیس',
           invoices: 'پسوڵە',
+          kyc: 'ناسنامە',
           access: 'دۆخ',
           actions: 'کردارەکان',
         },
@@ -3846,6 +4016,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         phone: 'مۆبایل',
         workspace: 'شوێنکار',
         idDoc: 'فایلی ناسنامە',
+        facePhoto: 'وێنەی ڕووخسار',
+        kycTitle: 'خەزنەی KYC و دۆخی پشکنین',
       },
       caseModal: {
         statusControl: 'گۆڕینی دۆخ',
@@ -4157,23 +4329,23 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         },
       },
       evidenceDropZone: {
-        overviewTitle: 'هاوپێچکردنی بەڵگەنامە پاڵپشتەکان',
+        overviewTitle: 'هاوپێچکردنی بەڵگە و ڤیدیۆی پاڵپشت',
         overviewSubtitle:
-          'فایلەکانی PDF یان JPEG یان PNG ڕابکێشە و لێرە دایبنێ بۆ کەیسێکی چالاک. فایلەکان بە AES-256-GCM کۆد دەکرێن و پەنجەمۆری SHA-256 وەردەگرن.',
+          'وێنە، PDF یان ڤیدیۆی دیپفەیک و هەڕەشە ڕاستەوخۆ ڕابکێشە بۆ کەیسێکی چالاک. فایلەکان بە شێوەی multipart باردەکرێن و بە AES-256-GCM کۆد دەکرێن.',
         activeCaseLabel: 'کەیسی چالاک',
         categoryLabel: 'جۆری بەڵگە',
         titleLabel: 'ناونیشانی بەڵگەنامە',
-        titlePlaceholder: 'نموونە: وێنەی سکرین یان بەڵگەنامەی خاوەندارێتی',
+        titlePlaceholder: 'نموونە: کلیپی ڤیدیۆی ساختە یان وێنەی سکرین',
         notesPlaceholder: 'تێبینی دڵخوازانە بۆ تیمی کەیس',
         noActiveCases: 'هەموو کەیسەکان لە ئێستادا داخراون یان چارەسەرکراون.',
-        dropPrompt: 'فایلێکی PDF یان JPEG یان PNG ڕابکێشە و لێرە دایبنێ',
+        dropPrompt: 'فایلێکی PDF، وێنە یان ڤیدیۆ (MP4, WebM, MOV) ڕابکێشە بۆ ئێرە',
         browseBtn: 'هەڵبژاردنی فایل',
-        acceptedFormatsHint: 'PDF یان JPEG یان PNG · زۆرترین قەبارە 3 MB',
-        draggingHint: 'فایلەکە دابنێ بۆ ئامادەکردنی بارکردن',
-        unsupportedTypeError: 'تەنها فایلەکانی PDF و JPEG و PNG پەسەندکراون.',
-        fileTooLargeError: 'قەبارەی فایلەکە لە سنووری 3 مێگابایت زیاترە.',
+        acceptedFormatsHint: 'PDF، وێنە (JPEG/PNG) یان ڤیدیۆ (MP4/WebM/MOV) · زۆرترین قەبارە 25 MB',
+        draggingHint: 'فایلەکە دابنێ بۆ بارکردنی کۆدکراو',
+        unsupportedTypeError: 'تەنها فایلەکانی PDF و JPEG و PNG و ڤیدیۆی MP4 و WebM و MOV پەسەندکراون.',
+        fileTooLargeError: 'قەبارەی فایلەکە لە سنووری 25 مێگابایت زیاترە.',
         attachBtn: 'هاوپێچکردن بۆ کەیسی چالاک',
-        attachingBtn: 'کۆدکردن و هاوپێچکردن...',
+        attachingBtn: 'بارکردن و کۆدکردن...',
         stagedReady: 'ئامادەیە بۆ بارکردنی کۆدکراو',
       },
     },

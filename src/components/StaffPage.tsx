@@ -14,6 +14,8 @@ import {
   Menu,
   RefreshCw,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -33,10 +35,13 @@ import {
   computePlatformAnalyticsBreakdown,
   filterAndSortCases,
   filterStaffCasesQueue,
+  formatFileSizeLabel,
   getNextCaseActions,
+  normalizeKycStatus,
   type AuditActivitySummaryStats,
   type AuditDailyActivityPoint,
   type InquiryRecord,
+  type KycVerificationStatus,
   type ProtectionCase,
   type StaffAuditEntryRecord,
   type StaffQueueStatusFilter,
@@ -56,6 +61,23 @@ interface StaffPageProps {
 
 type StaffTab = 'cases' | 'inquiries' | 'team';
 
+interface CustomerKycSummary {
+  email: string;
+  full_name: string;
+  kyc_status: KycVerificationStatus;
+  kyc_note?: string;
+  kyc_reviewed_by?: string | null;
+  kyc_reviewed_at?: string | null;
+  id_document_name?: string;
+  has_id_document_file?: boolean;
+  id_document_mime?: string | null;
+  id_document_size_bytes?: number | null;
+  face_photo_name?: string;
+  has_face_photo_file?: boolean;
+  face_photo_mime?: string | null;
+  face_photo_size_bytes?: number | null;
+}
+
 interface StaffWorkspaceData {
   organization: { name: string };
   current_role: string;
@@ -65,13 +87,14 @@ interface StaffWorkspaceData {
   inquiries: InquiryRecord[];
   staff: { id: string; email: string; display_name: string; role: string; status: string }[];
   invitations: { id: string; invited_email: string; role: string; expires_at: string }[];
+  customer_kyc?: Record<string, CustomerKycSummary>;
 }
 
 function slaColor(health: string): string {
   if (health === 'overdue') return 'text-rose-700';
   if (health === 'due_soon') return 'text-amber-700';
   if (health === 'completed') return 'text-emerald-700';
-  return 'text-[#0057B8]';
+  return 'text-[#0B4EA2]';
 }
 
 function statusColor(status: string): string {
@@ -85,7 +108,7 @@ function statusColor(status: string): string {
     return 'text-amber-700';
   }
   if (['reviewing', 'submitted_to_platform', 'under_review'].includes(status)) {
-    return 'text-[#0057B8]';
+    return 'text-[#0B4EA2]';
   }
   return 'text-slate-600';
 }
@@ -116,6 +139,8 @@ export function StaffPage({
   const [actionNote, setActionNote] = useState('');
   const [replyText, setReplyText] = useState('');
   const [internalNote, setInternalNote] = useState('');
+  const [kycNote, setKycNote] = useState('');
+  const [kycBusy, setKycBusy] = useState(false);
   const [subPlatform, setSubPlatform] = useState('');
   const [subChannel, setSubChannel] = useState('platform_portal');
   const [subRef, setSubRef] = useState('');
@@ -439,6 +464,61 @@ export function StaffPage({
     }
   };
 
+  const handleDownloadCustomerKyc = async (
+    customerEmail: string,
+    slot: 'id_document' | 'face_photo',
+    fallbackName: string
+  ) => {
+    try {
+      const res = await authFetch(
+        `/api/kyc-file-download.php?type=${encodeURIComponent(slot)}&email=${encodeURIComponent(customerEmail)}`
+      );
+      if (!res.ok) {
+        setBanner({ kind: 'error', text: t.staff.loadError });
+        return;
+      }
+      const blob = await res.blob();
+      triggerBlobDownload(blob, fallbackName || `${slot}.bin`);
+    } catch {
+      setBanner({ kind: 'error', text: t.staff.loadError });
+    }
+  };
+
+  const handleReviewCustomerKyc = async (
+    customerEmail: string,
+    kycStatus: KycVerificationStatus
+  ) => {
+    if (isReadOnly || kycBusy) return;
+    setKycBusy(true);
+    setBanner(null);
+    try {
+      const res = await authFetch('/api/staff/kyc-review.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: customerEmail,
+          kyc_status: kycStatus,
+          kyc_note: kycNote.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setBanner({ kind: 'error', text: json.error || t.staff.loadError });
+        return;
+      }
+      setKycNote('');
+      setBanner({
+        kind: 'success',
+        text: t.staff.caseModal.kycUpdatedToast(t.workspace.accountTab.kycStatuses[kycStatus]),
+      });
+      await loadData();
+    } catch {
+      setBanner({ kind: 'error', text: t.staff.loadError });
+    } finally {
+      setKycBusy(false);
+    }
+  };
+
   const handleAddSubmission = async (e: FormEvent) => {
     e.preventDefault();
     if (!selectedCase) return;
@@ -537,10 +617,10 @@ export function StaffPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#F7FAFC] text-[#041E4A] flex">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#07142B] flex">
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-20 bg-[#041E4A]/35 lg:hidden"
+          className="fixed inset-0 z-20 bg-[#07142B]/45 backdrop-blur-[1px] lg:hidden"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -548,12 +628,12 @@ export function StaffPage({
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 start-0 z-30 w-64 shrink-0 border-e border-[#DCE7F2] bg-white flex flex-col justify-between transition-transform lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto ${
+        className={`fixed inset-y-0 start-0 z-30 w-64 shrink-0 border-e border-slate-200/80 bg-white flex flex-col justify-between transition-transform lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto ${
           sidebarOpen ? 'translate-x-0' : 'max-lg:ltr:-translate-x-full max-lg:rtl:translate-x-full'
         }`}
       >
         <div>
-          <div className="flex h-14 items-center justify-between border-b border-[#DCE7F2] px-5">
+          <div className="flex h-14 items-center justify-between border-b border-slate-200/80 px-5">
             <button
               type="button"
               onClick={() => onNavigate('/')}
@@ -565,17 +645,17 @@ export function StaffPage({
               type="button"
               onClick={() => setSidebarOpen(false)}
               aria-label={t.common.close}
-              className="text-slate-500 hover:text-[#041E4A] lg:hidden cursor-pointer"
+              className="text-slate-500 hover:text-[#07142B] lg:hidden cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="border-b border-[#EFF5FA] bg-[#F7FAFC] px-4 py-3.5">
-            <div className="text-[11px] font-semibold text-[#00758A]">
+          <div className="border-b border-slate-100 bg-[#F8FAFC] px-4 py-3.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#0B7285]">
               {t.staff.consoleLabel} · {translateRole(data?.current_role || 'analyst', lang)}
             </div>
-            <div className="mt-1 truncate text-xs font-semibold text-[#041E4A]">
+            <div className="mt-1 truncate text-xs font-semibold text-[#07142B]">
               {data?.user.name || t.staff.consoleLabel}
             </div>
             <div className="truncate font-mono text-[11px] text-slate-500" dir="ltr">
@@ -606,16 +686,20 @@ export function StaffPage({
                   }}
                   className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition cursor-pointer ${
                     active
-                      ? 'bg-[#E6F6F8] text-[#00758A] font-semibold border border-[#00869E]/30'
-                      : 'text-slate-600 hover:bg-[#EFF5FA] hover:text-[#041E4A] border border-transparent'
+                      ? 'bg-[#07142B] text-white font-semibold shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100/75 hover:text-[#07142B]'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#00758A]' : 'text-slate-400'}`} />
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#22D3EE]' : 'text-slate-400'}`} />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {typeof item.count === 'number' && (
-                    <span className="font-mono text-[11px] tabular-nums text-slate-500">
+                    <span
+                      className={`font-mono text-[11px] tabular-nums ${
+                        active ? 'text-cyan-200' : 'text-slate-500'
+                      }`}
+                    >
                       {item.count}
                     </span>
                   )}
@@ -625,11 +709,11 @@ export function StaffPage({
           </nav>
         </div>
 
-        <div className="border-t border-[#DCE7F2] p-3 space-y-1.5">
+        <div className="border-t border-slate-200/80 p-3 space-y-1.5">
           <button
             type="button"
             onClick={() => onNavigate('/platform-ops')}
-            className="flex w-full items-center justify-between rounded-xl border border-[#0057B8]/25 bg-[#EFF7FC] px-3 py-2 text-xs font-semibold text-[#0057B8] hover:bg-[#DCEEFB] cursor-pointer"
+            className="flex w-full items-center justify-between rounded-xl border border-[#0B4EA2]/25 bg-[#F1F5F9] px-3 py-2 text-xs font-semibold text-[#0B4EA2] hover:bg-slate-200/70 transition cursor-pointer"
           >
             <span>{t.staff.openCentralAdmin}</span>
             <ArrowUpRight className="h-3.5 w-3.5 rtl:-scale-x-100" />
@@ -637,14 +721,14 @@ export function StaffPage({
           <button
             type="button"
             onClick={() => onNavigate('/workspace')}
-            className="w-full rounded-xl border border-[#DCE7F2] px-3 py-2 text-start text-xs font-medium text-[#041E4A] hover:bg-[#EFF5FA] cursor-pointer"
+            className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-start text-xs font-medium text-[#07142B] hover:bg-[#F8FAFC] transition cursor-pointer"
           >
             {t.staff.backToWorkspace}
           </button>
           <button
             type="button"
             onClick={handleSignOut}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 hover:bg-[#EFF5FA] hover:text-[#041E4A] cursor-pointer"
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100/75 hover:text-[#07142B] transition cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
             <span>{t.common.signOut}</span>
@@ -654,20 +738,20 @@ export function StaffPage({
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[#DCE7F2] bg-white/92 px-4 sm:px-6 backdrop-blur-md">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 sm:px-6 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label={t.workspace.openMenu}
-              className="rounded-lg border border-[#DCE7F2] p-1.5 text-slate-600 lg:hidden cursor-pointer"
+              className="rounded-lg border border-slate-200/90 p-1.5 text-slate-600 hover:text-[#07142B] lg:hidden cursor-pointer"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex min-w-0 items-center gap-2 text-xs">
               <span className="hidden sm:inline text-slate-400">{t.staff.breadcrumbRoot}</span>
               <span className="hidden sm:inline text-slate-300">/</span>
-              <span className="truncate font-semibold text-[#041E4A]">
+              <span className="truncate font-semibold text-[#07142B]">
                 {tab === 'cases'
                   ? t.staff.nav.cases
                   : tab === 'inquiries'
@@ -682,13 +766,13 @@ export function StaffPage({
               type="button"
               data-testid="staff-quick-jump-btn"
               onClick={() => setQuickJumpOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-2.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#041E4A] transition cursor-pointer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#07142B] transition cursor-pointer"
             >
-              <Search className="h-3.5 w-3.5 text-[#0057B8]" />
+              <Search className="h-3.5 w-3.5 text-[#0B4EA2]" />
               <span className="hidden md:inline">{t.enhancements.quickJump.buttonLabel}</span>
               <kbd
                 dir="ltr"
-                className="hidden sm:inline rounded border border-[#DCE7F2] bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500"
+                className="hidden sm:inline rounded border border-slate-200/90 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500"
               >
                 ⌘K
               </kbd>
@@ -697,10 +781,10 @@ export function StaffPage({
             <button
               type="button"
               onClick={() => onNavigate('/platform-ops')}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#0057B8]/25 bg-[#EFF7FC] px-3 text-xs font-semibold text-[#0057B8] hover:bg-[#DCEEFB] transition cursor-pointer whitespace-nowrap"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#07142B] px-3 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer whitespace-nowrap"
             >
               <span>{t.staff.openCentralAdmin}</span>
-              <ArrowUpRight className="h-3.5 w-3.5 rtl:-scale-x-100" />
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#22D3EE] rtl:-scale-x-100" />
             </button>
           </div>
         </header>
@@ -727,13 +811,13 @@ export function StaffPage({
           )}
 
           {loading && !data ? (
-            <div className="rounded-2xl border border-[#DCE7F2] bg-white p-8 text-xs text-slate-500 shadow-xs">
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-8 text-xs text-slate-500 shadow-xs">
               {t.staff.loadingText}
             </div>
           ) : (
             data && (
               <>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-200/80 shadow-xs">
                   {[
                     { label: t.staff.kpis.total, value: data.totals.total },
                     { label: t.staff.kpis.open, value: data.totals.open },
@@ -742,10 +826,10 @@ export function StaffPage({
                   ].map((k) => (
                     <div
                       key={k.label}
-                      className="rounded-2xl border border-[#DCE7F2] bg-white p-5 shadow-xs"
+                      className="bg-white p-5 transition-colors duration-150 hover:bg-[#F8FAFC]"
                     >
                       <div className="text-xs font-medium text-slate-500">{k.label}</div>
-                      <div className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[#041E4A]">
+                      <div className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[#07142B]">
                         {k.value}
                       </div>
                     </div>
@@ -769,7 +853,7 @@ export function StaffPage({
                     />
 
                     <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCE7F2] bg-white px-4 py-3 text-xs shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs shadow-xs">
                       <div className="flex flex-wrap items-center gap-4 text-slate-600">
                         <span>
                           {t.enhancements.analytics.slaCompliance}:{' '}
@@ -780,7 +864,7 @@ export function StaffPage({
                         <span className="text-slate-300">·</span>
                         <span>
                           {t.enhancements.analytics.watchedLinks}:{' '}
-                          <strong className="font-mono tabular-nums text-[#0057B8]">
+                          <strong className="font-mono tabular-nums text-[#0B4EA2]">
                             {queuePulse.watchedCount}
                           </strong>
                         </span>
@@ -789,7 +873,7 @@ export function StaffPage({
                           {t.enhancements.analytics.overdueCases}:{' '}
                           <strong
                             className={`font-mono tabular-nums ${
-                              queuePulse.overdueCount > 0 ? 'text-rose-700' : 'text-slate-900'
+                              queuePulse.overdueCount > 0 ? 'text-rose-700' : 'text-[#07142B]'
                             }`}
                           >
                             {queuePulse.overdueCount}
@@ -836,8 +920,8 @@ export function StaffPage({
                             onClick={() => setStatusFilter(filterKey)}
                             className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                               active
-                                ? 'border-[#0057B8]/25 bg-[#EFF7FC] text-[#0057B8]'
-                                : 'border-[#DCE7F2] bg-white text-slate-600 hover:border-slate-300 hover:text-[#041E4A]'
+                                ? 'border-[#07142B] bg-[#07142B] text-white'
+                                : 'border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:text-[#07142B]'
                             }`}
                           >
                             {t.enhancements.queueFilters[filterKey]}
@@ -853,15 +937,15 @@ export function StaffPage({
                           value={query}
                           onChange={(e) => setQuery(e.target.value)}
                           placeholder={t.staff.filters.searchPlaceholder}
-                          className="w-full sm:w-80 rounded-xl border border-[#DCE7F2] bg-white px-3.5 py-2 text-xs text-[#041E4A] placeholder:text-slate-400 outline-none focus:border-[#0057B8]"
+                          className="w-full sm:w-80 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs text-[#07142B] placeholder:text-slate-400 outline-none focus:border-[#0B4EA2]"
                         />
                         <button
                           type="button"
                           onClick={() => setOnlyAssignedToMe((v) => !v)}
                           className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
                             onlyAssignedToMe
-                              ? 'border-[#0057B8]/25 bg-[#EFF7FC] text-[#0057B8]'
-                              : 'border-[#DCE7F2] bg-white text-slate-600 hover:text-[#041E4A]'
+                              ? 'border-[#07142B] bg-[#07142B] text-white'
+                              : 'border-slate-200/90 bg-white text-slate-600 hover:text-[#07142B]'
                           }`}
                         >
                           {t.staff.filters.assignedToMe}
@@ -881,7 +965,7 @@ export function StaffPage({
                                 | 'sla_urgent'
                             )
                           }
-                          className="rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#0057B8]"
+                          className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#0B4EA2]"
                         >
                           <option value="newest">{t.staff.filters.sortNewest}</option>
                           <option value="sla_urgent">{t.enhancements.queueFilters.sortUrgentSla}</option>
@@ -894,7 +978,7 @@ export function StaffPage({
                           data-testid="staff-export-csv-btn"
                           disabled={visibleCases.length === 0}
                           onClick={handleExportStaffCsv}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7F2] bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:text-[#041E4A] disabled:opacity-45 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:text-[#07142B] disabled:opacity-45 cursor-pointer"
                         >
                           <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
                           <span>{t.enhancements.queueFilters.exportCsv}</span>
@@ -905,9 +989,9 @@ export function StaffPage({
                     {selectedCaseIds.length > 0 && !isReadOnly && (
                       <div
                         data-testid="staff-bulk-bar"
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#0057B8]/25 bg-[#EFF7FC] px-4 py-3"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#07142B] bg-[#07142B] px-4 py-3 text-white shadow-sm"
                       >
-                        <span className="text-xs font-semibold text-[#0057B8]">
+                        <span className="text-xs font-semibold text-cyan-200">
                           {t.enhancements.queueFilters.selectedCount(selectedCaseIds.length)}
                         </span>
                         <div className="flex flex-wrap items-center gap-2">
@@ -916,7 +1000,7 @@ export function StaffPage({
                             disabled={bulkBusy}
                             data-testid="staff-bulk-assign-btn"
                             onClick={() => runBulkAction('assign_self')}
-                            className="rounded-lg bg-[#0057B8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#004494] disabled:opacity-50 cursor-pointer"
+                            className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#07142B] hover:bg-slate-100 disabled:opacity-50 transition cursor-pointer"
                           >
                             {t.enhancements.queueFilters.assignMe}
                           </button>
@@ -925,7 +1009,7 @@ export function StaffPage({
                             disabled={bulkBusy}
                             data-testid="staff-bulk-review-btn"
                             onClick={() => runBulkAction('start_review')}
-                            className="rounded-lg border border-[#DCE7F2] bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                            className="rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-50 transition cursor-pointer"
                           >
                             {t.enhancements.queueFilters.startReview}
                           </button>
@@ -934,7 +1018,7 @@ export function StaffPage({
                             disabled={bulkBusy}
                             data-testid="staff-bulk-watch-btn"
                             onClick={() => runBulkAction('toggle_monitor')}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-50 transition cursor-pointer"
                           >
                             <Eye className="h-3.5 w-3.5" />
                             <span>{t.enhancements.queueFilters.toggleWatch}</span>
@@ -942,7 +1026,7 @@ export function StaffPage({
                           <button
                             type="button"
                             onClick={() => setSelectedCaseIds([])}
-                            className="rounded-lg px-2.5 py-1.5 text-xs text-slate-500 hover:text-[#041E4A] cursor-pointer"
+                            className="rounded-lg px-2.5 py-1.5 text-xs text-slate-300 hover:text-white cursor-pointer"
                           >
                             {t.enhancements.queueFilters.clearSelection}
                           </button>
@@ -950,10 +1034,10 @@ export function StaffPage({
                       </div>
                     )}
 
-                    <div className="overflow-x-auto rounded-2xl border border-[#DCE7F2] bg-white shadow-xs">
+                    <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
                       <table className="w-full text-start text-xs">
                         <thead>
-                          <tr className="border-b border-[#DCE7F2] bg-[#F7FAFC] text-xs font-semibold text-slate-500">
+                          <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-xs font-semibold text-slate-500">
                             {!isReadOnly && (
                               <th className="ps-3.5 pe-2 py-3.5 w-8">
                                 <input
@@ -961,7 +1045,7 @@ export function StaffPage({
                                   aria-label={t.enhancements.queueFilters.selectAll}
                                   checked={allVisibleSelected}
                                   onChange={toggleSelectAllVisible}
-                                  className="h-3.5 w-3.5 accent-[#0057B8] cursor-pointer"
+                                  className="h-3.5 w-3.5 accent-[#07142B] cursor-pointer"
                                 />
                               </th>
                             )}
@@ -974,7 +1058,7 @@ export function StaffPage({
                             <th className="px-3.5 py-3.5 text-end whitespace-nowrap">{t.staff.casesTable.response}</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#EFF5FA]">
+                        <tbody className="divide-y divide-slate-100">
                           {visibleCases.map((c) => {
                             const sla = computeCaseSla(c);
                             const isChecked = selectedCaseIds.includes(c.id);
@@ -985,8 +1069,8 @@ export function StaffPage({
                                   setUrlCheckDiagnostic('');
                                   setSelectedCaseId(c.id);
                                 }}
-                                className={`hover:bg-slate-50/80 cursor-pointer ${
-                                  isChecked ? 'bg-[#EFF7FC]' : ''
+                                className={`hover:bg-[#F8FAFC] cursor-pointer ${
+                                  isChecked ? 'bg-[#EFF6FF]' : ''
                                 }`}
                               >
                                 {!isReadOnly && (
@@ -999,12 +1083,12 @@ export function StaffPage({
                                       aria-label={`${c.case_number}`}
                                       checked={isChecked}
                                       onChange={() => toggleSelectCase(c.id)}
-                                      className="h-3.5 w-3.5 accent-[#0057B8] cursor-pointer"
+                                      className="h-3.5 w-3.5 accent-[#07142B] cursor-pointer"
                                     />
                                   </td>
                                 )}
                                 <td
-                                  className="px-3.5 py-3.5 font-mono font-semibold text-[#0057B8] whitespace-nowrap"
+                                  className="px-3.5 py-3.5 font-mono font-semibold text-[#0B4EA2] whitespace-nowrap"
                                   dir="ltr"
                                 >
                                   {c.case_number}
@@ -1013,7 +1097,7 @@ export function StaffPage({
                                   {c.customer_name}
                                 </td>
                                 <td
-                                  className="px-3.5 py-3.5 font-semibold text-[#041E4A] max-w-[230px] truncate"
+                                  className="px-3.5 py-3.5 font-semibold text-[#07142B] max-w-[230px] truncate"
                                   dir="auto"
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
@@ -1063,10 +1147,10 @@ export function StaffPage({
                 )}
 
                 {tab === 'inquiries' && (
-                  <div className="overflow-x-auto rounded-2xl border border-[#DCE7F2] bg-white shadow-xs">
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
                     <table className="w-full text-start text-xs">
                       <thead>
-                        <tr className="border-b border-[#DCE7F2] bg-[#F7FAFC] text-xs font-semibold text-slate-500">
+                        <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-xs font-semibold text-slate-500">
                           <th className="px-5 py-3.5 text-start">{t.staff.inquiriesTable.sender}</th>
                           <th className="px-5 py-3.5 text-start">{t.staff.inquiriesTable.topic}</th>
                           <th className="px-5 py-3.5 text-start">{t.staff.inquiriesTable.message}</th>
@@ -1074,11 +1158,11 @@ export function StaffPage({
                           <th className="px-5 py-3.5 text-end">{t.staff.inquiriesTable.actions}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EFF5FA]">
+                      <tbody className="divide-y divide-slate-100">
                         {data.inquiries.map((inq) => (
-                          <tr key={inq.id} className="hover:bg-slate-50/75">
+                          <tr key={inq.id} className="hover:bg-[#F8FAFC]">
                             <td className="px-5 py-3.5">
-                              <div className="font-semibold text-[#041E4A]">{inq.name}</div>
+                              <div className="font-semibold text-[#07142B]">{inq.name}</div>
                               <div className="font-mono text-[11px] text-slate-500" dir="ltr">
                                 {inq.email} · {inq.language.toUpperCase()}
                               </div>
@@ -1097,7 +1181,7 @@ export function StaffPage({
                                 <button
                                   type="button"
                                   onClick={() => handleInquiryAction(inq.id, 'convert_to_case')}
-                                  className="rounded-lg bg-[#0057B8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#004494] cursor-pointer"
+                                  className="rounded-lg bg-[#07142B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
                                 >
                                   {t.staff.inquiriesTable.convertBtn}
                                 </button>
@@ -1110,7 +1194,7 @@ export function StaffPage({
                                 <button
                                   type="button"
                                   onClick={() => handleInquiryAction(inq.id, 'mark_reviewed')}
-                                  className="rounded-lg border border-[#DCE7F2] bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                  className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-[#F8FAFC] cursor-pointer"
                                 >
                                   {t.staff.inquiriesTable.markReviewed}
                                 </button>
@@ -1127,9 +1211,9 @@ export function StaffPage({
                   <div className="grid gap-6 lg:grid-cols-12">
                     <form
                       onSubmit={handleInviteStaff}
-                      className="rounded-2xl border border-[#DCE7F2] bg-white p-6 space-y-4 lg:col-span-4 shadow-xs"
+                      className="rounded-2xl border border-slate-200/90 bg-white p-6 space-y-4 lg:col-span-4 shadow-xs"
                     >
-                      <h2 className="font-display text-base font-bold text-[#041E4A]">
+                      <h2 className="font-display text-base font-bold text-[#07142B]">
                         {t.staff.teamTab.inviteTitle}
                       </h2>
                       <input
@@ -1139,12 +1223,12 @@ export function StaffPage({
                         value={invEmail}
                         onChange={(e) => setInvEmail(e.target.value)}
                         placeholder={t.staff.teamTab.emailPlaceholder}
-                        className="w-full rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-3.5 py-2.5 text-xs text-[#041E4A] outline-none focus:border-[#0057B8] focus:bg-white text-start"
+                        className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white text-start transition"
                       />
                       <select
                         value={invRole}
                         onChange={(e) => setInvRole(e.target.value as 'admin' | 'analyst' | 'viewer')}
-                        className="w-full rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-3.5 py-2.5 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                        className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                       >
                         <option value="analyst">{translateRole('analyst', lang)}</option>
                         <option value="admin">{translateRole('admin', lang)}</option>
@@ -1152,32 +1236,32 @@ export function StaffPage({
                       </select>
                       <button
                         type="submit"
-                        className="w-full rounded-xl bg-[#0057B8] py-2.5 text-xs font-semibold text-white hover:bg-[#004494] cursor-pointer"
+                        className="w-full rounded-xl bg-[#07142B] py-2.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
                       >
                         {t.staff.teamTab.sendInviteBtn}
                       </button>
                     </form>
 
-                    <div className="overflow-x-auto rounded-2xl border border-[#DCE7F2] bg-white lg:col-span-8 shadow-xs">
+                    <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white lg:col-span-8 shadow-xs">
                       <table className="w-full text-start text-xs">
                         <thead>
-                          <tr className="border-b border-[#DCE7F2] bg-[#F7FAFC] text-xs font-semibold text-slate-500">
+                          <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-xs font-semibold text-slate-500">
                             <th className="px-5 py-3.5 text-start">{t.staff.teamTab.member}</th>
                             <th className="px-5 py-3.5 text-start">{t.staff.teamTab.role}</th>
                             <th className="px-5 py-3.5 text-start">{t.staff.teamTab.status}</th>
                             <th className="px-5 py-3.5 text-end">{t.staff.teamTab.manage}</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#EFF5FA]">
+                        <tbody className="divide-y divide-slate-100">
                           {data.staff.map((m) => (
-                            <tr key={m.id} className="hover:bg-slate-50/75">
+                            <tr key={m.id} className="hover:bg-[#F8FAFC]">
                               <td className="px-5 py-3.5">
-                                <div className="font-semibold text-[#041E4A]">{m.display_name}</div>
+                                <div className="font-semibold text-[#07142B]">{m.display_name}</div>
                                 <div className="font-mono text-[11px] text-slate-500" dir="ltr">
                                   {m.email}
                                 </div>
                               </td>
-                              <td className="px-5 py-3.5 font-semibold text-[#0057B8]">
+                              <td className="px-5 py-3.5 font-semibold text-[#0B4EA2]">
                                 {translateRole(m.role, lang)}
                               </td>
                               <td className="px-5 py-3.5 text-slate-600">
@@ -1187,7 +1271,7 @@ export function StaffPage({
                                 <button
                                   type="button"
                                   onClick={() => handleRoleUpdate(m.id, { role: 'admin' })}
-                                  className="rounded-lg border border-[#DCE7F2] bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                  className="rounded-lg border border-slate-200/90 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-[#F8FAFC] cursor-pointer"
                                 >
                                   {t.staff.teamTab.makeAdmin}
                                 </button>
@@ -1215,15 +1299,15 @@ export function StaffPage({
       {/* Staff Case Triage & Submission Modal */}
       {selectedCase && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#041E4A]/45 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07142B]/55 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[90vh] w-full max-w-[920px] overflow-y-auto rounded-2xl border border-[#DCE7F2] bg-white p-6 shadow-2xl shadow-[#041E4A]/20 space-y-5">
-            <div className="flex items-start justify-between gap-4 border-b border-[#DCE7F2] pb-4">
+          <div className="max-h-[90vh] w-full max-w-[920px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl shadow-[#07142B]/25 space-y-5">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200/80 pb-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-mono font-bold text-[#0057B8]" dir="ltr">
+                  <span className="font-mono font-bold text-[#0B4EA2]" dir="ltr">
                     {selectedCase.case_number}
                   </span>
                   <span className="text-slate-300">·</span>
@@ -1235,7 +1319,7 @@ export function StaffPage({
                     {translateStatus(selectedCase.status, lang)}
                   </span>
                 </div>
-                <h2 className="mt-1.5 font-display text-lg font-bold text-[#041E4A]">
+                <h2 className="mt-1.5 font-display text-lg font-bold text-[#07142B]">
                   {selectedCase.title}
                 </h2>
                 <div className="mt-1 font-mono text-[11px] text-slate-500 break-all" dir="ltr">
@@ -1246,16 +1330,16 @@ export function StaffPage({
                 type="button"
                 aria-label={t.common.close}
                 onClick={() => setSelectedCaseId(null)}
-                className="rounded-lg border border-[#DCE7F2] p-1.5 text-slate-500 hover:bg-slate-50 hover:text-[#041E4A] cursor-pointer"
+                className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-[#F8FAFC] hover:text-[#07142B] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {/* Workflow transitions & Analyst Assignment */}
-            <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-3">
+            <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs font-semibold text-slate-700">
+                <div className="text-xs font-semibold text-[#07142B]">
                   {t.staff.caseModal.actionsTitle}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1266,7 +1350,7 @@ export function StaffPage({
                     id="staff-assignee"
                     value={selectedCase.assigned_to || ''}
                     onChange={(e) => runCaseAction('assign', undefined, { assignee: e.target.value })}
-                    className="rounded-lg border border-[#DCE7F2] bg-white px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-[#0057B8]"
+                    className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                   >
                     <option value="">{t.staff.caseModal.unassignedPool}</option>
                     {data?.staff
@@ -1285,7 +1369,7 @@ export function StaffPage({
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-45 cursor-pointer ${
                       selectedCase.monitoring_enabled
                         ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                        : 'border-[#DCE7F2] bg-white text-slate-700 hover:border-slate-300'
+                        : 'border-slate-200/90 bg-white text-slate-700 hover:border-slate-300'
                     }`}
                   >
                     <Eye className="h-3.5 w-3.5" />
@@ -1307,7 +1391,7 @@ export function StaffPage({
                   <button
                     type="button"
                     onClick={() => setNoticeModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#0057B8]/25 bg-[#EFF7FC] px-3 py-1.5 text-xs font-semibold text-[#0057B8] hover:bg-[#DCEEFB] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B4EA2]/25 bg-white px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:bg-[#F1F5F9] cursor-pointer"
                   >
                     <FileText className="h-3.5 w-3.5" />
                     <span>{t.staff.caseModal.draftNoticeBtn}</span>
@@ -1319,7 +1403,7 @@ export function StaffPage({
                 value={actionNote}
                 onChange={(e) => setActionNote(e.target.value)}
                 placeholder={t.staff.caseModal.actionNotePlaceholder}
-                className="w-full rounded-xl border border-[#DCE7F2] bg-white px-3.5 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                className="w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
               />
               <div className="flex flex-wrap gap-2">
                 {getNextCaseActions(selectedCase.status).map((act) => (
@@ -1327,7 +1411,7 @@ export function StaffPage({
                     key={act.action}
                     type="button"
                     onClick={() => runCaseAction(act.action, actionNote)}
-                    className="rounded-lg bg-[#0057B8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#004494] cursor-pointer"
+                    className="rounded-lg bg-[#07142B] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
                   >
                     {translateActionLabel(act.action, act.label, lang)}
                   </button>
@@ -1339,9 +1423,9 @@ export function StaffPage({
             <div className="grid gap-5 lg:grid-cols-2">
               <form
                 onSubmit={handleAddSubmission}
-                className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-3"
+                className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3"
               >
-                <div className="text-xs font-semibold text-[#0057B8]">
+                <div className="text-xs font-semibold text-[#07142B]">
                   {t.staff.caseModal.logSubmissionTitle}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -1350,12 +1434,12 @@ export function StaffPage({
                     value={subPlatform}
                     onChange={(e) => setSubPlatform(e.target.value)}
                     placeholder={selectedCase.platform}
-                    className="rounded-xl border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                    className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                   />
                   <select
                     value={subChannel}
                     onChange={(e) => setSubChannel(e.target.value)}
-                    className="rounded-xl border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                    className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                   >
                     <option value="platform_portal">
                       {t.staff.caseModal.channels.platform_portal}
@@ -1369,18 +1453,18 @@ export function StaffPage({
                   value={subRef}
                   onChange={(e) => setSubRef(e.target.value)}
                   placeholder={t.staff.caseModal.extRefPlaceholder}
-                  className="w-full rounded-xl border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                 />
                 <input
                   type="text"
                   value={subSummary}
                   onChange={(e) => setSubSummary(e.target.value)}
                   placeholder={t.staff.caseModal.subSummaryPlaceholder}
-                  className="w-full rounded-xl border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                 />
                 <button
                   type="submit"
-                  className="rounded-lg bg-[#041E4A] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                  className="rounded-lg bg-[#07142B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
                 >
                   {t.staff.caseModal.saveSubmissionBtn}
                 </button>
@@ -1388,7 +1472,7 @@ export function StaffPage({
 
               <form
                 onSubmit={handleAddVerification}
-                className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-3"
+                className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-emerald-700">
@@ -1398,7 +1482,7 @@ export function StaffPage({
                     type="button"
                     disabled={urlCheckBusy}
                     onClick={handleRunLiveUrlCheck}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#0057B8]/25 bg-[#EFF7FC] px-3 py-1 text-xs font-semibold text-[#0057B8] hover:bg-[#DCEEFB] disabled:opacity-60 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#0B4EA2]/25 bg-white px-3 py-1 text-xs font-semibold text-[#0B4EA2] hover:bg-[#F1F5F9] disabled:opacity-60 cursor-pointer"
                   >
                     <Globe2 className="h-3.5 w-3.5" />
                     <span>
@@ -1409,7 +1493,7 @@ export function StaffPage({
                 {urlCheckDiagnostic && (
                   <div
                     dir="ltr"
-                    className="rounded-lg border border-[#0057B8]/25 bg-white px-3 py-2 font-mono text-[11px] text-slate-700 text-start"
+                    className="rounded-lg border border-[#0B4EA2]/25 bg-white px-3 py-2 font-mono text-[11px] text-slate-700 text-start"
                   >
                     {urlCheckDiagnostic}
                   </div>
@@ -1417,7 +1501,7 @@ export function StaffPage({
                 <select
                   value={verResult}
                   onChange={(e) => setVerResult(e.target.value)}
-                  className="w-full rounded-xl border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                 >
                   <option value="confirmed_removed">{translateStatus('confirmed_removed', lang)}</option>
                   <option value="still_accessible">{translateStatus('still_accessible', lang)}</option>
@@ -1430,14 +1514,14 @@ export function StaffPage({
                   value={verUrl}
                   onChange={(e) => setVerUrl(e.target.value)}
                   placeholder={selectedCase.source_url}
-                  className="w-full rounded-xl border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8] text-start"
+                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] text-start"
                 />
                 <input
                   type="text"
                   value={verNotes}
                   onChange={(e) => setVerNotes(e.target.value)}
                   placeholder={t.staff.caseModal.verNotesPlaceholder}
-                  className="w-full rounded-xl border border-[#DCE7F2] bg-white px-3 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8]"
+                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
                 />
                 <button
                   type="submit"
@@ -1450,17 +1534,17 @@ export function StaffPage({
             </div>
 
             {/* Evidence Vault preview */}
-            <div className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 space-y-2.5">
-              <div className="text-xs font-semibold text-slate-700">
+            <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-2.5">
+              <div className="text-xs font-semibold text-[#07142B]">
                 {t.staff.caseModal.evidenceTitle(selectedCase.evidence?.length || 0)}
               </div>
               {(selectedCase.evidence || []).map((ev) => (
                 <div
                   key={ev.id}
-                  className="flex items-center justify-between gap-3 text-xs border-b border-[#DCE7F2] pb-2 last:border-b-0"
+                  className="flex items-center justify-between gap-3 text-xs border-b border-slate-200/80 pb-2 last:border-b-0"
                 >
-                  <span className="flex items-center gap-2 font-medium text-[#041E4A]">
-                    <FileCheck2 className="h-3.5 w-3.5 text-[#0057B8]" />
+                  <span className="flex items-center gap-2 font-medium text-[#07142B]">
+                    <FileCheck2 className="h-3.5 w-3.5 text-[#0B4EA2]" />
                     <span>{ev.title}</span>
                   </span>
                   <div className="flex items-center gap-3 shrink-0">
@@ -1477,7 +1561,7 @@ export function StaffPage({
                             ev.file_name || `${ev.id}.bin`
                           )
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#0057B8]/25 bg-white px-2.5 py-1 text-xs font-semibold text-[#0057B8] hover:bg-[#EFF7FC] cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B4EA2] hover:bg-[#F8FAFC] cursor-pointer"
                       >
                         <Download className="h-3 w-3" />
                         <span>{t.common.download}</span>
@@ -1491,10 +1575,173 @@ export function StaffPage({
               )}
             </div>
 
+            {/* Client KYC Vault & Verification */}
+            {(() => {
+              const customerEmailKey = String(selectedCase.customer_email || '').trim().toLowerCase();
+              const kyc = data?.customer_kyc?.[customerEmailKey];
+              const kycStatus = normalizeKycStatus(kyc?.kyc_status);
+              const kycBadgeTone =
+                kycStatus === 'verified'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : kycStatus === 'rejected'
+                    ? 'border-rose-200 bg-rose-50 text-rose-700'
+                    : 'border-amber-200 bg-amber-50 text-amber-800';
+              return (
+                <div
+                  data-testid="staff-case-kyc-section"
+                  className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-[#07142B]">
+                      {t.staff.caseModal.kycSectionTitle}
+                    </div>
+                    <span
+                      data-testid="staff-kyc-status-badge"
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[11px] font-semibold ${kycBadgeTone}`}
+                    >
+                      {kycStatus === 'verified' ? (
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                      ) : (
+                        <ShieldAlert className="h-3.5 w-3.5" />
+                      )}
+                      <span>{t.workspace.accountTab.kycStatuses[kycStatus]}</span>
+                    </span>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200/90 bg-white text-xs">
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                      <div className="min-w-0">
+                        <div className="text-[11px] text-slate-500">
+                          {t.staff.caseModal.kycIdDocLabel}
+                        </div>
+                        <div className="truncate font-mono text-xs font-medium text-[#07142B]" dir="ltr">
+                          {kyc?.id_document_name || t.staff.caseModal.kycNoFile}
+                        </div>
+                        {typeof kyc?.id_document_size_bytes === 'number' &&
+                          kyc.id_document_size_bytes > 0 && (
+                            <div className="font-mono text-[10px] text-slate-500" dir="ltr">
+                              {formatFileSizeLabel(kyc.id_document_size_bytes)}
+                            </div>
+                          )}
+                      </div>
+                      {kyc?.has_id_document_file && (
+                        <button
+                          type="button"
+                          data-testid="staff-kyc-id-download"
+                          onClick={() =>
+                            handleDownloadCustomerKyc(
+                              selectedCase.customer_email,
+                              'id_document',
+                              kyc.id_document_name || 'kyc-id-document'
+                            )
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-white cursor-pointer"
+                        >
+                          <Download className="h-3 w-3" />
+                          <span>{t.common.download}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                      <div className="min-w-0">
+                        <div className="text-[11px] text-slate-500">
+                          {t.staff.caseModal.kycFacePhotoLabel}
+                        </div>
+                        <div className="truncate font-mono text-xs font-medium text-[#07142B]" dir="ltr">
+                          {kyc?.face_photo_name || t.staff.caseModal.kycNoFile}
+                        </div>
+                        {typeof kyc?.face_photo_size_bytes === 'number' &&
+                          kyc.face_photo_size_bytes > 0 && (
+                            <div className="font-mono text-[10px] text-slate-500" dir="ltr">
+                              {formatFileSizeLabel(kyc.face_photo_size_bytes)}
+                            </div>
+                          )}
+                      </div>
+                      {kyc?.has_face_photo_file && (
+                        <button
+                          type="button"
+                          data-testid="staff-kyc-face-download"
+                          onClick={() =>
+                            handleDownloadCustomerKyc(
+                              selectedCase.customer_email,
+                              'face_photo',
+                              kyc.face_photo_name || 'kyc-face-photo'
+                            )
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-white cursor-pointer"
+                        >
+                          <Download className="h-3 w-3" />
+                          <span>{t.common.download}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {kyc?.kyc_note && (
+                    <div className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-[11px] text-slate-600">
+                      <span className="font-semibold text-[#07142B]">
+                        {t.workspace.accountTab.kycReviewedNoteLabel}:{' '}
+                      </span>
+                      <span>{kyc.kyc_note}</span>
+                    </div>
+                  )}
+
+                  {!isReadOnly && (
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        data-testid="staff-kyc-note-input"
+                        value={kycNote}
+                        onChange={(e) => setKycNote(e.target.value)}
+                        placeholder={t.staff.caseModal.kycNotePlaceholder}
+                        className="flex-1 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                      />
+                      <div className="flex flex-wrap gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={kycBusy}
+                          data-testid="staff-kyc-verify-btn"
+                          onClick={() =>
+                            handleReviewCustomerKyc(selectedCase.customer_email, 'verified')
+                          }
+                          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          {t.staff.caseModal.kycVerifyBtn}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={kycBusy}
+                          data-testid="staff-kyc-reject-btn"
+                          onClick={() =>
+                            handleReviewCustomerKyc(selectedCase.customer_email, 'rejected')
+                          }
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                        >
+                          {t.staff.caseModal.kycRejectBtn}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={kycBusy}
+                          data-testid="staff-kyc-pending-btn"
+                          onClick={() =>
+                            handleReviewCustomerKyc(selectedCase.customer_email, 'pending')
+                          }
+                          className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-[#F8FAFC] disabled:opacity-50 cursor-pointer"
+                        >
+                          {t.staff.caseModal.kycResetPendingBtn}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Messages & Internal Notes */}
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-slate-700">
+                <div className="text-xs font-semibold text-[#07142B]">
                   {t.staff.caseModal.replyClientTitle}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1507,7 +1754,7 @@ export function StaffPage({
                       type="button"
                       data-testid={`staff-quick-reply-${preset.id}`}
                       onClick={() => setReplyText(preset.text)}
-                      className="rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0057B8] hover:text-[#0057B8] cursor-pointer"
+                      className="rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0B4EA2] hover:text-[#0B4EA2] cursor-pointer"
                     >
                       {preset.label}
                     </button>
@@ -1519,12 +1766,12 @@ export function StaffPage({
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     placeholder={t.staff.caseModal.replyClientPlaceholder}
-                    className="flex-1 rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-3.5 py-2 text-xs text-[#041E4A] outline-none focus:border-[#0057B8] focus:bg-white"
+                    className="flex-1 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                   />
                   <button
                     type="button"
                     onClick={() => runCaseAction('reply_customer', replyText)}
-                    className="rounded-lg bg-[#0057B8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#004494] cursor-pointer"
+                    className="rounded-lg bg-[#07142B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
                   >
                     {t.common.send}
                   </button>
@@ -1541,7 +1788,7 @@ export function StaffPage({
                     value={internalNote}
                     onChange={(e) => setInternalNote(e.target.value)}
                     placeholder={t.staff.caseModal.teamNotePlaceholder}
-                    className="flex-1 rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] px-3.5 py-2 text-xs text-[#041E4A] outline-none focus:border-amber-500 focus:bg-white"
+                    className="flex-1 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#07142B] outline-none focus:border-amber-500 focus:bg-white transition"
                   />
                   <button
                     type="button"

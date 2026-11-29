@@ -53,6 +53,26 @@ return [
 3. Open `https://yourdomain.com/api/health.php` — verify `"ok": true`, `"db_connected": true`, `"schema_ready": true`, `"missing_tables": []`, and `"vault_writable": true`.
 4. Confirm `https://yourdomain.com/config.php` returns **403 Forbidden**.
 
+### Step 6: Configure Automated Watchlist Cron Job & Email Reappearance Alerts
+The automated watchlist script (`public_html/api/cron/watchlist-sweep.php`) probes all monitored URLs (`monitoring_enabled = 1`) and dispatches SMTP reappearance alert emails whenever a previously resolved/closed/actioned link returns online.
+
+1. **Configure SMTP & Alert Settings** in `public_html/config.local.php` (or `config.php`):
+   - Set `'SMTP_HOST' => 'smtp.hostinger.com'`, `'SMTP_PORT' => '465'`, `'SMTP_SECURE' => true`, `'SMTP_USER'`, `'SMTP_PASS'`, and `'FROM_EMAIL'`.
+   - Set `'CRON_SECRET'` to a strong random 32+ character token (required if triggering over HTTPS).
+   - *(Optional)* Set `'ALERT_STAFF_EMAILS' => 'ops@yourdomain.com,security@yourdomain.com'` (if blank, alerts notify the case customer, assigned specialist, and active `owner`/`admin` staff accounts).
+2. **Schedule via Hostinger hPanel Cron Jobs *(Recommended — PHP CLI)***:
+   - Open **hPanel** → **Advanced** → **Cron Jobs** → **Custom** (`0 */6 * * *` to run every 6 hours).
+   - Command (replace `u123456789` and `yourdomain.com` with your Hostinger account user & domain):
+     ```bash
+     /usr/bin/php /home/u123456789/domains/yourdomain.com/public_html/api/cron/watchlist-sweep.php
+     ```
+3. **Or trigger via Secret-Token-Protected HTTPS Request**:
+   ```bash
+   curl -fsS -X POST "https://yourdomain.com/api/cron/watchlist-sweep.php" \
+     -H "X-Cron-Token: YOUR_CRON_SECRET"
+   ```
+   *(Tokens passed in URL query strings are intentionally rejected so secrets never appear in server access logs.)*
+
 ---
 
 ## Option B — Hostinger Node.js Web App Hosting
@@ -60,7 +80,7 @@ return [
 If deploying on a Hostinger **Node.js Web App** (Node 20+):
 - **Build command:** `npm install && npm run build`
 - **Start command:** `npm start`
-- **Environment variables:** `NODE_ENV=production`, `DATA_DIR=./.data`, plus SMTP/Vault variables from `.env.example`.
+- **Environment variables:** `NODE_ENV=production`, `DATA_DIR=./.data`, `CRON_SECRET=...`, `WATCHLIST_INTERVAL_MINUTES=360`, `ALERT_STAFF_EMAILS=...`, plus SMTP/Vault variables from `.env.example`.
 
 ---
 
@@ -69,7 +89,7 @@ If deploying on a Hostinger **Node.js Web App** (Node 20+):
 ```text
 public_html/
 ├── .htaccess                        # LiteSpeed/Apache SPA routing, Auth header passthrough & file blocks
-├── config.php                       # Server-side DB, VAULT_KEY, GEMINI_API_KEY & SMTP config
+├── config.php                       # Server-side DB, VAULT_KEY, CRON_SECRET, GEMINI_API_KEY & SMTP config
 ├── config.local.php                 # (Optional) persistent credential overrides not overwritten by upgrades
 ├── schema.sql                       # MySQL/MariaDB 22-table schema + seed data (delete after import)
 ├── index.html
@@ -80,6 +100,8 @@ public_html/
 │   └── index.html
 └── api/
     ├── _lib/ (.htaccess, audit.php, bootstrap.php, domain.php)
+    ├── cron/
+    │   └── watchlist-sweep.php      # Secret-token & CLI automated watchlist probe + SMTP reappearance alerts
     ├── health.php                   # Full PHP/MySQL/schema/vault preflight diagnostics
     ├── auth/
     ├── staff/

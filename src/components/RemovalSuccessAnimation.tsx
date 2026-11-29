@@ -25,7 +25,7 @@ export function RemovalSealIcon({
         <>
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -top-1 end-0.5 h-1.5 w-1.5 rounded-full bg-[#00B8D4] animate-[frSparkleDot_800ms_ease-out_140ms_both]"
+            className="pointer-events-none absolute -top-1 end-0.5 h-1.5 w-1.5 rounded-full bg-[#22D3EE] animate-[frSparkleDot_800ms_ease-out_140ms_both]"
           />
           <span
             aria-hidden="true"

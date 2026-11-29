@@ -1,15 +1,16 @@
 import { useRef, useState, type DragEvent } from 'react';
-import { Eye, FileImage, FileText, UploadCloud, X } from 'lucide-react';
+import { Eye, FileImage, FileText, UploadCloud, Video, X } from 'lucide-react';
 import { PORTAL_TRANSLATIONS } from '../data/portalTranslations';
 import type { LangCode } from '../data/translations';
 import { formatFileSizeLabel, validateEvidenceUploadFile } from '../lib/caseLogic';
 
 export interface StagedEvidenceUploadFile {
+  file: File;
+  objectUrl: string;
   name: string;
   size: number;
-  base64: string;
   mimeType: string;
-  kind: 'pdf' | 'image';
+  kind: 'pdf' | 'image' | 'video';
 }
 
 interface EvidenceDropZoneProps {
@@ -59,22 +60,16 @@ export function EvidenceDropZone({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result || '');
-      const base64 = result.includes(',') ? result.split(',')[1] : result;
-      onFileAccepted({
-        name: file.name,
-        size: file.size,
-        base64,
-        mimeType: validation.normalizedMime,
-        kind: validation.kind,
-      });
-    };
-    reader.onerror = () => {
-      onError(copy.unsupportedTypeError);
-    };
-    reader.readAsDataURL(file);
+    const objectUrl = URL.createObjectURL(file);
+    onFileAccepted({
+      file,
+      objectUrl,
+      name: file.name,
+      size: file.size,
+      mimeType: validation.normalizedMime,
+      kind: validation.kind,
+    });
+    if (inputRef.current) inputRef.current.value = '';
   };
 
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
@@ -130,12 +125,12 @@ export function EvidenceDropZone({
         onDrop={handleDrop}
         className={`rounded-xl border-2 border-dashed p-4 transition-colors ${
           disabled
-            ? 'border-[#DCE7F2] bg-slate-50 opacity-60'
+            ? 'border-slate-200/90 bg-slate-50 opacity-60'
             : isDragging
-              ? 'border-[#0057B8] bg-[#EFF7FC]'
+              ? 'border-[#0B4EA2] bg-[#EFF6FF]'
               : errorText
                 ? 'border-rose-300 bg-rose-50/40'
-                : 'border-[#C7D7E8] bg-white hover:border-[#0057B8]/60 hover:bg-[#F7FAFC]'
+                : 'border-slate-300/90 bg-white hover:border-[#0B4EA2]/50 hover:bg-[#F8FAFC]'
         }`}
       >
         <input
@@ -143,7 +138,7 @@ export function EvidenceDropZone({
           data-testid={`${testId}-input`}
           type="file"
           disabled={disabled}
-          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+          accept=".pdf,.jpg,.jpeg,.png,.mp4,.webm,.mov,application/pdf,image/jpeg,image/png,video/mp4,video/webm,video/quicktime"
           onChange={(e) => processSelectedFile(e.target.files?.[0])}
           className="sr-only"
         />
@@ -152,14 +147,14 @@ export function EvidenceDropZone({
           <div
             className={`flex h-9 w-9 items-center justify-center rounded-lg border ${
               isDragging
-                ? 'border-[#0057B8]/30 bg-white text-[#0057B8]'
-                : 'border-[#DCE7F2] bg-[#F7FAFC] text-[#0057B8]'
+                ? 'border-[#0B4EA2]/30 bg-white text-[#0B4EA2]'
+                : 'border-slate-200/90 bg-[#F8FAFC] text-[#07142B]'
             }`}
           >
             <UploadCloud className="h-4.5 w-4.5" />
           </div>
           <div className="space-y-0.5">
-            <p className="text-xs font-semibold text-[#041E4A]">
+            <p className="text-xs font-semibold text-[#07142B]">
               {isDragging ? copy.draggingHint : copy.dropPrompt}
             </p>
             <p className="text-[11px] text-slate-500">{copy.acceptedFormatsHint}</p>
@@ -169,7 +164,7 @@ export function EvidenceDropZone({
             disabled={disabled}
             data-testid={`${testId}-browse-btn`}
             onClick={() => inputRef.current?.click()}
-            className="mt-0.5 inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-3 py-1.5 text-xs font-semibold text-[#0057B8] hover:border-[#0057B8]/35 hover:bg-[#EFF7FC] disabled:cursor-not-allowed cursor-pointer"
+            className="mt-0.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#07142B] hover:border-slate-300 hover:bg-slate-100 disabled:cursor-not-allowed cursor-pointer"
           >
             <span>{copy.browseBtn}</span>
           </button>
@@ -195,6 +190,8 @@ export function EvidenceDropZone({
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-200 bg-white text-emerald-700">
               {stagedFile.kind === 'pdf' ? (
                 <FileText className="h-3.5 w-3.5" />
+              ) : stagedFile.kind === 'video' ? (
+                <Video className="h-3.5 w-3.5" />
               ) : (
                 <FileImage className="h-3.5 w-3.5" />
               )}
@@ -218,7 +215,7 @@ export function EvidenceDropZone({
                 type="button"
                 data-testid={`${testId}-preview-btn`}
                 onClick={onPreview}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#0057B8]/25 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0057B8] hover:bg-[#EFF7FC] cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#0B4EA2]/25 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-[#EFF6FF] cursor-pointer"
               >
                 <Eye className="h-3 w-3" />
                 <span>{t.workspace.caseModal.previewFile}</span>

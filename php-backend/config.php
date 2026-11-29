@@ -34,13 +34,20 @@ return [
     // If left blank, a random master key is automatically generated in /vault/.master.key
     'VAULT_KEY' => '',
 
-    // Optional SMTP Settings for Email OTP Codes (Hostinger Email: smtp.hostinger.com:465)
+    // Optional SMTP Settings for Email OTP Codes & Reappearance Alerts (Hostinger Email: smtp.hostinger.com:465)
     'SMTP_HOST' => '',
     'SMTP_PORT' => 465,
     'SMTP_SECURE' => true,
     'SMTP_USER' => '',
     'SMTP_PASS' => '',
     'FROM_EMAIL' => '',
+
+    // Automated Watchlist Cron Security & Staff Alert Recipients
+    // Set CRON_SECRET (32+ random characters) if triggering /api/cron/watchlist-sweep.php via HTTP/cURL.
+    // CLI execution via Hostinger hPanel Cron Jobs runs directly without HTTP tokens.
+    'CRON_SECRET' => '',
+    // Optional comma-separated staff emails notified alongside the customer when removed content reappears
+    'ALERT_STAFF_EMAILS' => '',
 
     // Set both to false before launching publicly in production
     'ALLOW_DEMO_LOGIN' => true,

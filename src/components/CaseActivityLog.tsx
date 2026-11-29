@@ -48,17 +48,17 @@ function kindTextTone(entry: CaseActivityLogEntry): string {
       case 'disputed':
         return 'text-rose-700';
       default:
-        return 'text-[#0057B8]';
+        return 'text-[#0B4EA2]';
     }
   }
   switch (entry.eventType) {
     case 'verification_check':
     case 'watchlist_sweep':
-      return entry.statusTag === 'confirmed_removed' ? 'text-emerald-700' : 'text-[#00758A]';
+      return entry.statusTag === 'confirmed_removed' ? 'text-emerald-700' : 'text-[#0B7285]';
     case 'platform_response':
-      return 'text-[#00758A]';
+      return 'text-[#0B7285]';
     default:
-      return 'text-[#041E4A]';
+      return 'text-[#07142B]';
   }
 }
 
@@ -85,8 +85,8 @@ function visualStatusChipMeta(status: CaseActivityVisualStatus) {
     default:
       return {
         Icon: RefreshCw,
-        chipClass: 'border-[#BFDBFE] bg-[#EFF7FC] text-[#0057B8]',
-        iconClass: 'text-[#0057B8]',
+        chipClass: 'border-[#BFDBFE] bg-[#EFF6FF] text-[#0B4EA2]',
+        iconClass: 'text-[#0B4EA2]',
       };
   }
 }
@@ -165,16 +165,16 @@ export function CaseActivityLog({
       aria-label={copy.title}
       className={
         mode === 'workspace'
-          ? 'min-w-0 rounded-2xl border border-[#DCE7F2] bg-white p-5 shadow-xs flex flex-col'
-          : 'min-w-0 rounded-2xl border border-[#DCE7F2] bg-white p-4 sm:p-5'
+          ? 'min-w-0 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs flex flex-col'
+          : 'min-w-0 rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5'
       }
     >
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EFF5FA] pb-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <History className="h-4 w-4 text-[#0057B8] shrink-0" />
-            <h2 className="font-display text-sm font-bold text-[#041E4A]">{copy.title}</h2>
+            <History className="h-4 w-4 text-[#0B4EA2] shrink-0" />
+            <h2 className="font-display text-sm font-bold text-[#07142B]">{copy.title}</h2>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">{copy.subtitle}</p>
         </div>
@@ -191,7 +191,7 @@ export function CaseActivityLog({
         <div
           role="group"
           aria-label={copy.title}
-          className="inline-flex items-center gap-1 rounded-lg bg-[#EFF5FA] p-1"
+          className="inline-flex items-center gap-1 rounded-lg bg-slate-100/80 p-1"
         >
           {(
             [
@@ -208,8 +208,8 @@ export function CaseActivityLog({
               onClick={() => setKindFilter(option.id)}
               className={`rounded-md px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 kindFilter === option.id
-                  ? 'bg-white text-[#041E4A] shadow-xs'
-                  : 'text-slate-600 hover:text-[#041E4A]'
+                  ? 'bg-white text-[#07142B] shadow-xs'
+                  : 'text-slate-600 hover:text-[#07142B]'
               }`}
             >
               {option.label}
@@ -227,7 +227,7 @@ export function CaseActivityLog({
                 setSelectedCaseFilter(e.target.value);
                 setExpandedWorkspace(false);
               }}
-              className="max-w-[190px] rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-2.5 py-1.5 text-xs font-medium text-[#041E4A] outline-none focus:border-[#0057B8]"
+              className="max-w-[190px] rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-[#07142B] outline-none focus:border-[#0B4EA2]"
             >
               <option value="all">{copy.allCasesOption}</option>
               {cases.map((c) => (
@@ -248,14 +248,14 @@ export function CaseActivityLog({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={copy.searchPlaceholder}
-                className="w-full rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] ps-8 pe-7 py-1.5 text-xs text-[#041E4A] placeholder-slate-400 outline-none focus:border-[#0057B8] focus:bg-white"
+                className="w-full rounded-lg border border-slate-200/90 bg-[#F8FAFC] ps-8 pe-7 py-1.5 text-xs text-[#07142B] placeholder-slate-400 outline-none focus:border-[#0B4EA2] focus:bg-white"
               />
               {searchQuery && (
                 <button
                   type="button"
                   aria-label={t.common.clear}
                   onClick={() => setSearchQuery('')}
-                  className="absolute end-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#041E4A] cursor-pointer"
+                  className="absolute end-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#07142B] cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -267,9 +267,9 @@ export function CaseActivityLog({
             type="button"
             data-testid={`${testId}-sort-btn`}
             onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7F2] bg-[#F7FAFC] px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:text-[#041E4A] whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:text-[#07142B] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <ArrowDownUp className="h-3.5 w-3.5 text-[#0057B8]" />
+            <ArrowDownUp className="h-3.5 w-3.5 text-[#0B4EA2]" />
             <span>{sortOrder === 'desc' ? copy.sortNewest : copy.sortOldest}</span>
           </button>
         </div>
@@ -277,21 +277,21 @@ export function CaseActivityLog({
 
       {/* Activity Entries Ledger */}
       {displayedEntries.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-dashed border-[#DCE7F2] bg-[#F7FAFC] px-4 py-6 text-center space-y-2">
+        <div className="mt-4 rounded-xl border border-dashed border-slate-200/90 bg-[#F8FAFC] px-4 py-6 text-center space-y-2">
           <p className="text-xs text-slate-500">{copy.empty}</p>
           {hasActiveFilters && (
             <button
               type="button"
               data-testid={`${testId}-reset-btn`}
               onClick={resetFilters}
-              className="text-xs font-semibold text-[#0057B8] hover:underline cursor-pointer"
+              className="text-xs font-semibold text-[#0B4EA2] hover:underline cursor-pointer"
             >
               {t.common.resetFilters}
             </button>
           )}
         </div>
       ) : (
-        <div className="mt-3 divide-y divide-[#EFF5FA]">
+        <div className="mt-3 divide-y divide-slate-100">
           {displayedEntries.map((entry) => {
             const label = resolveEventLabel(entry);
             const actorLabel = copy.actors[entry.actorRole];
@@ -320,7 +320,7 @@ export function CaseActivityLog({
                           type="button"
                           dir="ltr"
                           onClick={() => onSelectCase(entry.caseId)}
-                          className="font-mono text-xs font-semibold text-[#0057B8] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                          className="font-mono text-xs font-semibold text-[#0B4EA2] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           {entry.caseNumber}
                         </button>
@@ -335,7 +335,7 @@ export function CaseActivityLog({
                     <span
                       data-testid={`${testId}-status-chip`}
                       data-status-tone={visualStatus}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${chipMeta.chipClass}`}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${chipMeta.chipClass}`}
                     >
                       <ChipIcon className={`h-3 w-3 shrink-0 ${chipMeta.iconClass}`} />
                       <span>{copy.visualStatuses[visualStatus]}</span>
@@ -363,7 +363,7 @@ export function CaseActivityLog({
                     {statusText && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="font-medium text-[#041E4A]">{statusText}</span>
+                        <span className="font-medium text-[#07142B]">{statusText}</span>
                       </>
                     )}
                     {entry.referenceMeta && (
@@ -380,7 +380,7 @@ export function CaseActivityLog({
                     <button
                       type="button"
                       onClick={() => onSelectCase(entry.caseId)}
-                      className="text-[11px] font-semibold text-[#0057B8] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                      className="text-[11px] font-semibold text-[#0B4EA2] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {copy.openCaseLabel}
                     </button>
@@ -393,12 +393,12 @@ export function CaseActivityLog({
       )}
 
       {mode === 'workspace' && visibleEntries.length > workspaceLimit && (
-        <div className="mt-3 border-t border-[#EFF5FA] pt-3 flex justify-end">
+        <div className="mt-3 border-t border-slate-100 pt-3 flex justify-end">
           <button
             type="button"
             data-testid="workspace-activity-expand-btn"
             onClick={() => setExpandedWorkspace((prev) => !prev)}
-            className="text-xs font-semibold text-[#0057B8] hover:underline cursor-pointer"
+            className="text-xs font-semibold text-[#0B4EA2] hover:underline cursor-pointer"
           >
             {expandedWorkspace
               ? t.common.close

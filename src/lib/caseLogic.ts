@@ -1139,22 +1139,479 @@ export function normalizeTrackingCode(code: string): string {
   return String(code || '').trim().toUpperCase();
 }
 
+export interface DomainIntelLookupResult {
+  ok: boolean;
+  domain: string;
+  registrableDomain: string;
+  registrarName: string | null;
+  registrarIanaId: string | null;
+  registrarAbuseEmail: string | null;
+  registrarAbusePhone: string | null;
+  nameservers: string[];
+  resolvedIps: string[];
+  ipAsn: string | null;
+  ipOrg: string | null;
+  ipCountry: string | null;
+  hostingAbuseEmail: string | null;
+  allAbuseEmails: string[];
+  rdapSourceUrl: string | null;
+  ipRdapSourceUrl: string | null;
+  statusFlags: string[];
+  checkedAt: string;
+  error?: string;
+}
+
+const MULTI_PART_PUBLIC_SUFFIXES = new Set([
+  'co.uk',
+  'org.uk',
+  'me.uk',
+  'ac.uk',
+  'gov.uk',
+  'com.au',
+  'net.au',
+  'org.au',
+  'co.jp',
+  'or.jp',
+  'ne.jp',
+  'com.br',
+  'com.tr',
+  'co.za',
+  'com.iq',
+  'net.iq',
+  'org.iq',
+  'edu.iq',
+  'gov.iq',
+  'co.in',
+  'com.mx',
+  'com.cn',
+  'com.sg',
+  'co.nz',
+  'com.my',
+  'com.pk',
+]);
+
+export function extractLookupHostname(rawInput: string): {
+  ok: boolean;
+  hostname?: string;
+  registrableDomain?: string;
+  error?: string;
+} {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed || /\s/.test(trimmed)) {
+    return { ok: false, error: 'Enter a valid public domain name or http(s) URL.' };
+  }
+
+  const candidateUrl = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const safeCheck = isPublicHttpUrlSafe(candidateUrl);
+  if (!safeCheck.ok || !safeCheck.url) {
+    return { ok: false, error: safeCheck.error || 'Target domain is not valid or public.' };
+  }
+
+  const host = safeCheck.url.hostname.replace(/\.+$/, '').toLowerCase();
+  if (!host || !host.includes('.') || /^[0-9.]+$/.test(host) || host.includes(':')) {
+    return {
+      ok: false,
+      error: 'Please enter a valid public domain hostname (for example, fake-brand.com).',
+    };
+  }
+  if (
+    host.endsWith('.internal') ||
+    host.endsWith('.arpa') ||
+    host.endsWith('.home') ||
+    host.endsWith('.lan')
+  ) {
+    return { ok: false, error: 'Internal and reserved domain suffixes are blocked.' };
+  }
+  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) {
+    return { ok: false, error: 'Hostname contains invalid domain characters.' };
+  }
+
+  const labels = host.split('.');
+  let registrableDomain = host;
+  if (labels.length >= 3) {
+    const lastTwo = `${labels[labels.length - 2]}.${labels[labels.length - 1]}`;
+    if (MULTI_PART_PUBLIC_SUFFIXES.has(lastTwo)) {
+      registrableDomain = labels.slice(-3).join('.');
+    } else {
+      registrableDomain = lastTwo;
+    }
+  }
+
+  return { ok: true, hostname: host, registrableDomain };
+}
+
+function extractVcardField(vcardArray: unknown, fieldName: string): string | null {
+  if (!Array.isArray(vcardArray) || vcardArray.length < 2 || !Array.isArray(vcardArray[1])) {
+    return null;
+  }
+  for (const prop of vcardArray[1]) {
+    if (!Array.isArray(prop) || prop.length < 4) continue;
+    const key = String(prop[0] || '').toLowerCase();
+    if (key !== fieldName) continue;
+    const rawVal = prop[3];
+    if (typeof rawVal === 'string' && rawVal.trim()) {
+      return rawVal.replace(/[\r\n\0]+/g, ' ').trim();
+    }
+    if (Array.isArray(rawVal)) {
+      const joined = rawVal.filter((v) => typeof v === 'string' && v.trim()).join(' ').trim();
+      if (joined) return joined.replace(/[\r\n\0]+/g, ' ').trim();
+    }
+  }
+  return null;
+}
+
+function extractAllEmailsFromVcard(vcardArray: unknown): string[] {
+  const out: string[] = [];
+  if (!Array.isArray(vcardArray) || vcardArray.length < 2 || !Array.isArray(vcardArray[1])) {
+    return out;
+  }
+  for (const prop of vcardArray[1]) {
+    if (!Array.isArray(prop) || prop.length < 4) continue;
+    if (String(prop[0] || '').toLowerCase() !== 'email') continue;
+    const val = String(prop[3] || '').replace(/[\r\n\0]+/g, '').trim().toLowerCase();
+    if (validateEmail(val) && !out.includes(val)) {
+      out.push(val);
+    }
+  }
+  return out;
+}
+
+function collectRdapEntities(entities: unknown): Array<Record<string, unknown>> {
+  const collected: Array<Record<string, unknown>> = [];
+  if (!Array.isArray(entities)) return collected;
+  for (const item of entities) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    collected.push(rec);
+    if (Array.isArray(rec.entities)) {
+      collected.push(...collectRdapEntities(rec.entities));
+    }
+  }
+  return collected;
+}
+
+export function parseRdapDomainResponse(rawJson: unknown): {
+  registrarName: string | null;
+  registrarIanaId: string | null;
+  registrarAbuseEmail: string | null;
+  registrarAbusePhone: string | null;
+  nameservers: string[];
+  statusFlags: string[];
+  relatedRdapUrl: string | null;
+} {
+  if (!rawJson || typeof rawJson !== 'object') {
+    return {
+      registrarName: null,
+      registrarIanaId: null,
+      registrarAbuseEmail: null,
+      registrarAbusePhone: null,
+      nameservers: [],
+      statusFlags: [],
+      relatedRdapUrl: null,
+    };
+  }
+
+  const data = rawJson as Record<string, unknown>;
+
+  const nameservers: string[] = [];
+  if (Array.isArray(data.nameservers)) {
+    for (const ns of data.nameservers) {
+      if (ns && typeof ns === 'object') {
+        const ldh = String((ns as Record<string, unknown>).ldhName || '')
+          .replace(/\.+$/, '')
+          .trim()
+          .toLowerCase();
+        if (ldh && !nameservers.includes(ldh)) {
+          nameservers.push(ldh);
+        }
+      }
+    }
+  }
+
+  const statusFlags: string[] = [];
+  if (Array.isArray(data.status)) {
+    for (const st of data.status) {
+      if (typeof st === 'string' && st.trim()) {
+        statusFlags.push(st.trim());
+      }
+    }
+  }
+
+  let relatedRdapUrl: string | null = null;
+  if (Array.isArray(data.links)) {
+    for (const link of data.links) {
+      if (!link || typeof link !== 'object') continue;
+      const l = link as Record<string, unknown>;
+      const rel = String(l.rel || '').toLowerCase();
+      const href = String(l.href || '').trim();
+      const type = String(l.type || '').toLowerCase();
+      if (rel === 'related' && href.startsWith('https://') && (type.includes('rdap') || href.includes('/domain/'))) {
+        relatedRdapUrl = href;
+        break;
+      }
+    }
+  }
+
+  const allEntities = collectRdapEntities(data.entities);
+  let registrarName: string | null = null;
+  let registrarIanaId: string | null = null;
+  let registrarAbuseEmail: string | null = null;
+  let registrarAbusePhone: string | null = null;
+
+  for (const ent of allEntities) {
+    const roles = Array.isArray(ent.roles) ? ent.roles.map((r) => String(r).toLowerCase()) : [];
+    const vcardEmails = extractAllEmailsFromVcard(ent.vcardArray);
+
+    if (roles.includes('registrar')) {
+      if (!registrarName) {
+        registrarName =
+          extractVcardField(ent.vcardArray, 'fn') ||
+          extractVcardField(ent.vcardArray, 'org') ||
+          null;
+      }
+      if (!registrarIanaId && Array.isArray(ent.publicIds)) {
+        for (const pid of ent.publicIds) {
+          if (!pid || typeof pid !== 'object') continue;
+          const p = pid as Record<string, unknown>;
+          if (String(p.type || '').toLowerCase().includes('iana') && p.identifier) {
+            registrarIanaId = String(p.identifier).trim();
+            break;
+          }
+        }
+      }
+      if (!registrarAbuseEmail && vcardEmails.length > 0 && roles.includes('abuse')) {
+        registrarAbuseEmail = vcardEmails[0];
+      }
+    }
+
+    if (roles.includes('abuse')) {
+      if (!registrarAbuseEmail && vcardEmails.length > 0) {
+        registrarAbuseEmail = vcardEmails[0];
+      }
+      if (!registrarAbusePhone) {
+        const rawTel = extractVcardField(ent.vcardArray, 'tel');
+        if (rawTel) {
+          registrarAbusePhone = rawTel.replace(/^tel:/i, '').trim();
+        }
+      }
+    }
+  }
+
+  // Fallback: if registrar entity had an email directly without explicit 'abuse' role tag
+  if (!registrarAbuseEmail) {
+    for (const ent of allEntities) {
+      const roles = Array.isArray(ent.roles) ? ent.roles.map((r) => String(r).toLowerCase()) : [];
+      if (!roles.includes('registrar')) continue;
+      const vcardEmails = extractAllEmailsFromVcard(ent.vcardArray);
+      const abuseLike = vcardEmails.find((e) => e.includes('abuse')) || vcardEmails[0];
+      if (abuseLike) {
+        registrarAbuseEmail = abuseLike;
+        break;
+      }
+    }
+  }
+
+  return {
+    registrarName,
+    registrarIanaId,
+    registrarAbuseEmail,
+    registrarAbusePhone,
+    nameservers,
+    statusFlags,
+    relatedRdapUrl,
+  };
+}
+
+export function parseRdapIpResponse(rawJson: unknown): {
+  ipAsn: string | null;
+  ipOrg: string | null;
+  ipCountry: string | null;
+  hostingAbuseEmail: string | null;
+  allEmails: string[];
+} {
+  if (!rawJson || typeof rawJson !== 'object') {
+    return {
+      ipAsn: null,
+      ipOrg: null,
+      ipCountry: null,
+      hostingAbuseEmail: null,
+      allEmails: [],
+    };
+  }
+  const data = rawJson as Record<string, unknown>;
+
+  let ipAsn: string | null = null;
+  if (Array.isArray(data.arin_originas0_originautnums) && data.arin_originas0_originautnums.length > 0) {
+    const first = String(data.arin_originas0_originautnums[0] || '').trim();
+    if (first) ipAsn = first.toUpperCase().startsWith('AS') ? first.toUpperCase() : `AS${first}`;
+  } else if (typeof data.asn === 'string' || typeof data.asn === 'number') {
+    const rawAsn = String(data.asn).trim();
+    if (rawAsn) ipAsn = rawAsn.toUpperCase().startsWith('AS') ? rawAsn.toUpperCase() : `AS${rawAsn}`;
+  }
+
+  const netName = typeof data.name === 'string' ? data.name.trim() : '';
+  const ipCountry = typeof data.country === 'string' ? data.country.trim().toUpperCase() : null;
+
+  const allEntities = collectRdapEntities(data.entities);
+  let ipOrg: string | null = null;
+  let hostingAbuseEmail: string | null = null;
+  const allEmails: string[] = [];
+  const genericRoleNames = new Set(['abuse', 'admin', 'noc', 'technical', 'hostmaster', 'security', 'postmaster']);
+  const pickEntityOrgName = (vcard: unknown): string | null => {
+    const orgVal = extractVcardField(vcard, 'org');
+    const fnVal = extractVcardField(vcard, 'fn');
+    if (fnVal && !genericRoleNames.has(fnVal.toLowerCase())) {
+      return fnVal;
+    }
+    if (orgVal) return orgVal;
+    if (fnVal && !genericRoleNames.has(fnVal.toLowerCase())) return fnVal;
+    return null;
+  };
+
+  for (const ent of allEntities) {
+    const roles = Array.isArray(ent.roles) ? ent.roles.map((r) => String(r).toLowerCase()) : [];
+    const emails = extractAllEmailsFromVcard(ent.vcardArray);
+    for (const em of emails) {
+      if (!allEmails.includes(em)) allEmails.push(em);
+    }
+
+    if (roles.includes('registrant') && !ipOrg) {
+      ipOrg = pickEntityOrgName(ent.vcardArray);
+    }
+
+    if (roles.includes('abuse')) {
+      if (!hostingAbuseEmail && emails.length > 0) {
+        hostingAbuseEmail = emails.find((e) => e.includes('abuse')) || emails[0];
+      }
+      if (!ipOrg) {
+        ipOrg = pickEntityOrgName(ent.vcardArray);
+      }
+    } else if (!ipOrg && (roles.includes('technical') || roles.includes('noc') || roles.includes('administrative'))) {
+      ipOrg = pickEntityOrgName(ent.vcardArray);
+    }
+  }
+
+  if (!hostingAbuseEmail && allEmails.length > 0) {
+    hostingAbuseEmail = allEmails.find((e) => e.includes('abuse')) || allEmails[0];
+  }
+  if (!ipOrg && netName) {
+    ipOrg = netName;
+  } else if (ipOrg && netName && !ipOrg.toLowerCase().includes(netName.toLowerCase())) {
+    ipOrg = `${ipOrg} (${netName})`;
+  }
+
+  return {
+    ipAsn,
+    ipOrg,
+    ipCountry,
+    hostingAbuseEmail,
+    allEmails,
+  };
+}
+
+export function findRdapBaseUrlFromDnsBootstrap(tld: string, bootstrapJson: unknown): string | null {
+  const cleanTld = String(tld || '').replace(/^\.+/, '').trim().toLowerCase();
+  if (!cleanTld || !bootstrapJson || typeof bootstrapJson !== 'object') return null;
+  const services = (bootstrapJson as { services?: unknown }).services;
+  if (!Array.isArray(services)) return null;
+
+  for (const entry of services) {
+    if (!Array.isArray(entry) || entry.length < 2) continue;
+    const tlds = Array.isArray(entry[0]) ? entry[0] : [];
+    const urls = Array.isArray(entry[1]) ? entry[1] : [];
+    if (tlds.some((item) => String(item || '').toLowerCase() === cleanTld)) {
+      const httpsUrl = urls.find((u) => typeof u === 'string' && u.startsWith('https://'));
+      if (typeof httpsUrl === 'string') {
+        return httpsUrl.endsWith('/') ? httpsUrl : `${httpsUrl}/`;
+      }
+    }
+  }
+  return null;
+}
+
+function ipv4ToUint32(ip: string): number | null {
+  const m = ip.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return null;
+  const octets = m.slice(1).map(Number);
+  if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return (((octets[0] << 24) >>> 0) + ((octets[1] << 16) >>> 0) + ((octets[2] << 8) >>> 0) + octets[3]) >>> 0;
+}
+
+export function findRdapBaseUrlFromIpBootstrap(ip: string, bootstrapJson: unknown): string | null {
+  const targetInt = ipv4ToUint32(ip);
+  if (targetInt === null || !bootstrapJson || typeof bootstrapJson !== 'object') return null;
+  const services = (bootstrapJson as { services?: unknown }).services;
+  if (!Array.isArray(services)) return null;
+
+  let bestMaskBits = -1;
+  let bestUrl: string | null = null;
+
+  for (const entry of services) {
+    if (!Array.isArray(entry) || entry.length < 2) continue;
+    const cidrs = Array.isArray(entry[0]) ? entry[0] : [];
+    const urls = Array.isArray(entry[1]) ? entry[1] : [];
+    const httpsUrl = urls.find((u) => typeof u === 'string' && u.startsWith('https://'));
+    if (typeof httpsUrl !== 'string') continue;
+
+    for (const cidrRaw of cidrs) {
+      const cidr = String(cidrRaw || '').trim();
+      const [netIp, prefixStr] = cidr.split('/');
+      const netInt = ipv4ToUint32(netIp || '');
+      const prefixLen = Number(prefixStr);
+      if (netInt === null || !Number.isInteger(prefixLen) || prefixLen < 0 || prefixLen > 32) {
+        continue;
+      }
+      const mask = prefixLen === 0 ? 0 : (0xffffffff << (32 - prefixLen)) >>> 0;
+      if (((targetInt & mask) >>> 0) === ((netInt & mask) >>> 0) && prefixLen > bestMaskBits) {
+        bestMaskBits = prefixLen;
+        bestUrl = httpsUrl.endsWith('/') ? httpsUrl : `${httpsUrl}/`;
+      }
+    }
+  }
+
+  return bestUrl;
+}
+
 export function generateTakedownNoticePacket(input: {
   caseItem: ProtectionCase;
   customerName: string;
   customerEmail: string;
   organizationName?: string;
   targetChannel?: 'platform_rights' | 'registrar_whois' | 'search_deindex' | 'publisher_legal';
+  domainIntel?: DomainIntelLookupResult | null;
 }): { subject: string; channelHint: string; body: string } {
-  const { caseItem, customerName, customerEmail } = input;
+  const { caseItem, customerName, customerEmail, domainIntel } = input;
   const org = input.organizationName || customerName;
   const channel = input.targetChannel || 'platform_rights';
 
+  const hasValidIntel = Boolean(domainIntel && domainIntel.ok && domainIntel.domain);
+  const abuseTargets = hasValidIntel && domainIntel ? domainIntel.allAbuseEmails : [];
+
+  const registrarDeskSummary =
+    hasValidIntel && domainIntel
+      ? [
+          domainIntel.registrarName || 'Domain Registrar & Hosting Abuse Desk',
+          domainIntel.registrarAbuseEmail || domainIntel.hostingAbuseEmail || '',
+        ]
+          .filter(Boolean)
+          .join(' — ')
+      : 'Domain Registrar & Upstream Hosting Abuse Compliance Desk';
+
+  const publisherDeskSummary =
+    hasValidIntel && domainIntel && (domainIntel.ipOrg || domainIntel.hostingAbuseEmail)
+      ? [
+          domainIntel.ipOrg || 'Online Publisher & Hosting Legal Desk',
+          domainIntel.hostingAbuseEmail || domainIntel.registrarAbuseEmail || '',
+        ]
+          .filter(Boolean)
+          .join(' — ')
+      : 'Online Publisher Legal & Editorial Corrections Desk';
+
   const channelTitles: Record<typeof channel, string> = {
     platform_rights: `${caseItem.platform} Trust, Safety & Intellectual Property Operations`,
-    registrar_whois: 'Domain Registrar & Upstream Hosting Abuse Compliance Desk',
+    registrar_whois: registrarDeskSummary,
     search_deindex: 'Search Engine Legal Removal & De-Indexing Review Team',
-    publisher_legal: 'Online Publisher Legal & Editorial Corrections Desk',
+    publisher_legal: publisherDeskSummary,
   };
 
   const routeLabel =
@@ -1180,9 +1637,41 @@ export function generateTakedownNoticePacket(input: {
           .join('\n')
       : '1. Supporting identity/ownership documentation archived in Full Remove encrypted vault.';
 
+  const intelBlock =
+    hasValidIntel && domainIntel
+      ? [
+          '',
+          '1B. NETWORK & REGISTRAR INTELLIGENCE (RDAP / DNS)',
+          `Target Domain: ${domainIntel.domain} (Registrable: ${domainIntel.registrableDomain})`,
+          `Registrar: ${domainIntel.registrarName || 'Unavailable via public RDAP'}${
+            domainIntel.registrarIanaId ? ` (IANA #${domainIntel.registrarIanaId})` : ''
+          }`,
+          `Registrar Abuse Contact: ${domainIntel.registrarAbuseEmail || 'Not published in RDAP'}${
+            domainIntel.registrarAbusePhone ? ` · Tel: ${domainIntel.registrarAbusePhone}` : ''
+          }`,
+          `Hosting / IP Network: ${
+            [domainIntel.ipOrg, domainIntel.ipAsn, domainIntel.ipCountry]
+              .filter(Boolean)
+              .join(' · ') || 'Unavailable'
+          }`,
+          `Resolved IP(s): ${
+            domainIntel.resolvedIps.length > 0 ? domainIntel.resolvedIps.join(', ') : 'None resolved'
+          }`,
+          `Hosting Abuse Contact: ${domainIntel.hostingAbuseEmail || 'Not published in IP RDAP'}`,
+          `Nameservers: ${
+            domainIntel.nameservers.length > 0 ? domainIntel.nameservers.join(', ') : 'None returned'
+          }`,
+        ]
+      : [];
+
   const subject = `[${caseItem.case_number}] ${routeLabel} — ${caseItem.platform}`;
+  const toHeader =
+    (channel === 'registrar_whois' || channel === 'publisher_legal') && abuseTargets.length > 0
+      ? `${channelTitles[channel]} (${abuseTargets.join(', ')})`
+      : channelTitles[channel];
+
   const body = [
-    `TO: ${channelTitles[channel]}`,
+    `TO: ${toHeader}`,
     `FROM: Full Remove Operations Desk on behalf of ${org} (${customerEmail})`,
     `CASE REFERENCE: ${caseItem.case_number}`,
     `DATE (UTC): ${new Date().toISOString()}`,
@@ -1192,6 +1681,7 @@ export function generateTakedownNoticePacket(input: {
     `Platform / Host: ${caseItem.platform}`,
     `Direct URL: ${caseItem.source_url}`,
     `Classification: ${formatStatusLabel(caseItem.complaint_type).toUpperCase()}`,
+    ...intelBlock,
     '',
     '2. SUMMARY OF VIOLATION & BASIS FOR REMOVAL',
     caseItem.description || caseItem.title,
@@ -1606,7 +2096,7 @@ export function buildCaseChronologicalLog(
   return items.map((entry) => entry.event);
 }
 
-export type PreviewFileKind = 'image' | 'pdf' | 'text' | 'unsupported';
+export type PreviewFileKind = 'image' | 'pdf' | 'video' | 'text' | 'unsupported';
 
 export function classifyPreviewFileKind(mimeType?: string, fileName?: string): PreviewFileKind {
   const mime = String(mimeType || '').trim().toLowerCase();
@@ -1625,6 +2115,16 @@ export function classifyPreviewFileKind(mimeType?: string, fileName?: string): P
 
   if (mime === 'application/pdf' || ext === 'pdf') {
     return 'pdf';
+  }
+
+  if (
+    mime === 'video/mp4' ||
+    mime === 'video/webm' ||
+    mime === 'video/quicktime' ||
+    mime.startsWith('video/') ||
+    ['mp4', 'webm', 'mov', 'm4v'].includes(ext)
+  ) {
+    return 'video';
   }
 
   if (
@@ -2692,6 +3192,121 @@ export function summarizeWatchlistSweep(items: WatchlistSweepItemResult[]): Watc
   };
 }
 
+export interface WatchlistReappearanceEmailInput {
+  caseNumber: string;
+  title: string;
+  platform: string;
+  sourceUrl: string;
+  previousStatus: string;
+  diagnosticNote: string;
+  checkedAt?: string;
+}
+
+export interface WatchlistReappearanceEmailPayload {
+  subject: string;
+  html: string;
+  text: string;
+}
+
+function stripEmailHeaderControlChars(value: string): string {
+  return String(value || '').replace(/[\r\n\0]+/g, ' ').trim();
+}
+
+function escapeHtmlForEmail(value: string): string {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildReappearanceAlertEmail(
+  input: WatchlistReappearanceEmailInput
+): WatchlistReappearanceEmailPayload {
+  const caseNumber = stripEmailHeaderControlChars(input.caseNumber || 'CASE');
+  const title = stripEmailHeaderControlChars(input.title || 'Monitored Content');
+  const platform = stripEmailHeaderControlChars(input.platform || 'Platform');
+  const sourceUrl = stripEmailHeaderControlChars(input.sourceUrl || '');
+  const previousStatus = stripEmailHeaderControlChars(
+    String(input.previousStatus || 'resolved').replace(/_/g, ' ')
+  );
+  const diagnosticNote = stripEmailHeaderControlChars(
+    input.diagnosticNote || 'URL returned accessible HTTP status'
+  );
+  const checkedAt = stripEmailHeaderControlChars(input.checkedAt || new Date().toISOString());
+
+  const subject = `[Full Remove Watchlist Alert] ${caseNumber}: Previously removed content may be back online`;
+  const text = [
+    `FULL REMOVE - WATCHLIST REAPPEARANCE ALERT`,
+    ``,
+    `Automated watchlist monitoring checked case ${caseNumber} (previously marked "${previousStatus}") and found that the reported URL appears accessible again.`,
+    ``,
+    `Case: ${caseNumber} — ${title}`,
+    `Platform: ${platform}`,
+    `Monitored URL: ${sourceUrl}`,
+    `Probe Result: ${diagnosticNote}`,
+    `Checked (UTC): ${checkedAt}`,
+    ``,
+    `Log in to your Full Remove portal to review the verification probe and initiate a follow-up takedown or re-check.`,
+  ].join('\n');
+
+  const html =
+    `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #FCA5A5;border-radius:12px;background:#FFFFFF;color:#041E4A;">` +
+    `<p style="font-size:12px;font-weight:700;letter-spacing:0.06em;color:#B91C1C;margin:0 0 8px;">FULL REMOVE · WATCHLIST REAPPEARANCE ALERT</p>` +
+    `<h2 style="margin:0 0 12px;font-size:20px;color:#041E4A;">Monitored URL detected active again</h2>` +
+    `<p style="font-size:14px;line-height:1.55;color:#334155;margin:0 0 16px;">Automated watchlist monitoring checked case <strong>${escapeHtmlForEmail(caseNumber)}</strong> (previously marked <em>${escapeHtmlForEmail(previousStatus)}</em>) and found that the reported URL appears accessible again.</p>` +
+    `<div style="padding:14px 16px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;margin-bottom:16px;font-size:13px;line-height:1.6;color:#1E293B;">` +
+    `<div><strong>Case:</strong> ${escapeHtmlForEmail(caseNumber)} — ${escapeHtmlForEmail(title)}</div>` +
+    `<div><strong>Platform:</strong> ${escapeHtmlForEmail(platform)}</div>` +
+    `<div><strong>Monitored URL:</strong> ${escapeHtmlForEmail(sourceUrl)}</div>` +
+    `<div><strong>Probe Result:</strong> ${escapeHtmlForEmail(diagnosticNote)}</div>` +
+    `<div><strong>Checked (UTC):</strong> ${escapeHtmlForEmail(checkedAt)}</div>` +
+    `</div>` +
+    `<p style="font-size:13px;line-height:1.5;color:#475569;margin:0;">Log in to your Full Remove portal to review the verification probe and initiate a follow-up takedown or re-check.</p>` +
+    `</div>`;
+
+  return { subject, html, text };
+}
+
+export function resolveWatchlistAlertRecipients(input: {
+  customerEmail?: string | null;
+  assignedTo?: string | null;
+  configuredAlertEmails?: string | null;
+  fallbackStaffEmails?: string[];
+}): string[] {
+  const candidates: string[] = [];
+  if (input.customerEmail) {
+    candidates.push(String(input.customerEmail).trim().toLowerCase());
+  }
+  if (input.assignedTo) {
+    candidates.push(String(input.assignedTo).trim().toLowerCase());
+  }
+
+  const configuredRaw = String(input.configuredAlertEmails || '').trim();
+  if (configuredRaw) {
+    for (const part of configuredRaw.split(',')) {
+      const cleaned = part.trim().toLowerCase();
+      if (cleaned) candidates.push(cleaned);
+    }
+  } else if (Array.isArray(input.fallbackStaffEmails)) {
+    for (const staffEmail of input.fallbackStaffEmails) {
+      const cleaned = String(staffEmail || '').trim().toLowerCase();
+      if (cleaned) candidates.push(cleaned);
+    }
+  }
+
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const email of candidates) {
+    if (validateEmail(email) && !seen.has(email)) {
+      seen.add(email);
+      unique.push(email);
+    }
+  }
+  return unique;
+}
+
 export interface PlatformBreakdownRow {
   platform: string;
   total: number;
@@ -3164,22 +3779,48 @@ export const SUPPORTED_EVIDENCE_MIME_TYPES = [
   'image/jpeg',
   'image/jpg',
   'image/png',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
 ] as const;
-export const MAX_EVIDENCE_FILE_BYTES = 3 * 1024 * 1024;
+export const MAX_EVIDENCE_FILE_BYTES = 25 * 1024 * 1024;
+export const MAX_KYC_FILE_BYTES = 10 * 1024 * 1024;
 
 export type EvidenceUploadValidationError = 'unsupported_type' | 'file_too_large';
+
+export type EvidenceUploadNormalizedMime =
+  | 'application/pdf'
+  | 'image/jpeg'
+  | 'image/png'
+  | 'video/mp4'
+  | 'video/webm'
+  | 'video/quicktime';
+
+export type EvidenceUploadExtension = 'pdf' | 'jpg' | 'jpeg' | 'png' | 'mp4' | 'webm' | 'mov';
 
 export type EvidenceUploadValidationResult =
   | {
       ok: true;
-      kind: 'pdf' | 'image';
-      normalizedMime: 'application/pdf' | 'image/jpeg' | 'image/png';
-      extension: 'pdf' | 'jpg' | 'jpeg' | 'png';
+      kind: 'pdf' | 'image' | 'video';
+      normalizedMime: EvidenceUploadNormalizedMime;
+      extension: EvidenceUploadExtension;
     }
   | {
       ok: false;
       reason: EvidenceUploadValidationError;
     };
+
+export function sanitizeUploadFilename(rawName: string, fallback: string = 'upload.bin'): string {
+  const base = String(rawName || '')
+    .split(/[\\/]/)
+    .pop()
+    ?.trim() || '';
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^_+/, '');
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    return fallback;
+  }
+  return cleaned.slice(0, 160);
+}
 
 export function validateEvidenceUploadFile(file: {
   name: string;
@@ -3190,31 +3831,117 @@ export function validateEvidenceUploadFile(file: {
   const ext = name.includes('.') ? name.split('.').pop() || '' : '';
   const mime = String(file.type || '').trim().toLowerCase();
 
-  let normalizedMime: 'application/pdf' | 'image/jpeg' | 'image/png' | null = null;
-  let extension: 'pdf' | 'jpg' | 'jpeg' | 'png' | null = null;
+  let normalizedMime: EvidenceUploadNormalizedMime | null = null;
+  let extension: EvidenceUploadExtension | null = null;
+  let kind: 'pdf' | 'image' | 'video' | null = null;
 
   if (mime === 'application/pdf' || ext === 'pdf') {
     normalizedMime = 'application/pdf';
     extension = 'pdf';
+    kind = 'pdf';
   } else if (mime === 'image/png' || ext === 'png') {
     normalizedMime = 'image/png';
     extension = 'png';
+    kind = 'image';
   } else if (mime === 'image/jpeg' || mime === 'image/jpg' || ext === 'jpg' || ext === 'jpeg') {
     normalizedMime = 'image/jpeg';
     extension = ext === 'jpeg' ? 'jpeg' : 'jpg';
+    kind = 'image';
+  } else if (mime === 'video/mp4' || ext === 'mp4') {
+    normalizedMime = 'video/mp4';
+    extension = 'mp4';
+    kind = 'video';
+  } else if (mime === 'video/webm' || ext === 'webm') {
+    normalizedMime = 'video/webm';
+    extension = 'webm';
+    kind = 'video';
+  } else if (mime === 'video/quicktime' || ext === 'mov') {
+    normalizedMime = 'video/quicktime';
+    extension = 'mov';
+    kind = 'video';
   }
 
-  if (!normalizedMime || !extension) {
+  if (!normalizedMime || !extension || !kind) {
     return { ok: false, reason: 'unsupported_type' };
   }
 
-  if (file.size > MAX_EVIDENCE_FILE_BYTES) {
+  if (!Number.isFinite(file.size) || file.size < 0 || file.size > MAX_EVIDENCE_FILE_BYTES) {
     return { ok: false, reason: 'file_too_large' };
   }
 
   return {
     ok: true,
-    kind: normalizedMime === 'application/pdf' ? 'pdf' : 'image',
+    kind,
+    normalizedMime,
+    extension,
+  };
+}
+
+export type KycVerificationStatus = 'pending' | 'verified' | 'rejected';
+
+export function normalizeKycStatus(raw?: string | null): KycVerificationStatus {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'verified' || s === 'rejected' || s === 'pending') {
+    return s;
+  }
+  return 'pending';
+}
+
+export type KycUploadSlot = 'id_document' | 'face_photo';
+
+export type KycUploadValidationResult =
+  | {
+      ok: true;
+      kind: 'pdf' | 'image';
+      normalizedMime: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+      extension: 'pdf' | 'jpg' | 'jpeg' | 'png' | 'webp';
+    }
+  | {
+      ok: false;
+      reason: EvidenceUploadValidationError;
+    };
+
+export function validateKycUploadFile(
+  file: { name: string; type?: string; size: number },
+  slot: KycUploadSlot
+): KycUploadValidationResult {
+  const name = String(file.name || '').trim().toLowerCase();
+  const ext = name.includes('.') ? name.split('.').pop() || '' : '';
+  const mime = String(file.type || '').trim().toLowerCase();
+
+  let normalizedMime: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp' | null = null;
+  let extension: 'pdf' | 'jpg' | 'jpeg' | 'png' | 'webp' | null = null;
+  let kind: 'pdf' | 'image' | null = null;
+
+  if (slot === 'id_document' && (mime === 'application/pdf' || ext === 'pdf')) {
+    normalizedMime = 'application/pdf';
+    extension = 'pdf';
+    kind = 'pdf';
+  } else if (mime === 'image/png' || ext === 'png') {
+    normalizedMime = 'image/png';
+    extension = 'png';
+    kind = 'image';
+  } else if (mime === 'image/jpeg' || mime === 'image/jpg' || ext === 'jpg' || ext === 'jpeg') {
+    normalizedMime = 'image/jpeg';
+    extension = ext === 'jpeg' ? 'jpeg' : 'jpg';
+    kind = 'image';
+  } else if (slot === 'face_photo' && (mime === 'image/webp' || ext === 'webp')) {
+    normalizedMime = 'image/webp';
+    extension = 'webp';
+    kind = 'image';
+  }
+
+  if (!normalizedMime || !extension || !kind) {
+    return { ok: false, reason: 'unsupported_type' };
+  }
+
+  if (!Number.isFinite(file.size) || file.size < 0 || file.size > MAX_KYC_FILE_BYTES) {
+    return { ok: false, reason: 'file_too_large' };
+  }
+
+  return {
+    ok: true,
+    kind,
     normalizedMime,
     extension,
   };

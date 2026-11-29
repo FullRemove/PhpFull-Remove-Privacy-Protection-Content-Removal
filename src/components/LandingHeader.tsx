@@ -43,11 +43,11 @@ export function LandingHeader({
 
   return (
     <header
-      className={`sticky top-0 z-40 border-b border-[#DCE7F2] bg-white transition-shadow duration-200 ${
-        scrolled ? 'shadow-[0_8px_24px_-18px_rgba(4,30,74,0.22)]' : ''
+      className={`sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md transition-shadow duration-200 ${
+        scrolled ? 'shadow-[0_10px_30px_-20px_rgba(7,20,43,0.22)]' : ''
       }`}
     >
-      <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-6 px-5 py-2 sm:px-8 sm:py-2.5">
+      <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-6 px-5 py-2.5 sm:px-8">
         {/* Zone 1: Official Full Remove Brand Lockup */}
         <a
           href="/"
@@ -56,7 +56,7 @@ export function LandingHeader({
             onNavigate('/');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          className="inline-flex shrink-0 items-center whitespace-nowrap no-underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0057B8]"
+          className="inline-flex shrink-0 items-center whitespace-nowrap no-underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B4EA2]"
         >
           <BrandLogoMark size="md" tone="light" />
         </a>
@@ -73,7 +73,7 @@ export function LandingHeader({
               key={item.href}
               type="button"
               onClick={() => handleAnchor(item.href)}
-              className="shrink-0 whitespace-nowrap text-sm font-medium text-slate-600 underline-offset-8 decoration-[#00869E] transition-colors duration-150 hover:text-[#041E4A] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0057B8] cursor-pointer"
+              className="shrink-0 whitespace-nowrap text-sm font-medium text-slate-600 underline-offset-8 decoration-[#0B7285] transition-colors duration-150 hover:text-[#07142B] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B4EA2] cursor-pointer"
             >
               {item.label}
             </button>
@@ -81,7 +81,7 @@ export function LandingHeader({
           <button
             type="button"
             onClick={() => onNavigate('/verify')}
-            className="shrink-0 whitespace-nowrap text-sm font-medium text-slate-600 underline-offset-8 decoration-[#00869E] transition-colors duration-150 hover:text-[#041E4A] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0057B8] cursor-pointer"
+            className="shrink-0 whitespace-nowrap text-sm font-medium text-slate-600 underline-offset-8 decoration-[#0B7285] transition-colors duration-150 hover:text-[#07142B] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B4EA2] cursor-pointer"
           >
             {copy.footer.verifyLink}
           </button>
@@ -90,7 +90,7 @@ export function LandingHeader({
         {/* Zone 3: Language Links + Primary CTA */}
         <div className="flex shrink-0 items-center gap-3.5">
           <div
-            className="hidden sm:inline-flex h-9 items-center gap-0.5 rounded-lg border border-[#DCE7F2] bg-[#EFF5FA] p-0.5"
+            className="hidden sm:inline-flex h-9 items-center gap-0.5 rounded-lg border border-slate-200/90 bg-slate-100/80 p-0.5"
             role="group"
             aria-label="Language switcher"
           >
@@ -102,8 +102,8 @@ export function LandingHeader({
                 onClick={() => onChangeLang(code)}
                 className={`inline-flex h-full items-center justify-center px-2.5 text-[11px] font-semibold uppercase tracking-wide transition-colors rounded-md cursor-pointer ${
                   lang === code
-                    ? 'bg-[#041E4A] text-white shadow-xs'
-                    : 'text-slate-500 hover:text-[#041E4A]'
+                    ? 'bg-[#07142B] text-white shadow-xs'
+                    : 'text-slate-500 hover:text-[#07142B]'
                 }`}
               >
                 {code.toUpperCase()}
@@ -114,7 +114,7 @@ export function LandingHeader({
           <button
             type="button"
             onClick={() => onNavigate('/login')}
-            className="hidden sm:inline-flex h-9 shrink-0 whitespace-nowrap items-center justify-center rounded-lg bg-[#0057B8] px-4 text-sm font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[#004494] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0057B8] cursor-pointer"
+            className="hidden sm:inline-flex h-9 shrink-0 whitespace-nowrap items-center justify-center rounded-lg bg-[#07142B] px-4 text-sm font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[#0E2448] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B4EA2] cursor-pointer"
           >
             {copy.nav.getStarted}
           </button>
@@ -122,7 +122,7 @@ export function LandingHeader({
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#DCE7F2] text-[#041E4A] hover:bg-[#EFF5FA] lg:hidden cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200/90 text-[#07142B] hover:bg-slate-100 lg:hidden cursor-pointer"
             aria-label="Toggle navigation menu"
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
@@ -131,7 +131,7 @@ export function LandingHeader({
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-[#DCE7F2] bg-white px-5 py-4 lg:hidden animate-[frFadeUp_160ms_cubic-bezier(0.16,1,0.3,1)]">
+        <div className="border-t border-slate-200/80 bg-white px-5 py-4 lg:hidden animate-[frFadeUp_160ms_cubic-bezier(0.16,1,0.3,1)]">
           <div className="flex flex-col gap-1">
             {[
               { href: '#services', label: copy.nav.services },
@@ -143,7 +143,7 @@ export function LandingHeader({
                 key={item.href}
                 type="button"
                 onClick={() => handleAnchor(item.href)}
-                className="rounded-lg px-3 py-2.5 text-start text-sm font-medium text-slate-700 hover:bg-[#EFF5FA] hover:text-[#041E4A] cursor-pointer"
+                className="rounded-lg px-3 py-2.5 text-start text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-[#07142B] cursor-pointer"
               >
                 {item.label}
               </button>
@@ -154,7 +154,7 @@ export function LandingHeader({
                 setMobileOpen(false);
                 onNavigate('/verify');
               }}
-              className="rounded-lg px-3 py-2.5 text-start text-sm font-medium text-slate-700 hover:bg-[#EFF5FA] hover:text-[#041E4A] cursor-pointer"
+              className="rounded-lg px-3 py-2.5 text-start text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-[#07142B] cursor-pointer"
             >
               {copy.footer.verifyLink}
             </button>
@@ -167,7 +167,7 @@ export function LandingHeader({
                     type="button"
                     onClick={() => onChangeLang(code)}
                     className={`px-2.5 py-1 text-xs font-semibold uppercase rounded-md cursor-pointer ${
-                      lang === code ? 'bg-[#041E4A] text-white' : 'text-slate-500'
+                      lang === code ? 'bg-[#07142B] text-white' : 'text-slate-500'
                     }`}
                   >
                     {code.toUpperCase()}
@@ -180,7 +180,7 @@ export function LandingHeader({
                   setMobileOpen(false);
                   onNavigate('/login');
                 }}
-                className="rounded-lg bg-[#0057B8] px-4 py-2 text-sm font-semibold text-white hover:bg-[#004494] cursor-pointer"
+                className="rounded-lg bg-[#07142B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0E2448] cursor-pointer"
               >
                 {copy.nav.getStarted}
               </button>

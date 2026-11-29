@@ -22,7 +22,7 @@ function toneFillClass(tone: 'sky' | 'emerald' | 'amber' | 'rose'): string {
     case 'rose':
       return 'bg-rose-600';
     default:
-      return 'bg-[#0057B8]';
+      return 'bg-[#0B4EA2]';
   }
 }
 
@@ -35,7 +35,7 @@ function toneTextClass(tone: 'sky' | 'emerald' | 'amber' | 'rose'): string {
     case 'rose':
       return 'text-rose-700';
     default:
-      return 'text-[#0057B8]';
+      return 'text-[#0B4EA2]';
   }
 }
 
@@ -92,7 +92,7 @@ export function CaseJourneyIndicator({
                 : step.state === 'attention'
                   ? 'text-amber-700 font-semibold'
                   : step.state === 'current'
-                    ? 'text-[#041E4A] font-semibold'
+                    ? 'text-[#07142B] font-semibold'
                     : 'text-slate-400';
             const milestoneCopy = t.journeyMilestones[step.id];
             return (
@@ -109,16 +109,16 @@ export function CaseJourneyIndicator({
   return (
     <div
       data-testid={`case-journey-timeline-${caseItem.case_number}`}
-      className="rounded-xl border border-[#DCE7F2] bg-[#F7FAFC] p-4 sm:p-5 space-y-3.5"
+      className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 sm:p-5 space-y-3.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-semibold text-[#041E4A]">
+        <div className="text-xs font-semibold text-[#07142B]">
           {t.workspace.tracker.journeyHeading}
         </div>
         <div className="flex items-center gap-2 text-xs">
           <span className={`font-semibold ${textClass}`}>{stageLabel}</span>
           <span className="text-slate-300">·</span>
-          <span className="font-mono tabular-nums font-semibold text-[#041E4A]">
+          <span className="font-mono tabular-nums font-semibold text-[#07142B]">
             {journey.progressPercent}%
           </span>
         </div>
@@ -131,7 +131,7 @@ export function CaseJourneyIndicator({
         aria-valuenow={journey.progressPercent}
         aria-valuemin={0}
         aria-valuemax={100}
-        className={`h-2 w-full overflow-hidden rounded-full bg-[#DCE7F2] ${
+        className={`h-2 w-full overflow-hidden rounded-full bg-slate-200 ${
           celebrateRemoved
             ? 'animate-[frEmeraldHalo_950ms_cubic-bezier(0.16,1,0.3,1)]'
             : ''
@@ -169,8 +169,8 @@ export function CaseJourneyIndicator({
                     : isAttention
                       ? 'border-amber-200 bg-amber-50 text-amber-700'
                       : isCurrent
-                        ? 'border-[#0057B8]/30 bg-[#EFF7FC] text-[#0057B8]'
-                        : 'border-[#DCE7F2] bg-white text-slate-400'
+                        ? 'border-[#0B4EA2]/30 bg-[#EFF6FF] text-[#0B4EA2]'
+                        : 'border-slate-200/90 bg-white text-slate-400'
                 }`}
               >
                 {isCompleted ? (
@@ -186,7 +186,7 @@ export function CaseJourneyIndicator({
               <div className="min-w-0">
                 <div
                   className={`text-xs font-semibold truncate ${
-                    isCompleted || isCurrent || isAttention ? 'text-[#041E4A]' : 'text-slate-400'
+                    isCompleted || isCurrent || isAttention ? 'text-[#07142B]' : 'text-slate-400'
                   }`}
                 >
                   {milestoneCopy?.label || step.label}
