@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS `auth_codes` (
   `email` VARCHAR(191) NOT NULL,
   `code` VARCHAR(16) NOT NULL,
   `expires_at` BIGINT NOT NULL,
+  `failed_attempts` INT UNSIGNED NOT NULL DEFAULT 0,
   PRIMARY KEY (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

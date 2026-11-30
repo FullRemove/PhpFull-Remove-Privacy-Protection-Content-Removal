@@ -18,12 +18,19 @@ export function validateHostingerBundle(input) {
     'index.html',
     '.htaccess',
     'config.php',
+    'config.local.php.example',
     'schema.sql',
     'api/health.php',
+    'api/system/health.php',
     'api/kyc-file-download.php',
+    'api/billing-gammal-config.php',
+    'api/billing-gammal-checkout.php',
+    'api/billing-gammal-verify.php',
+    'api/gammal-webhook.php',
     'api/_lib/bootstrap.php',
     'api/_lib/audit.php',
     'api/_lib/domain.php',
+    'api/_lib/gammal.php',
     'api/_lib/.htaccess',
     'api/cron/watchlist-sweep.php',
     'api/staff/kyc-review.php',
@@ -82,8 +89,11 @@ export function validateHostingerBundle(input) {
   if (/^\s*RewriteBase\s+\/\s*$/im.test(input.htaccessContent)) {
     errors.push('.htaccess hardcodes "RewriteBase /" which breaks subdirectory/staging deploys');
   }
-  if (!/config\(\\\.local\)\?\\\.php|config\\\.php/.test(input.htaccessContent)) {
+  if (!/config\(\\\.local\)\?\\\.php(\(\\\.example\)\?)?|config\\\.php/.test(input.htaccessContent)) {
     errors.push('.htaccess does not deny direct access to config.php');
+  }
+  if (!/RewriteRule\s+\^api\/gammal-webhook\/\?\$\s+api\/gammal-webhook\.php/i.test(input.htaccessContent)) {
+    errors.push('.htaccess does not rewrite /api/gammal-webhook to api/gammal-webhook.php');
   }
 
   return {

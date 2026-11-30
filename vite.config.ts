@@ -30,8 +30,39 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,json,woff,woff2}'],
+          globIgnores: [
+            '**/vendor-pdf-*.js',
+            '**/vendor-d3-*.js',
+            '**/jspdf*.js',
+            '**/html2canvas*.js',
+            '**/purify*.js',
+            '**/index.es-*.js',
+            '**/caseReportPdf-*.js',
+            '**/AuditActivityChartSection-*.js',
+            '**/TakedownNoticeModal-*.js',
+            '**/PrintableCertificateModal-*.js',
+            '**/PlatformOpsPage-*.js',
+            '**/StaffPage-*.js',
+            '**/RealTimeActivityLog-*.js',
+            '**/FilePreviewModal-*.js',
+          ],
           navigateFallbackDenylist: [/^\/api\//, /^\/vault\//],
           runtimeCaching: [
+            {
+              urlPattern: ({ sameOrigin, url }) =>
+                sameOrigin && /^\/assets\/.*\.(?:js|css)$/i.test(url.pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'lazy-app-chunks-cache',
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -85,11 +116,35 @@ export default defineConfig(() => {
           }
           const phpBackendDir = path.resolve(CONFIG_DIR, 'php-backend');
           if (fs.existsSync(distDir) && fs.existsSync(phpBackendDir)) {
-            fs.cpSync(phpBackendDir, distDir, { recursive: true, force: true });
+            fs.cpSync(phpBackendDir, distDir, {
+              recursive: true,
+              force: true,
+              filter: (src) => path.basename(src) !== 'config.local.php',
+            });
           }
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-d3',
+                test: /node_modules[\\/]d3-/,
+                priority: 25,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(CONFIG_DIR, '.'),

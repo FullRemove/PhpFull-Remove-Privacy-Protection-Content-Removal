@@ -53,6 +53,14 @@ return [
     'ALLOW_DEMO_LOGIN' => true,
     'ALLOW_DEV_LOGIN_CODE' => true,
 
+    // Gammal Tech Payment Gateway (my.gammal.tech -> Edit Project)
+    'GAMMAL_PROJECT_ID' => '',
+    'GAMMAL_CURRENCY' => 'USD',
+    'GAMMAL_NO_FEES' => false,
+    'GAMMAL_VERIFY_URL' => 'https://api.gammal.tech/sdk/pay/link/verify.php',
+    'GAMMAL_PUBLIC_KEY_URL' => 'https://api.gammal.tech/api/token/public-key.php',
+    'GAMMAL_PUBLIC_KEY_PEM' => '',
+
     // Encrypted evidence vault directory (absolute path or relative to public_html)
     'VAULT_DIR' => __DIR__ . '/vault',
 ];

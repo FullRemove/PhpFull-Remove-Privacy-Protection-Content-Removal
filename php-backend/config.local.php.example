@@ -1,0 +1,52 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Full Remove — Production Overrides Template (Hostinger PHP 8+ & MySQL)
+ *
+ * DEPLOYMENT STEPS:
+ *   1. Copy this file to `public_html/config.local.php` on your Hostinger server
+ *      (never commit `config.local.php` or ship secrets inside your ZIP archive).
+ *   2. Fill in your Hostinger MySQL credentials, Hostinger SMTP mailbox password,
+ *      and a freshly generated 64-character random CRON_SECRET:
+ *        php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
+ *   3. Keep ALLOW_DEMO_LOGIN and ALLOW_DEV_LOGIN_CODE set to `false` in production.
+ *   4. Protected from HTTP requests by `.htaccess` and the direct-access guard below.
+ */
+
+if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === 'config.local.php') {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=utf-8');
+    exit('Direct access to config.local.php is forbidden.');
+}
+
+return [
+    // MySQL Database Credentials (Hostinger hPanel -> Databases -> Management)
+    'DB_HOST' => 'localhost',
+    'DB_PORT' => '3306',
+    'DB_NAME' => '',
+    'DB_USER' => '',
+    'DB_PASS' => '',
+
+    // Disable testing shortcuts in production
+    'ALLOW_DEMO_LOGIN' => false,
+    'ALLOW_DEV_LOGIN_CODE' => false,
+
+    // Hostinger Business Email SMTP (smtp.hostinger.com:465 over SSL/TLS)
+    'SMTP_HOST' => 'smtp.hostinger.com',
+    'SMTP_PORT' => 465,
+    'SMTP_SECURE' => true,
+    'SMTP_USER' => '',
+    'SMTP_PASS' => '',
+    'FROM_EMAIL' => '',
+
+    // Secret token protecting HTTP /api/cron/watchlist-sweep.php calls (64 hex chars recommended)
+    'CRON_SECRET' => '',
+
+    // Comma-separated staff emails alerted when monitored removed URLs reappear online
+    'ALERT_STAFF_EMAILS' => '',
+
+    // Gammal Tech Payment Project ID (from my.gammal.tech -> Fremove -> Project Details)
+    'GAMMAL_PROJECT_ID' => '',
+    'GAMMAL_CURRENCY' => 'USD',
+];

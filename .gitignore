@@ -9,3 +9,4 @@ coverage/
 .data/
 server.js
 hostinger-public_html.zip
+php-backend/config.local.php

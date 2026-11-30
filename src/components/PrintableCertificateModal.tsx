@@ -9,6 +9,9 @@ import {
   type ProtectionCase,
 } from '../lib/caseLogic';
 import { BrandLogoMark } from './BrandLogoMark';
+import { triggerCertificatePrint } from '../lib/downloadFile';
+
+export { triggerCertificatePrint };
 
 interface PrintableCertificateModalProps {
   caseItem?: ProtectionCase;
@@ -16,25 +19,7 @@ interface PrintableCertificateModalProps {
   user?: { name?: string; email?: string };
   lang: LangCode;
   onClose: () => void;
-  onDownloadPdf?: (caseItem: ProtectionCase) => void;
-}
-
-export function triggerCertificatePrint(): () => void {
-  document.body.classList.add('printing-certificate');
-  let cleaned = false;
-  const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
-    document.body.classList.remove('printing-certificate');
-    window.removeEventListener('afterprint', cleanup);
-  };
-  window.addEventListener('afterprint', cleanup);
-  const fallbackTimer = window.setTimeout(cleanup, 1200);
-  window.print();
-  return () => {
-    window.clearTimeout(fallbackTimer);
-    cleanup();
-  };
+  onDownloadPdf?: (caseItem: ProtectionCase) => void | Promise<void>;
 }
 
 export function PrintableCertificateModal({

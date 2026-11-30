@@ -3,7 +3,7 @@ IndexIgnore *
 DirectoryIndex index.html
 
 # Block direct web access to server configuration, SQL schema, vault keys, and internal files
-<FilesMatch "^(config(\.local)?\.php|schema\.sql|\.env.*|\.master\.key|composer\.(json|lock)|.*\.enc)$">
+<FilesMatch "^(config(\.local)?\.php(\.example)?|schema\.sql|\.env.*|\.master\.key|composer\.(json|lock)|.*\.enc)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
@@ -33,13 +33,17 @@ DirectoryIndex index.html
   RewriteCond %{HTTP:Authorization} .
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-  # Serve existing files, directories, and /api/*.php scripts directly
+  # Gammal Tech Payment Webhook (extensionless /api/gammal-webhook -> api/gammal-webhook.php)
+  RewriteRule ^api/gammal-webhook/?$ api/gammal-webhook.php [L,QSA]
+
+  # Serve existing files, directories, and /api/*.php scripts directly (including gammal-tech.html)
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
 
-  # Do not rewrite missing API scripts or static asset paths to index.html
+  # Do not rewrite missing API scripts, gammal-tech verification file, or static asset paths to index.html
   RewriteCond %{REQUEST_URI} !(?:^|/)api(?:/|$) [NC]
+  RewriteCond %{REQUEST_URI} !^/?gammal-tech\.html$ [NC]
   RewriteCond %{REQUEST_URI} !\.(?:js|mjs|css|map|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|json|php|enc)$ [NC]
 
   # React SPA client-side routing fallback

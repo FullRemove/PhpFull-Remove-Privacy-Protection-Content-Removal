@@ -80,6 +80,8 @@ $allReady = version_compare(PHP_VERSION, '8.0.0', '>=')
     && $schemaReady
     && $storageWritable;
 
+$posture = compute_security_posture();
+
 json_response([
     'ok' => $allReady,
     'status' => $allReady ? 'healthy' : 'degraded',
@@ -88,6 +90,7 @@ json_response([
     'php_supported' => version_compare(PHP_VERSION, '8.0.0', '>='),
     'extensions' => $extensions,
     'config_configured' => $configConfigured,
+    'config_local_present' => $posture['config_local_present'],
     'db_connected' => $dbConnected,
     'schema_ready' => $schemaReady,
     'missing_tables' => $missingTables,
@@ -95,8 +98,11 @@ json_response([
     'storage_writable' => $storageWritable,
     'cipher_ready' => $cipherReady,
     'htaccess_present' => $htaccessPresent,
-    'smtp_configured' => is_smtp_configured(),
-    'demo_login_enabled' => (bool) cfg('ALLOW_DEMO_LOGIN', true),
+    'smtp_configured' => $posture['smtp_configured'],
+    'cron_secret_configured' => $posture['cron_secret_configured'],
+    'demo_login_enabled' => $posture['demo_login_enabled'],
+    'dev_login_code_enabled' => $posture['dev_login_code_enabled'],
+    'security_posture' => $posture,
     'realtime_mode' => 'polling',
     'total_cases' => $totalCases,
     'hint' => $allReady ? null : ($dbHint ?? (!$schemaReady ? 'Import schema.sql into your Hostinger MySQL database.' : (!$storageWritable ? 'Ensure public_html/vault/ has 755 permissions.' : null))),

@@ -959,3 +959,75 @@ function check_url_availability_safe(string $rawUrl): array
         'diagnostic_note' => $note,
     ];
 }
+
+function ensure_auth_codes_attempt_column(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM `auth_codes` LIKE 'failed_attempts'")->fetch();
+        if (!$col) {
+            $pdo->exec('ALTER TABLE `auth_codes` ADD COLUMN `failed_attempts` INT UNSIGNED NOT NULL DEFAULT 0');
+        }
+    } catch (Throwable) {
+        // Safe no-op if schema lacks permission to inspect/alter at runtime
+    }
+}
+
+function is_production_host(): bool
+{
+    $host = strtolower(trim((string) ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '')));
+    if ($host === '') {
+        return false;
+    }
+    $hostOnly = explode(':', $host)[0];
+    if ($hostOnly === 'localhost' || $hostOnly === '127.0.0.1' || $hostOnly === '::1') {
+        return false;
+    }
+    if (str_ends_with($hostOnly, '.local') || str_ends_with($hostOnly, '.test')) {
+        return false;
+    }
+    return true;
+}
+
+function compute_security_posture(): array
+{
+    $baseDir = dirname(__DIR__, 2);
+    $demoLoginEnabled = (bool) cfg('ALLOW_DEMO_LOGIN', true);
+    $devLoginCodeEnabled = (bool) cfg('ALLOW_DEV_LOGIN_CODE', true);
+    $smtpConfigured = is_smtp_configured();
+    $cronSecretConfigured = trim((string) cfg('CRON_SECRET', '')) !== '';
+    $configLocalPresent = is_file($baseDir . '/config.local.php');
+    $isProdEnv = is_production_host();
+
+    $alerts = [];
+    if ($demoLoginEnabled) {
+        $alerts[] = 'demo_login_active';
+    }
+    if ($devLoginCodeEnabled) {
+        $alerts[] = 'dev_login_code_active';
+    }
+    if (!$smtpConfigured) {
+        $alerts[] = 'smtp_unconfigured';
+    }
+    if (!$cronSecretConfigured) {
+        $alerts[] = 'cron_secret_missing';
+    }
+
+    return [
+        'runtime' => 'php-mysql',
+        'is_production_env' => $isProdEnv,
+        'demo_login_enabled' => $demoLoginEnabled,
+        'dev_login_code_enabled' => $devLoginCodeEnabled,
+        'smtp_configured' => $smtpConfigured,
+        'cron_secret_configured' => $cronSecretConfigured,
+        'config_local_present' => $configLocalPresent,
+        'alerts' => $alerts,
+        'needs_attention' => count($alerts) > 0,
+        'critical_production_warning' => $isProdEnv && ($demoLoginEnabled || $devLoginCodeEnabled),
+    ];
+}
+

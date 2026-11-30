@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowUpRight,
   Briefcase,
@@ -46,13 +46,18 @@ import {
   type StaffAuditEntryRecord,
   type StaffQueueStatusFilter,
 } from '../lib/caseLogic';
-import { generateSingleCaseCertificatePdfBlob, triggerBlobDownload } from '../lib/caseReportPdf';
-import { AuditActivityChartSection } from './AuditActivityChartSection';
+import { triggerBlobDownload } from '../lib/downloadFile';
 import { BrandLogoMark } from './BrandLogoMark';
 import { PortalLanguageSwitcher } from './PortalLanguageSwitcher';
 import { PWAInstallButton } from './PWAInstallButton';
 import { QuickJumpModal } from './QuickJumpModal';
-import { TakedownNoticeModal } from './TakedownNoticeModal';
+
+const AuditActivityChartSection = lazy(() =>
+  import('./AuditActivityChartSection').then((m) => ({ default: m.AuditActivityChartSection }))
+);
+const TakedownNoticeModal = lazy(() =>
+  import('./TakedownNoticeModal').then((m) => ({ default: m.TakedownNoticeModal }))
+);
 
 interface StaffPageProps {
   onNavigate: (path: string) => void;
@@ -375,14 +380,19 @@ export function StaffPage({
     }
   };
 
-  const handleDownloadCaseCertificate = (c: ProtectionCase) => {
-    const cert = buildSingleCaseCertificateData(c);
-    const blob = generateSingleCaseCertificatePdfBlob(cert);
-    triggerBlobDownload(blob, `full-remove-certificate-${c.case_number}.pdf`);
-    setBanner({
-      kind: 'success',
-      text: t.enhancements.certificate.toastDownloaded(c.case_number),
-    });
+  const handleDownloadCaseCertificate = async (c: ProtectionCase) => {
+    try {
+      const cert = buildSingleCaseCertificateData(c);
+      const { generateSingleCaseCertificatePdfBlob } = await import('../lib/caseReportPdf');
+      const blob = await generateSingleCaseCertificatePdfBlob(cert);
+      triggerBlobDownload(blob, `full-remove-certificate-${c.case_number}.pdf`);
+      setBanner({
+        kind: 'success',
+        text: t.enhancements.certificate.toastDownloaded(c.case_number),
+      });
+    } catch {
+      setBanner({ kind: 'error', text: t.staff.loadError });
+    }
   };
 
   const handleSignOut = async () => {
@@ -840,19 +850,27 @@ export function StaffPage({
 
                 {tab === 'cases' && (
                   <div className="space-y-6">
-                    <AuditActivityChartSection
-                      days={auditDays}
-                      summary={auditSummary}
-                      entries={auditEntries}
-                      actorDisplayNames={auditActorDisplayNames}
-                      categories={auditCategories}
-                      selectedCategory={auditCategory}
-                      onChangeCategory={setAuditCategory}
-                      loading={auditLoading}
-                      error={auditError}
-                      onRefresh={() => loadAuditActivity(auditCategory)}
-                      labels={t.staff.auditActivity}
-                    />
+                    <Suspense
+                      fallback={
+                        <div className="rounded-2xl border border-slate-200/90 bg-white p-6 text-xs text-slate-500 shadow-xs">
+                          {t.staff.auditActivity.loading}
+                        </div>
+                      }
+                    >
+                      <AuditActivityChartSection
+                        days={auditDays}
+                        summary={auditSummary}
+                        entries={auditEntries}
+                        actorDisplayNames={auditActorDisplayNames}
+                        categories={auditCategories}
+                        selectedCategory={auditCategory}
+                        onChangeCategory={setAuditCategory}
+                        loading={auditLoading}
+                        error={auditError}
+                        onRefresh={() => loadAuditActivity(auditCategory)}
+                        labels={t.staff.auditActivity}
+                      />
+                    </Suspense>
 
                     <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs shadow-xs">
@@ -1807,36 +1825,38 @@ export function StaffPage({
       )}
 
       {selectedCase && noticeModalOpen && (
-        <TakedownNoticeModal
-          lang={lang}
-          caseItem={selectedCase}
-          onClose={() => setNoticeModalOpen(false)}
-          onRecordSubmission={async ({
-            platform,
-            submission_channel,
-            external_reference,
-            response_summary,
-          }) => {
-            const res = await authFetch(`/api/staff/case-submissions.php?id=${encodeURIComponent(selectedCase.id)}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                platform,
-                submission_channel,
-                status: 'submitted',
-                external_reference,
-                response_summary,
-              }),
-            });
-            if (res.ok) {
-              setBanner({
-                kind: 'success',
-                text: t.staff.caseModal.noticeRecorded(selectedCase.case_number),
+        <Suspense fallback={null}>
+          <TakedownNoticeModal
+            lang={lang}
+            caseItem={selectedCase}
+            onClose={() => setNoticeModalOpen(false)}
+            onRecordSubmission={async ({
+              platform,
+              submission_channel,
+              external_reference,
+              response_summary,
+            }) => {
+              const res = await authFetch(`/api/staff/case-submissions.php?id=${encodeURIComponent(selectedCase.id)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  platform,
+                  submission_channel,
+                  status: 'submitted',
+                  external_reference,
+                  response_summary,
+                }),
               });
-              await loadData();
-            }
-          }}
-        />
+              if (res.ok) {
+                setBanner({
+                  kind: 'success',
+                  text: t.staff.caseModal.noticeRecorded(selectedCase.case_number),
+                });
+                await loadData();
+              }
+            }}
+          />
+        </Suspense>
       )}
       <QuickJumpModal
         open={quickJumpOpen}

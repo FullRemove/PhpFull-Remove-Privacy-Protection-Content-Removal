@@ -1,11 +1,14 @@
-import { jsPDF } from 'jspdf';
 import {
   formatTimelineTimestampUtc,
   type CaseReportDocument,
   type SingleCaseCertificateData,
 } from './caseLogic';
+import { triggerBlobDownload } from './downloadFile';
 
-export function generateCaseReportPdfBlob(docData: CaseReportDocument): Blob {
+export { triggerBlobDownload };
+
+export async function generateCaseReportPdfBlob(docData: CaseReportDocument): Promise<Blob> {
+  const { jsPDF } = await import('jspdf');
   const pdf = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -299,18 +302,10 @@ export function generateCaseReportPdfBlob(docData: CaseReportDocument): Blob {
   return pdf.output('blob');
 }
 
-export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export function generateSingleCaseCertificatePdfBlob(cert: SingleCaseCertificateData): Blob {
+export async function generateSingleCaseCertificatePdfBlob(
+  cert: SingleCaseCertificateData
+): Promise<Blob> {
+  const { jsPDF } = await import('jspdf');
   const pdf = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',

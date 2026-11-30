@@ -267,6 +267,39 @@ export interface PortalCopy {
       printBtn: string;
       cardSuccess: (ref: string, invNum: string) => string;
       manualSuccess: (ref: string) => string;
+      gammalTitle: string;
+      gammalBadge: string;
+      gammalDesc: string;
+      gammalPayBtn: string;
+      gammalRedirecting: string;
+      gammalNotConfiguredNote: string;
+      gammalProjectLabel: string;
+      gammalCurrencyLabel: string;
+      gammalPublicKeyLabel: string;
+      gammalKeyReady: string;
+      gammalKeyViaUrl: string;
+      gammalNotSet: string;
+      gammalAmountLabel: string;
+      gammalViewKeyBtn: string;
+      gammalHideKeyBtn: string;
+    };
+    paymentSuccessPage: {
+      verifyingTitle: string;
+      verifyingSubtitle: string;
+      verifiedTitle: string;
+      verifiedSubtitle: string;
+      alreadyProcessedNote: string;
+      failedTitle: string;
+      missingTokenNote: string;
+      authRequiredTitle: string;
+      authRequiredBody: string;
+      signInBtn: string;
+      retryVerifyBtn: string;
+      returnWorkspaceBtn: string;
+      invoiceLabel: string;
+      txnLabel: string;
+      amountLabel: string;
+      statusLabel: string;
     };
     supportTab: {
       formTitle: string;
@@ -529,6 +562,44 @@ export interface PortalCopy {
       support: { label: string; sub: string };
       requests: { label: string; sub: string };
       inquiries: { label: string; sub: string };
+    };
+    securityPosture: {
+      criticalBadge: string;
+      advisoryBadge: string;
+      criticalTitle: string;
+      advisoryTitle: string;
+      criticalSubtitle: string;
+      advisorySubtitle: string;
+      configHint: string;
+      alerts: {
+        demo_login_active: string;
+        dev_login_code_active: string;
+        smtp_unconfigured: string;
+        cron_secret_missing: string;
+      };
+      chips: {
+        demoActive: string;
+        devCodeActive: string;
+        smtpMissing: string;
+        cronMissing: string;
+      };
+    };
+    gammalSetup: {
+      title: string;
+      subtitle: string;
+      configuredBadge: string;
+      pendingBadge: string;
+      projectNameLabel: string;
+      publicNameLabel: string;
+      domainsLabel: string;
+      verificationFileLabel: string;
+      loginCallbackLabel: string;
+      paymentCallbackLabel: string;
+      webhookLabel: string;
+      copyBtn: string;
+      copiedBtn: string;
+      uploadHint: string;
+      envHint: string;
     };
     broadcast: {
       title: string;
@@ -1278,6 +1349,43 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         printBtn: 'Print receipt',
         cardSuccess: (ref, invNum) => `Payment confirmed (${ref}) — ${invNum} is now paid.`,
         manualSuccess: (ref) => `Receipt ${ref} sent to our team for confirmation.`,
+        gammalTitle: 'Pay via Gammal Tech Pay',
+        gammalBadge: 'RS256 Verified · USD / Card / Wallet',
+        gammalDesc:
+          'Complete checkout securely on Gammal Tech’s hosted gateway and return automatically for cryptographic receipt verification.',
+        gammalPayBtn: 'Pay online with Gammal Tech',
+        gammalRedirecting: 'Opening Gammal Tech checkout...',
+        gammalNotConfiguredNote:
+          'Gateway awaiting GAMMAL_PROJECT_ID configuration in Hostinger config.local.php.',
+        gammalProjectLabel: 'Project ID',
+        gammalCurrencyLabel: 'Currency',
+        gammalPublicKeyLabel: 'Public Key',
+        gammalKeyReady: 'RS256 PEM Ready',
+        gammalKeyViaUrl: 'Verified via endpoint',
+        gammalNotSet: 'Not set',
+        gammalAmountLabel: 'Invoice Total',
+        gammalViewKeyBtn: 'View public key',
+        gammalHideKeyBtn: 'Hide public key',
+      },
+      paymentSuccessPage: {
+        verifyingTitle: 'Verifying your Gammal Tech payment',
+        verifyingSubtitle: 'Checking the cryptographic payment token with Gammal Tech servers...',
+        verifiedTitle: 'Payment verified & invoice settled',
+        verifiedSubtitle: 'Your invoice has been marked paid and your case queue is updated.',
+        alreadyProcessedNote: 'This transaction was already verified and settled previously.',
+        failedTitle: 'Payment verification incomplete',
+        missingTokenNote:
+          'No payment_token was found in the return URL. Complete payment from Billing in your Workspace.',
+        authRequiredTitle: 'Sign in to attach this verified payment',
+        authRequiredBody:
+          'Your payment token is preserved safely. Sign in to confirm ownership and credit the invoice in your workspace.',
+        signInBtn: 'Sign in & verify payment',
+        retryVerifyBtn: 'Verify again',
+        returnWorkspaceBtn: 'Return to Workspace Billing',
+        invoiceLabel: 'Invoice',
+        txnLabel: 'Transaction ID',
+        amountLabel: 'Settled amount',
+        statusLabel: 'Gateway status',
       },
       supportTab: {
         formTitle: 'Ask our team for help',
@@ -1603,6 +1711,52 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         support: { label: 'Support queue', sub: 'Open / total help requests' },
         requests: { label: 'Privacy requests', sub: 'Data download & delete requests' },
         inquiries: { label: 'Website messages', sub: 'New messages from the homepage' },
+      },
+      securityPosture: {
+        criticalBadge: 'Action Required · Production Host',
+        advisoryBadge: 'Launch Hardening Checklist',
+        criticalTitle: 'Demo or preview login shortcuts are still active in production',
+        advisoryTitle: 'Production configuration hardening pending before go-live',
+        criticalSubtitle:
+          'Disable demo login and in-browser code previews in config.local.php (or environment variables) immediately so unauthenticated visitors cannot sign into demo accounts.',
+        advisorySubtitle:
+          'Demo and preview helpers are convenient locally, but must be turned off before deploying to Hostinger alongside Hostinger SMTP and a strong CRON_SECRET.',
+        configHint:
+          'Copy php-backend/config.local.php.example to config.local.php on Hostinger with ALLOW_DEMO_LOGIN = false, ALLOW_DEV_LOGIN_CODE = false, smtp.hostinger.com:465, and a random CRON_SECRET.',
+        alerts: {
+          demo_login_active: 'One-click Demo Sign-In buttons (ALLOW_DEMO_LOGIN) are currently enabled.',
+          dev_login_code_active:
+            'In-response verification code preview (ALLOW_DEV_LOGIN_CODE) is currently enabled.',
+          smtp_unconfigured: 'Outbound SMTP mail credentials are not configured yet.',
+          cron_secret_missing:
+            'CRON_SECRET is empty — automated watchlist sweep HTTP cron triggers remain locked.',
+        },
+        chips: {
+          demoActive: 'Demo Login: ON',
+          devCodeActive: 'Dev Code Preview: ON',
+          smtpMissing: 'SMTP: Not Configured',
+          cronMissing: 'CRON_SECRET: Missing',
+        },
+      },
+      gammalSetup: {
+        title: 'Gammal Tech Payment Gateway Form Values',
+        subtitle:
+          'Copy these exact values into your project settings on my.gammal.tech -> Edit Project -> Payments.',
+        configuredBadge: 'Gateway Ready',
+        pendingBadge: 'Project ID Needed',
+        projectNameLabel: 'Project Name / Public Project Name',
+        publicNameLabel: 'Public Project Name',
+        domainsLabel: 'Allowed Domains',
+        verificationFileLabel: 'Domain Verification File Path',
+        loginCallbackLabel: 'Login Callback URL',
+        paymentCallbackLabel: 'Payment Callback URL *',
+        webhookLabel: 'Webhook URL (RS256 Signed JWT)',
+        copyBtn: 'Copy',
+        copiedBtn: 'Copied',
+        uploadHint:
+          'Upload the downloaded gammal-tech.html directly into public_html/ before clicking "Save & Verify" on Gammal Tech.',
+        envHint:
+          'Add your Gammal Project ID as GAMMAL_PROJECT_ID in config.local.php (or .env) so checkout redirects activate.',
       },
       broadcast: {
         title: 'Send an alert to clients',
@@ -2423,6 +2577,43 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         printBtn: 'طباعة الإيصال',
         cardSuccess: (ref, invNum) => `تم تأكيد الدفع (${ref}) — الفاتورة ${invNum} مدفوعة الآن.`,
         manualSuccess: (ref) => `تم إرسال الإيصال ${ref} للمراجعة والتأكيد.`,
+        gammalTitle: 'الدفع الإلكتروني عبر Gammal Tech',
+        gammalBadge: 'تحقق RS256 · USD / بطاقة / محفظة',
+        gammalDesc:
+          'أكمل الدفع بأمان عبر بوابة Gammal Tech الرسمية ليتم توثيق الفاتورة تلقائياً فور العودة.',
+        gammalPayBtn: 'ادفع الآن عبر Gammal Tech',
+        gammalRedirecting: 'جارٍ التحويل إلى بوابة Gammal Tech...',
+        gammalNotConfiguredNote:
+          'البوابة بانتظار إضافة GAMMAL_PROJECT_ID في ملف config.local.php على الاستضافة.',
+        gammalProjectLabel: 'معرّف المشروع',
+        gammalCurrencyLabel: 'العملة',
+        gammalPublicKeyLabel: 'المفتاح العام',
+        gammalKeyReady: 'مفتاح RS256 جاهز',
+        gammalKeyViaUrl: 'التحقق عبر الرابط',
+        gammalNotSet: 'غير مضبوط',
+        gammalAmountLabel: 'قيمة الفاتورة',
+        gammalViewKeyBtn: 'عرض المفتاح العام',
+        gammalHideKeyBtn: 'إخفاء المفتاح العام',
+      },
+      paymentSuccessPage: {
+        verifyingTitle: 'جارٍ التحقق من عملية الدفع عبر Gammal Tech',
+        verifyingSubtitle: 'يتم فحص التوقيع الرقمي لرمز الدفع مع خوادم Gammal Tech...',
+        verifiedTitle: 'تم توثيق الدفع وسداد الفاتورة',
+        verifiedSubtitle: 'تم تسجيل الفاتورة كمدفوعة وتحديث أولوية الحالة الخاصة بك.',
+        alreadyProcessedNote: 'تم التحقق من هذه المعاملة وتسويتها مسبقاً.',
+        failedTitle: 'تعذّر إكمال التحقق من الدفع',
+        missingTokenNote:
+          'لم يتم العثور على payment_token في الرابط. يرجى إتمام الدفع من قسم المدفوعات في مساحتك.',
+        authRequiredTitle: 'سجّل الدخول لربط عملية الدفع بحسابك',
+        authRequiredBody:
+          'تم حفظ رمز الدفع بأمان. يرجى تسجيل الدخول لتأكيد ملكية الفاتورة واعتماد السداد.',
+        signInBtn: 'تسجيل الدخول وتأكيد الدفع',
+        retryVerifyBtn: 'إعادة التحقق',
+        returnWorkspaceBtn: 'العودة إلى مدفوعات المساحة',
+        invoiceLabel: 'الفاتورة',
+        txnLabel: 'رقم المعاملة',
+        amountLabel: 'المبلغ المدفوع',
+        statusLabel: 'حالة البوابة',
       },
       supportTab: {
         formTitle: 'اسأل فريق الدعم',
@@ -2748,6 +2939,52 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         support: { label: 'قائمة الدعم', sub: 'طلبات مفتوحة / الإجمالي' },
         requests: { label: 'طلبات الخصوصية', sub: 'طلبات تنزيل أو حذف البيانات' },
         inquiries: { label: 'رسائل الموقع', sub: 'رسائل جديدة من الصفحة الرئيسية' },
+      },
+      securityPosture: {
+        criticalBadge: 'إجراء عاجل · بيئة الإنتاج',
+        advisoryBadge: 'قائمة تأمين ما قبل الإطلاق',
+        criticalTitle: 'تسجيل الدخول التجريبي أو كود المعاينة لا يزال مفعلاً في الإنتاج',
+        advisoryTitle: 'إعدادات الأمان مطلوبة قبل النشر الفعلي على الاستضافة',
+        criticalSubtitle:
+          'قم بتعطيل الدخول التجريبي ومعاينة الرمز في ملف config.local.php (أو متغيرات البيئة) فوراً لمنع الوصول غير المصرح به لحسابات التجربة.',
+        advisorySubtitle:
+          'خيارات التجربة مفيدة محلياً، لكن يجب تعطيلها قبل الرفع على Hostinger مع ضبط بريد SMTP ومفتاح CRON_SECRET قوي.',
+        configHint:
+          'انسخ php-backend/config.local.php.example إلى config.local.php على Hostinger مع تعيين ALLOW_DEMO_LOGIN = false و ALLOW_DEV_LOGIN_CODE = false وإعداد smtp.hostinger.com:465 ومفتاح CRON_SECRET.',
+        alerts: {
+          demo_login_active: 'تسجيل الدخول التجريبي بنقرة واحدة (ALLOW_DEMO_LOGIN) مفعّل حالياً.',
+          dev_login_code_active:
+            'عرض رمز التحقق مباشرة في الاستجابة (ALLOW_DEV_LOGIN_CODE) مفعّل حالياً.',
+          smtp_unconfigured: 'بيانات خادم البريد SMTP غير مكتملة بعد.',
+          cron_secret_missing:
+            'مفتاح CRON_SECRET فارغ — تشغيل فحص المراقبة التلقائي عبر HTTP مقفول حالياً.',
+        },
+        chips: {
+          demoActive: 'الدخول التجريبي: مفعّل',
+          devCodeActive: 'معاينة الرمز: مفعّل',
+          smtpMissing: 'البريد SMTP: غير مضبوط',
+          cronMissing: 'CRON_SECRET: مفقود',
+        },
+      },
+      gammalSetup: {
+        title: 'بيانات إعداد بوابة الدفع Gammal Tech',
+        subtitle:
+          'انسخ هذه القيم بالضبط في لوحة my.gammal.tech -> Edit Project -> Payments.',
+        configuredBadge: 'البوابة جاهزة',
+        pendingBadge: 'بانتظار Project ID',
+        projectNameLabel: 'اسم المشروع / الاسم العام',
+        publicNameLabel: 'الاسم العام للمشروع',
+        domainsLabel: 'النطاقات المسموحة (Allowed Domains)',
+        verificationFileLabel: 'مسار ملف إثبات الملكية',
+        loginCallbackLabel: 'Login Callback URL',
+        paymentCallbackLabel: 'Payment Callback URL *',
+        webhookLabel: 'Webhook URL (توقيع RS256)',
+        copyBtn: 'نسخ',
+        copiedBtn: 'تم النسخ',
+        uploadHint:
+          'ارفع ملف gammal-tech.html مباشرة داخل مجلد public_html قبل الضغط على "Save & Verify".',
+        envHint:
+          'أضف معرف المشروع في GAMMAL_PROJECT_ID داخل config.local.php لتفعيل زر الدفع المباشر.',
       },
       broadcast: {
         title: 'إرسال تنبيه للعملاء',
@@ -3568,6 +3805,43 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         printBtn: 'چاپکردنی پسوڵە',
         cardSuccess: (ref, invNum) => `پارەدان پەسەندکرا (${ref}) — ${invNum} ئێستا دراوە.`,
         manualSuccess: (ref) => `پسوڵەی ${ref} بۆ تیمی پێداچوونەوە نێردرا.`,
+        gammalTitle: 'پارەدان بە Gammal Tech Pay',
+        gammalBadge: 'پشتڕاستکراوەی RS256 · USD / کارت / جزدان',
+        gammalDesc:
+          'پارەدان بە شێوەیەکی پارێزراو لە دەروازەی Gammal Tech تەواو بکە و بە شێوەی خۆکار پسوڵەکەت پشتڕاست دەکرێتەوە.',
+        gammalPayBtn: 'پارەدانی ئۆنلاین بە Gammal Tech',
+        gammalRedirecting: 'دەروازەی Gammal Tech دەکرێتەوە...',
+        gammalNotConfiguredNote:
+          'دەروازە چاوەڕوانی زیادکردنی GAMMAL_PROJECT_ID دەکات لە پەڕگەی config.local.php.',
+        gammalProjectLabel: 'ناسنامەی پڕۆژە',
+        gammalCurrencyLabel: 'دراو',
+        gammalPublicKeyLabel: 'کلیلی گشتی',
+        gammalKeyReady: 'کلیلی RS256 ئامادەیە',
+        gammalKeyViaUrl: 'پشتڕاستکردنەوە لە ڕێگەی بەستەر',
+        gammalNotSet: 'دانەنراوە',
+        gammalAmountLabel: 'بڕی پسوڵە',
+        gammalViewKeyBtn: 'پیشاندانی کلیلی گشتی',
+        gammalHideKeyBtn: 'شاردنەوەی کلیلی گشتی',
+      },
+      paymentSuccessPage: {
+        verifyingTitle: 'پارەدانی Gammal Tech پشتڕاست دەکرێتەوە',
+        verifyingSubtitle: 'پشکنینی واژۆی نهێنی کۆدی پارەدان لەگەڵ سێرڤەرەکانی Gammal Tech...',
+        verifiedTitle: 'پارەدان پشتڕاستکرایەوە و پسوڵە درا',
+        verifiedSubtitle: 'پسوڵەکەت وەک دراو تۆمارکرا و کەیسەکەت لە پێشینە دانرا.',
+        alreadyProcessedNote: 'ئەم مامەڵەیە پێشتر پشتڕاست کراوەتەوە و جێگیر کراوە.',
+        failedTitle: 'پشتڕاستکردنەوەی پارەدان تەواو نەبوو',
+        missingTokenNote:
+          'هیچ payment_token لە لینکەکەدا نەدۆزرایەوە. تکایە لە بەشی پارەدانەوە دەستپێبکەرەوە.',
+        authRequiredTitle: 'چوونەژوورەوە بکە بۆ تۆمارکردنی ئەم پارەدانە',
+        authRequiredBody:
+          'کۆدی پارەدانەکەت پارێزراوە. تکایە بچۆ ژوورەوە بۆ پشتڕاستکردنەوەی خاوەندارێتی پسوڵە.',
+        signInBtn: 'چوونەژوورەوە و پشتڕاستکردنەوە',
+        retryVerifyBtn: 'دووبارە پشکنینەوە',
+        returnWorkspaceBtn: 'گەڕانەوە بۆ بەشی پارەدان',
+        invoiceLabel: 'پسوڵە',
+        txnLabel: 'ژمارەی مامەڵە',
+        amountLabel: 'بڕی دراو',
+        statusLabel: 'دۆخی دەروازە',
       },
       supportTab: {
         formTitle: 'پرسیار لە تیمەکەمان بکە',
@@ -3893,6 +4167,50 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         support: { label: 'لیستی هاوکاری', sub: 'کراوە / کۆی داواکارییەکان' },
         requests: { label: 'داواکاری نهێنی', sub: 'داواکاری داگرتن یان سڕینەوە' },
         inquiries: { label: 'نامەکانی ماڵپەڕ', sub: 'نامە نوێیەکانی سەرەکی' },
+      },
+      securityPosture: {
+        criticalBadge: 'کرداری خێرا پێویستە · ژینگەی فەرمی',
+        advisoryBadge: 'پشکنینی ئاسایشی پێش بڵاوکردنەوە',
+        criticalTitle: 'چوونەژوورەوەی تاقیکاری یان کۆدی پێشبینین هێشتا لە ژینگەی فەرمیدا چالاکە',
+        advisoryTitle: 'پێش بڵاوکردنەوە لە Hostinger ڕێکخستنەکانی ئاسایش توند بکە',
+        criticalSubtitle:
+          'دەستبەجێ ALLOW_DEMO_LOGIN و ALLOW_DEV_LOGIN_CODE لە config.local.php ناچالاک بکە بۆ ڕێگری لە چوونەژوورەوەی بێ مۆڵەت.',
+        advisorySubtitle:
+          'دۆخی تاقیکاری بۆ پەرەپێدان گونجاوە، بەڵام پێش بڵاوکردنەوە لە Hostinger دەبێت لەگەڵ SMTP و CRON_SECRET ناچالاک بکرێن.',
+        configHint:
+          'پەڕگەی php-backend/config.local.php.example کۆپی بکە بۆ config.local.php لە Hostinger بە ALLOW_DEMO_LOGIN = false و ALLOW_DEV_LOGIN_CODE = false و smtp.hostinger.com:465 و CRON_SECRET.',
+        alerts: {
+          demo_login_active: 'چوونەژوورەوەی تاقیکاری (ALLOW_DEMO_LOGIN) ئێستا چالاکە.',
+          dev_login_code_active: 'پیشاندانی کۆدی پشکنین لە وەڵامدا (ALLOW_DEV_LOGIN_CODE) ئێستا چالاکە.',
+          smtp_unconfigured: 'ڕێکخستنی ئیمەیڵی SMTP هێشتا دانەنراوە.',
+          cron_secret_missing: 'کلیلی CRON_SECRET بەتاڵە — کارپێکردنی خۆکاری چاودێری ڕاگیراوە.',
+        },
+        chips: {
+          demoActive: 'چوونەژوورەوەی تاقیکاری: چالاکە',
+          devCodeActive: 'کۆدی پێشبینین: چالاکە',
+          smtpMissing: 'SMTP: دانەنراوە',
+          cronMissing: 'CRON_SECRET: نییە',
+        },
+      },
+      gammalSetup: {
+        title: 'زانیارییەکانی ڕێکخستنی Gammal Tech Payment',
+        subtitle:
+          'ئەم نرخانە ڕێک لە پنێڵی my.gammal.tech -> Edit Project -> Payments دابنێ.',
+        configuredBadge: 'دەروازە ئامادەیە',
+        pendingBadge: 'Project ID پێویستە',
+        projectNameLabel: 'ناوی پڕۆژە / ناوی گشتی',
+        publicNameLabel: 'ناوی گشتی پڕۆژە',
+        domainsLabel: 'دۆمەینە ڕێگەپێدراوەکان (Allowed Domains)',
+        verificationFileLabel: 'شوێنی پەڕگەی پشتڕاستکردنەوە',
+        loginCallbackLabel: 'Login Callback URL',
+        paymentCallbackLabel: 'Payment Callback URL *',
+        webhookLabel: 'Webhook URL (واژۆی RS256)',
+        copyBtn: 'کۆپی',
+        copiedBtn: 'کۆپی کرا',
+        uploadHint:
+          'پەڕگەی gammal-tech.html ڕاستەوخۆ باربکە ناو public_html پێش ئەوەی کلیک لە "Save & Verify" بکەیت.',
+        envHint:
+          'ناسنامەی پڕۆژەکەت وەک GAMMAL_PROJECT_ID لە config.local.php زیاد بکە.',
       },
       broadcast: {
         title: 'ناردنی ئاگاداری بۆ بەکارهێنەران',
@@ -4455,6 +4773,9 @@ export function translateActivitySummary(action: string, fallback: string, lang:
     payment_approved: 'تم اعتماد الدفع',
     payment_rejected: 'تم رفض الدفع',
     instant_card_paid: 'تم الدفع الفوري بالبطاقة',
+    gammal_checkout_initiated: 'بدء الدفع عبر Gammal Tech',
+    payment_gammal_settled: 'تم تأكيد الدفع عبر Gammal Tech',
+    payment_gammal_webhook_settled: 'تم تأكيد الدفع تلقائياً (Webhook Gammal)',
     broadcast_notice: 'تم إرسال تنبيه للعملاء',
     inquiry_submitted: 'رسالة جديدة من الموقع',
     inquiry_converted: 'تم تحويل رسالة إلى حالة',
@@ -4481,6 +4802,9 @@ export function translateActivitySummary(action: string, fallback: string, lang:
     payment_approved: 'پارەدان پەسەندکرا',
     payment_rejected: 'پارەدان ڕەتکرایەوە',
     instant_card_paid: 'پارەدانی خێرا بە کارت',
+    gammal_checkout_initiated: 'پارەدانی Gammal Tech دەستیپێکرد',
+    payment_gammal_settled: 'پارەدان بە Gammal Tech پشتڕاستکرایەوە',
+    payment_gammal_webhook_settled: 'پارەدان بە خۆکار پشتڕاستکرایەوە (Webhook)',
     broadcast_notice: 'ئاگاداری بۆ بەکارهێنەران نێردرا',
     inquiry_submitted: 'نامەی نوێ لە ماڵپەڕەوە',
     inquiry_converted: 'نامە کرایە کەیسی چالاک',

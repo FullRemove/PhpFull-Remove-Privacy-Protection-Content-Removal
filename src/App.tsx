@@ -1,15 +1,88 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { SITE_TRANSLATIONS, type LangCode } from './data/translations';
-import { PORTAL_TRANSLATIONS } from './data/portalTranslations';
+import { BrandLogoMark } from './components/BrandLogoMark';
 import { LandingPage } from './components/LandingPage';
-import { LoginPage } from './components/LoginPage';
-import { WorkspacePage } from './components/WorkspacePage';
-import { StaffPage } from './components/StaffPage';
-import { PlatformOpsPage } from './components/PlatformOpsPage';
-import { LegalPage } from './components/LegalPage';
-import { PublicVerifyPage } from './components/PublicVerifyPage';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
+
+const LoginPage = lazy(() =>
+  import('./components/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const WorkspacePage = lazy(() =>
+  import('./components/WorkspacePage').then((m) => ({ default: m.WorkspacePage }))
+);
+const StaffPage = lazy(() =>
+  import('./components/StaffPage').then((m) => ({ default: m.StaffPage }))
+);
+const PlatformOpsPage = lazy(() =>
+  import('./components/PlatformOpsPage').then((m) => ({ default: m.PlatformOpsPage }))
+);
+const PublicVerifyPage = lazy(() =>
+  import('./components/PublicVerifyPage').then((m) => ({ default: m.PublicVerifyPage }))
+);
+const LegalPage = lazy(() =>
+  import('./components/LegalPage').then((m) => ({ default: m.LegalPage }))
+);
+const PaymentSuccessPage = lazy(() =>
+  import('./components/PaymentSuccessPage').then((m) => ({ default: m.PaymentSuccessPage }))
+);
+
+const ROUTE_TITLES: Record<
+  LangCode,
+  {
+    login: string;
+    workspace: string;
+    staff: string;
+    platformOps: string;
+    verify: string;
+    paymentSuccess: string;
+    loading: string;
+  }
+> = {
+  en: {
+    login: 'Sign in · Full Remove',
+    workspace: 'My Workspace · Full Remove',
+    staff: 'Staff Console · Full Remove',
+    platformOps: 'Central Admin · Full Remove',
+    verify: 'Verify Removal · Full Remove',
+    paymentSuccess: 'Payment Verification · Full Remove',
+    loading: 'Loading portal…',
+  },
+  ar: {
+    login: 'تسجيل الدخول · Full Remove',
+    workspace: 'مساحتي · Full Remove',
+    staff: 'لوحة الفريق · Full Remove',
+    platformOps: 'الإدارة المركزية · Full Remove',
+    verify: 'التحقق من الشهادة · Full Remove',
+    paymentSuccess: 'توثيق الدفع · Full Remove',
+    loading: 'جارٍ تحميل البوابة…',
+  },
+  ku: {
+    login: 'چوونەژوورەوە · Full Remove',
+    workspace: 'شوێنکاری من · Full Remove',
+    staff: 'پانێڵی تیم · Full Remove',
+    platformOps: 'بەڕێوەبردنی ناوەندی · Full Remove',
+    verify: 'پشتڕاستکردنەوەی بڕوانامە · Full Remove',
+    paymentSuccess: 'پشتڕاستکردنەوەی پارەدان · Full Remove',
+    loading: 'پۆرتاڵ دەکرێتەوە…',
+  },
+};
+
+function RouteLoadingFallback({ lang }: { lang: LangCode }) {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#F8FAFC] px-4 text-[#07142B]"
+    >
+      <BrandLogoMark size="md" />
+      <div className="flex items-center gap-2.5 text-xs font-medium text-slate-500">
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-[#0B4EA2]" />
+        <span>{ROUTE_TITLES[lang].loading}</span>
+      </div>
+    </div>
+  );
+}
 
 function normalizePath(pathname: string): string {
   const clean = pathname.replace(/\.html$/, '');
@@ -39,22 +112,24 @@ export default function App() {
 
   useEffect(() => {
     const copy = SITE_TRANSLATIONS[lang];
-    const portalCopy = PORTAL_TRANSLATIONS[lang];
+    const titles = ROUTE_TITLES[lang];
     document.documentElement.lang = copy.htmlLang;
     document.documentElement.dir = copy.dir;
 
     if (route === '/') {
       document.title = copy.metaTitle;
-    } else if (route === '/login') {
-      document.title = portalCopy.routes.login;
+    } else if (route === '/login' || route === '/auth/callback') {
+      document.title = titles.login;
     } else if (route === '/workspace') {
-      document.title = portalCopy.routes.workspace;
+      document.title = titles.workspace;
     } else if (route === '/staff') {
-      document.title = portalCopy.routes.staff;
+      document.title = titles.staff;
     } else if (route === '/platform-ops') {
-      document.title = portalCopy.routes.platformOps;
+      document.title = titles.platformOps;
     } else if (route === '/verify') {
-      document.title = portalCopy.routes.verify;
+      document.title = titles.verify;
+    } else if (route === '/payment-success') {
+      document.title = titles.paymentSuccess;
     } else if (route === '/privacy') {
       document.title = `${copy.footer.privacyLink} — Full Remove`;
     } else {
@@ -90,14 +165,25 @@ export default function App() {
     />
   );
 
-  if (route === '/login') {
+  if (route === '/login' || route === '/auth/callback') {
     content = (
       <LoginPage
         lang={lang}
         onChangeLang={handleLanguageChange}
         onNavigate={navigate}
         onAuthenticated={(role, targetPath) => {
-          if (targetPath) {
+          let pendingRedirect = '';
+          try {
+            pendingRedirect = window.sessionStorage.getItem('fullremove-post-login-redirect') || '';
+            if (pendingRedirect) {
+              window.sessionStorage.removeItem('fullremove-post-login-redirect');
+            }
+          } catch {
+            // ignore
+          }
+          if (pendingRedirect.startsWith('/payment-success')) {
+            navigate(pendingRedirect);
+          } else if (targetPath) {
             navigate(targetPath);
           } else if (['owner', 'admin', 'analyst', 'viewer'].includes(role)) {
             navigate('/staff');
@@ -105,6 +191,14 @@ export default function App() {
             navigate('/workspace');
           }
         }}
+      />
+    );
+  } else if (route === '/payment-success') {
+    content = (
+      <PaymentSuccessPage
+        lang={lang}
+        onChangeLang={handleLanguageChange}
+        onNavigate={navigate}
       />
     );
   } else if (route === '/workspace') {
@@ -162,8 +256,8 @@ export default function App() {
   return (
     <>
       <PWAInstallPrompt lang={lang} />
-      {content}
-      <OfflineIndicator lang={lang} />
+      <Suspense fallback={<RouteLoadingFallback lang={lang} />}>{content}</Suspense>
+      <OfflineIndicator lang={lang} currentRoute={route} onNavigate={navigate} />
     </>
   );
 }

@@ -2050,3 +2050,203 @@ test('classifyPreviewFileKind supports video clips and validateKycUploadFile / n
   assert.equal(sanitizeUploadFilename('../../evil/passport (scan).pdf'), 'passport__scan_.pdf');
   assert.equal(sanitizeUploadFilename('..', 'fallback.bin'), 'fallback.bin');
 });
+
+import {
+  evaluateOtpVerificationAttempt,
+  evaluateSecurityPosture,
+  MAX_OTP_VERIFY_ATTEMPTS,
+} from './caseLogic';
+
+test('evaluateOtpVerificationAttempt tracks failed attempts and invalidates OTP on max threshold', () => {
+  const now = 1_700_000_000_000;
+  assert.deepEqual(
+    evaluateOtpVerificationAttempt({ record: null, submittedCode: '123456', nowMs: now }),
+    { outcome: 'missing_or_expired', shouldDeleteRecord: false }
+  );
+
+  assert.deepEqual(
+    evaluateOtpVerificationAttempt({
+      record: { code: '123456', expires_at: now - 1, failed_attempts: 0 },
+      submittedCode: '123456',
+      nowMs: now,
+    }),
+    { outcome: 'missing_or_expired', shouldDeleteRecord: true }
+  );
+
+  let failedCount = 0;
+  for (let i = 1; i < MAX_OTP_VERIFY_ATTEMPTS; i += 1) {
+    const step = evaluateOtpVerificationAttempt({
+      record: { code: '123456', expires_at: now + 60_000, failed_attempts: failedCount },
+      submittedCode: '000000',
+      nowMs: now,
+    });
+    assert.equal(step.outcome, 'invalid_incremented');
+    if (step.outcome === 'invalid_incremented') {
+      assert.equal(step.failedAttempts, i);
+      assert.equal(step.remainingAttempts, MAX_OTP_VERIFY_ATTEMPTS - i);
+      failedCount = step.failedAttempts;
+    }
+  }
+
+  const finalStep = evaluateOtpVerificationAttempt({
+    record: { code: '123456', expires_at: now + 60_000, failed_attempts: failedCount },
+    submittedCode: '000000',
+    nowMs: now,
+  });
+  assert.deepEqual(finalStep, {
+    outcome: 'locked_invalidated',
+    failedAttempts: MAX_OTP_VERIFY_ATTEMPTS,
+    shouldDeleteRecord: true,
+  });
+
+  assert.deepEqual(
+    evaluateOtpVerificationAttempt({
+      record: { code: '123456', expires_at: now + 60_000, failed_attempts: 2 },
+      submittedCode: '123456',
+      nowMs: now,
+    }),
+    { outcome: 'valid' }
+  );
+});
+
+test('evaluateSecurityPosture flags active demo login in production and clears when hardened', () => {
+  const unhardenedProd = evaluateSecurityPosture({
+    runtime: 'php-mysql',
+    isProductionEnv: true,
+    demoLoginEnabled: true,
+    devLoginCodeEnabled: true,
+    smtpConfigured: false,
+    cronSecretConfigured: false,
+    configLocalPresent: false,
+  });
+  assert.equal(unhardenedProd.needs_attention, true);
+  assert.equal(unhardenedProd.critical_production_warning, true);
+  assert.deepEqual(unhardenedProd.alerts, [
+    'demo_login_active',
+    'dev_login_code_active',
+    'smtp_unconfigured',
+    'cron_secret_missing',
+  ]);
+
+  const hardenedProd = evaluateSecurityPosture({
+    runtime: 'php-mysql',
+    isProductionEnv: true,
+    demoLoginEnabled: false,
+    devLoginCodeEnabled: false,
+    smtpConfigured: true,
+    cronSecretConfigured: true,
+    configLocalPresent: true,
+  });
+  assert.equal(hardenedProd.needs_attention, false);
+  assert.equal(hardenedProd.critical_production_warning, false);
+  assert.deepEqual(hardenedProd.alerts, []);
+});
+
+import {
+  evaluateHealthPollResult,
+  isProtectedPortalPath,
+} from './caseLogic';
+
+test('isProtectedPortalPath and evaluateHealthPollResult accurately detect connection & session loss', () => {
+  assert.equal(isProtectedPortalPath('/workspace'), true);
+  assert.equal(isProtectedPortalPath('/staff'), true);
+  assert.equal(isProtectedPortalPath('/platform-ops'), true);
+  assert.equal(isProtectedPortalPath('/'), false);
+  assert.equal(isProtectedPortalPath('/login'), false);
+  assert.equal(isProtectedPortalPath('/verify'), false);
+
+  // 1. Public unauthenticated landing page -> no session loss warning
+  assert.deepEqual(
+    evaluateHealthPollResult({
+      fetchSucceeded: true,
+      httpStatus: 200,
+      payload: { ok: true, status: 'healthy', server_time: '2026-11-30T19:00:00Z', session_valid: false, session_status: 'none' },
+      navigatorOnline: true,
+      hasLocalToken: false,
+      hadActiveSession: false,
+      isProtectedRoute: false,
+    }),
+    {
+      networkState: 'online',
+      sessionState: 'none',
+      serverTime: '2026-11-30T19:00:00Z',
+      nextHadActiveSession: false,
+      sessionLost: false,
+      shouldClearToken: false,
+    }
+  );
+
+  // 2. Network disconnect while navigator.onLine is true -> server_unreachable, does not wipe session
+  assert.deepEqual(
+    evaluateHealthPollResult({
+      fetchSucceeded: false,
+      navigatorOnline: true,
+      hasLocalToken: true,
+      hadActiveSession: true,
+      isProtectedRoute: true,
+    }),
+    {
+      networkState: 'server_unreachable',
+      sessionState: 'unknown',
+      serverTime: null,
+      nextHadActiveSession: true,
+      sessionLost: false,
+      shouldClearToken: false,
+    }
+  );
+
+  // 3. Browser offline -> offline
+  assert.equal(
+    evaluateHealthPollResult({
+      fetchSucceeded: false,
+      navigatorOnline: false,
+      hasLocalToken: true,
+      hadActiveSession: true,
+      isProtectedRoute: true,
+    }).networkState,
+    'offline'
+  );
+
+  // 4. Protected route with expired/invalid session -> clears token & flags sessionLost
+  assert.deepEqual(
+    evaluateHealthPollResult({
+      fetchSucceeded: true,
+      httpStatus: 200,
+      payload: { ok: true, status: 'healthy', server_time: '2026-11-30T19:05:00Z', session_valid: false, session_status: 'expired' },
+      navigatorOnline: true,
+      hasLocalToken: true,
+      hadActiveSession: true,
+      isProtectedRoute: true,
+    }),
+    {
+      networkState: 'online',
+      sessionState: 'expired',
+      serverTime: '2026-11-30T19:05:00Z',
+      nextHadActiveSession: true,
+      sessionLost: true,
+      shouldClearToken: true,
+    }
+  );
+
+  // 5. Public landing page with leftover expired token from past visit -> silently clears token without nagging
+  assert.deepEqual(
+    evaluateHealthPollResult({
+      fetchSucceeded: true,
+      httpStatus: 200,
+      payload: { ok: true, status: 'healthy', server_time: '2026-11-30T19:06:00Z', session_valid: false, session_status: 'expired' },
+      navigatorOnline: true,
+      hasLocalToken: true,
+      hadActiveSession: false,
+      isProtectedRoute: false,
+    }),
+    {
+      networkState: 'online',
+      sessionState: 'expired',
+      serverTime: '2026-11-30T19:06:00Z',
+      nextHadActiveSession: false,
+      sessionLost: false,
+      shouldClearToken: true,
+    }
+  );
+});
+

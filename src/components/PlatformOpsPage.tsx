@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Activity,
   BarChart3,
   Briefcase,
   Building2,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
   Download,
   Eye,
@@ -55,15 +57,22 @@ import {
   type PlatformRoleName,
   type PlatformRoleRecord,
   type ProtectionCase,
+  type SecurityPostureSummary,
   type StaffQueueStatusFilter,
   type VisitorSessionRecord,
 } from '../lib/caseLogic';
-import { generateSingleCaseCertificatePdfBlob, triggerBlobDownload } from '../lib/caseReportPdf';
+import { triggerBlobDownload } from '../lib/downloadFile';
+import { buildGammalDashboardSetupValues } from '../lib/gammalPay';
 import { BrandLogoMark } from './BrandLogoMark';
 import { PortalLanguageSwitcher } from './PortalLanguageSwitcher';
 import { QuickJumpModal } from './QuickJumpModal';
-import { RealTimeActivityLog } from './RealTimeActivityLog';
-import { TakedownNoticeModal } from './TakedownNoticeModal';
+
+const RealTimeActivityLog = lazy(() =>
+  import('./RealTimeActivityLog').then((m) => ({ default: m.RealTimeActivityLog }))
+);
+const TakedownNoticeModal = lazy(() =>
+  import('./TakedownNoticeModal').then((m) => ({ default: m.TakedownNoticeModal }))
+);
 
 interface PlatformOpsPageProps {
   onNavigate: (path: string) => void;
@@ -122,6 +131,7 @@ export function PlatformOpsPage({
 
   // View Payloads
   const [overview, setOverview] = useState<any>(null);
+  const [securityPosture, setSecurityPosture] = useState<SecurityPostureSummary | null>(null);
   const [inquiries, setInquiries] = useState<InquiryRecord[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [customerSummary, setCustomerSummary] = useState<any>(null);
@@ -186,6 +196,71 @@ export function PlatformOpsPage({
   // Role Management Form
   const [newRoleEmail, setNewRoleEmail] = useState('');
   const [newRoleName, setNewRoleName] = useState<PlatformRoleName>('operations_admin');
+  const [gammalGatewayInfo, setGammalGatewayInfo] = useState<{
+    configured: boolean;
+    currency: string;
+    setup: ReturnType<typeof buildGammalDashboardSetupValues>;
+  } | null>(null);
+  const [copiedSetupKey, setCopiedSetupKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fallbackSetup = buildGammalDashboardSetupValues(window.location.origin);
+    let active = true;
+    fetch('/api/billing-gammal-config.php')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((cfg) => {
+        if (!active) return;
+        if (cfg && cfg.setup) {
+          setGammalGatewayInfo({
+            configured: Boolean(cfg.configured),
+            currency: String(cfg.currency || 'USD'),
+            setup: {
+              projectName: String(cfg.setup.project_name || fallbackSetup.projectName),
+              publicProjectName: String(
+                cfg.setup.public_project_name || fallbackSetup.publicProjectName
+              ),
+              primaryDomain: String(cfg.setup.primary_domain || fallbackSetup.primaryDomain),
+              wwwDomain: String(cfg.setup.www_domain || fallbackSetup.wwwDomain),
+              verificationFileName: String(
+                cfg.setup.verification_file_name || fallbackSetup.verificationFileName
+              ),
+              verificationFileUrl: String(
+                cfg.setup.verification_file_url || fallbackSetup.verificationFileUrl
+              ),
+              loginCallbackUrl: String(
+                cfg.setup.login_callback_url || fallbackSetup.loginCallbackUrl
+              ),
+              paymentCallbackUrl: String(
+                cfg.setup.payment_callback_url || fallbackSetup.paymentCallbackUrl
+              ),
+              webhookUrl: String(cfg.setup.webhook_url || fallbackSetup.webhookUrl),
+            },
+          });
+        } else {
+          setGammalGatewayInfo({ configured: false, currency: 'USD', setup: fallbackSetup });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setGammalGatewayInfo({ configured: false, currency: 'USD', setup: fallbackSetup });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleCopyGammalValue = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedSetupKey(key);
+      window.setTimeout(() => {
+        setCopiedSetupKey((curr) => (curr === key ? null : curr));
+      }, 1800);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
 
   const t = PORTAL_TRANSLATIONS[lang];
   const langRef = useRef<LangCode>(lang);
@@ -218,6 +293,7 @@ export function PlatformOpsPage({
 
         if (targetView === 'overview') {
           setOverview(json.overview);
+          setSecurityPosture(json.security_posture ?? null);
           setInquiries(json.inquiries || []);
           if (Array.isArray(json.events)) {
             setAuditEvents((prev) => mergeActivityEventsIdempotent(prev, json.events, 200));
@@ -549,14 +625,19 @@ export function PlatformOpsPage({
     }
   };
 
-  const handleDownloadCaseCertificate = (c: ProtectionCase) => {
-    const cert = buildSingleCaseCertificateData(c);
-    const blob = generateSingleCaseCertificatePdfBlob(cert);
-    triggerBlobDownload(blob, `full-remove-certificate-${c.case_number}.pdf`);
-    setBanner({
-      kind: 'success',
-      text: t.enhancements.certificate.toastDownloaded(c.case_number),
-    });
+  const handleDownloadCaseCertificate = async (c: ProtectionCase) => {
+    try {
+      const cert = buildSingleCaseCertificateData(c);
+      const { generateSingleCaseCertificatePdfBlob } = await import('../lib/caseReportPdf');
+      const blob = await generateSingleCaseCertificatePdfBlob(cert);
+      triggerBlobDownload(blob, `full-remove-certificate-${c.case_number}.pdf`);
+      setBanner({
+        kind: 'success',
+        text: t.enhancements.certificate.toastDownloaded(c.case_number),
+      });
+    } catch {
+      setBanner({ kind: 'error', text: t.admin.loadError });
+    }
   };
 
   return (
@@ -742,6 +823,88 @@ export function PlatformOpsPage({
               {/* 1. OVERVIEW */}
               {view === 'overview' && overview && (
                 <div className="space-y-6">
+                  {securityPosture?.needs_attention && (
+                    <div
+                      data-testid="platform-security-posture-alert"
+                      role="alert"
+                      className={`rounded-2xl border p-5 shadow-xs ${
+                        securityPosture.critical_production_warning
+                          ? 'border-rose-300 bg-rose-50/90 text-rose-950'
+                          : 'border-amber-300 bg-amber-50/90 text-amber-950'
+                      }`}
+                    >
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="flex items-start gap-3">
+                          <div
+                            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
+                              securityPosture.critical_production_warning
+                                ? 'border-rose-200 bg-rose-100 text-rose-700'
+                                : 'border-amber-200 bg-amber-100 text-amber-700'
+                            }`}
+                          >
+                            <ShieldAlert className="h-4 w-4" />
+                          </div>
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
+                                  securityPosture.critical_production_warning
+                                    ? 'border-rose-300 bg-white/80 text-rose-800'
+                                    : 'border-amber-300 bg-white/80 text-amber-800'
+                                }`}
+                              >
+                                {securityPosture.critical_production_warning
+                                  ? t.admin.securityPosture.criticalBadge
+                                  : t.admin.securityPosture.advisoryBadge}
+                              </span>
+                              {securityPosture.demo_login_enabled && (
+                                <span className="inline-flex items-center rounded-md border border-slate-300/80 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                                  {t.admin.securityPosture.chips.demoActive}
+                                </span>
+                              )}
+                              {securityPosture.dev_login_code_enabled && (
+                                <span className="inline-flex items-center rounded-md border border-slate-300/80 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                                  {t.admin.securityPosture.chips.devCodeActive}
+                                </span>
+                              )}
+                              {!securityPosture.smtp_configured && (
+                                <span className="inline-flex items-center rounded-md border border-slate-300/80 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                                  {t.admin.securityPosture.chips.smtpMissing}
+                                </span>
+                              )}
+                              {!securityPosture.cron_secret_configured && (
+                                <span className="inline-flex items-center rounded-md border border-slate-300/80 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                                  {t.admin.securityPosture.chips.cronMissing}
+                                </span>
+                              )}
+                            </div>
+                            <h2 className="font-display text-sm font-bold">
+                              {securityPosture.critical_production_warning
+                                ? t.admin.securityPosture.criticalTitle
+                                : t.admin.securityPosture.advisoryTitle}
+                            </h2>
+                            <p className="text-xs opacity-90">
+                              {securityPosture.critical_production_warning
+                                ? t.admin.securityPosture.criticalSubtitle
+                                : t.admin.securityPosture.advisorySubtitle}
+                            </p>
+                            <ul className="mt-2 space-y-1 text-xs">
+                              {securityPosture.alerts.map((code) => (
+                                <li key={code} className="flex items-start gap-2">
+                                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-70" />
+                                  <span>{t.admin.securityPosture.alerts[code]}</span>
+                                </li>
+                              ))}
+                            </ul>
+                            <p className="pt-1 font-mono text-[11px] opacity-85" dir="ltr">
+                              {t.admin.securityPosture.configHint}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-200/80 shadow-xs">
                     {[
                       {
@@ -896,13 +1059,21 @@ export function PlatformOpsPage({
                     </div>
                   </div>
 
-                  <RealTimeActivityLog
-                    lang={lang}
-                    mode="compact"
-                    initialEvents={auditEvents}
-                    onOpenFullView={() => setView('audit')}
-                    onLiveEvent={handleLiveActivityEvent}
-                  />
+                  <Suspense
+                    fallback={
+                      <div className="rounded-2xl border border-slate-200/90 bg-white p-6 text-xs text-slate-500 shadow-xs">
+                        {t.admin.loadingText}
+                      </div>
+                    }
+                  >
+                    <RealTimeActivityLog
+                      lang={lang}
+                      mode="compact"
+                      initialEvents={auditEvents}
+                      onOpenFullView={() => setView('audit')}
+                      onLiveEvent={handleLiveActivityEvent}
+                    />
+                  </Suspense>
                 </div>
               )}
 
@@ -1036,6 +1207,113 @@ export function PlatformOpsPage({
               {/* 3. PAYMENTS */}
               {view === 'payments' && (
                 <div className="space-y-4">
+                  {gammalGatewayInfo && (
+                    <div
+                      data-testid="platform-gammal-setup-card"
+                      className="rounded-2xl border border-[#0B4EA2]/20 bg-white p-5 sm:p-6 shadow-xs space-y-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <CreditCard className="h-4 w-4 text-[#0B4EA2]" />
+                            <h2 className="font-display text-sm font-bold text-[#07142B]">
+                              {t.admin.gammalSetup.title}
+                            </h2>
+                            <span
+                              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                                gammalGatewayInfo.configured
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                  : 'border-amber-200 bg-amber-50 text-amber-800'
+                              }`}
+                            >
+                              {gammalGatewayInfo.configured
+                                ? t.admin.gammalSetup.configuredBadge
+                                : t.admin.gammalSetup.pendingBadge}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600">{t.admin.gammalSetup.subtitle}</p>
+                        </div>
+                      </div>
+
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {[
+                          {
+                            key: 'projectName',
+                            label: t.admin.gammalSetup.projectNameLabel,
+                            value: gammalGatewayInfo.setup.projectName,
+                          },
+                          {
+                            key: 'domains',
+                            label: t.admin.gammalSetup.domainsLabel,
+                            value: gammalGatewayInfo.setup.wwwDomain
+                              ? `${gammalGatewayInfo.setup.primaryDomain}, ${gammalGatewayInfo.setup.wwwDomain}`
+                              : gammalGatewayInfo.setup.primaryDomain,
+                          },
+                          {
+                            key: 'verificationFile',
+                            label: t.admin.gammalSetup.verificationFileLabel,
+                            value: gammalGatewayInfo.setup.verificationFileUrl,
+                          },
+                          {
+                            key: 'loginCallback',
+                            label: t.admin.gammalSetup.loginCallbackLabel,
+                            value: gammalGatewayInfo.setup.loginCallbackUrl,
+                          },
+                          {
+                            key: 'paymentCallback',
+                            label: t.admin.gammalSetup.paymentCallbackLabel,
+                            value: gammalGatewayInfo.setup.paymentCallbackUrl,
+                          },
+                          {
+                            key: 'webhookUrl',
+                            label: t.admin.gammalSetup.webhookLabel,
+                            value: gammalGatewayInfo.setup.webhookUrl,
+                          },
+                        ].map((row) => (
+                          <div
+                            key={row.key}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-semibold text-slate-500">
+                                {row.label}
+                              </div>
+                              <div
+                                dir="ltr"
+                                className="truncate font-mono text-xs font-semibold text-[#07142B]"
+                              >
+                                {row.value}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyGammalValue(row.key, row.value)}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            >
+                              {copiedSetupKey === row.key ? (
+                                <>
+                                  <Check className="h-3 w-3 text-emerald-600" />
+                                  <span>{t.admin.gammalSetup.copiedBtn}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" />
+                                  <span>{t.admin.gammalSetup.copyBtn}</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="space-y-1 text-[11px] text-slate-600">
+                        <p>{t.admin.gammalSetup.uploadHint}</p>
+                        {!gammalGatewayInfo.configured && (
+                          <p className="font-medium text-amber-800">{t.admin.gammalSetup.envHint}</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
                     <table className="w-full text-start text-xs">
                       <thead>
@@ -1387,12 +1665,20 @@ export function PlatformOpsPage({
 
               {/* 7. LIVE ACTIVITY & AUDIT LOG */}
               {view === 'audit' && (
-                <RealTimeActivityLog
-                  lang={lang}
-                  mode="full"
-                  initialEvents={auditEvents}
-                  onLiveEvent={handleLiveActivityEvent}
-                />
+                <Suspense
+                  fallback={
+                    <div className="rounded-2xl border border-slate-200/90 bg-white p-6 text-xs text-slate-500 shadow-xs">
+                      {t.admin.loadingText}
+                    </div>
+                  }
+                >
+                  <RealTimeActivityLog
+                    lang={lang}
+                    mode="full"
+                    initialEvents={auditEvents}
+                    onLiveEvent={handleLiveActivityEvent}
+                  />
+                </Suspense>
               )}
 
               {/* 8. DETAILED REPORTS */}
@@ -2432,30 +2718,32 @@ export function PlatformOpsPage({
       )}
 
       {caseModalData && noticeModalOpen && (
-        <TakedownNoticeModal
-          lang={lang}
-          caseItem={caseModalData.case}
-          onClose={() => setNoticeModalOpen(false)}
-          onRecordSubmission={async ({
-            platform,
-            submission_channel,
-            external_reference,
-            response_summary,
-          }) => {
-            await postOperation(
-              {
-                action: 'case_submission',
-                id: caseModalData.case.id,
-                platform,
-                submission_channel,
-                external_reference,
-                response_summary,
-              },
-              t.staff.caseModal.noticeRecorded(caseModalData.case.case_number)
-            );
-            await openCaseModal(caseModalData.case.id);
-          }}
-        />
+        <Suspense fallback={null}>
+          <TakedownNoticeModal
+            lang={lang}
+            caseItem={caseModalData.case}
+            onClose={() => setNoticeModalOpen(false)}
+            onRecordSubmission={async ({
+              platform,
+              submission_channel,
+              external_reference,
+              response_summary,
+            }) => {
+              await postOperation(
+                {
+                  action: 'case_submission',
+                  id: caseModalData.case.id,
+                  platform,
+                  submission_channel,
+                  external_reference,
+                  response_summary,
+                },
+                t.staff.caseModal.noticeRecorded(caseModalData.case.case_number)
+              );
+              await openCaseModal(caseModalData.case.id);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Support Ticket Modal */}

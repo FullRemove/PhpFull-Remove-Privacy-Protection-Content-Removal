@@ -21,6 +21,8 @@ export function getAuthToken(): string {
   return '';
 }
 
+export const AUTH_TOKEN_CHANGED_EVENT = 'fr-auth-token-changed';
+
 export function setAuthToken(token?: string | null): void {
   const clean = (token || '').trim();
   memoryToken = clean;
@@ -34,6 +36,11 @@ export function setAuthToken(token?: string | null): void {
     }
   } catch {
     // Ignore storage access restrictions
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(AUTH_TOKEN_CHANGED_EVENT, { detail: { hasToken: clean.length > 0 } })
+    );
   }
 }
 

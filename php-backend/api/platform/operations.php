@@ -128,6 +128,7 @@ if ($method === 'GET') {
                 'pending_payments' => $pendingPayments,
                 'inquiries_new' => $inquiriesNew,
             ],
+            'security_posture' => compute_security_posture(),
             'inquiries' => $inquiries,
             'events' => array_map('format_audit_row', $auditRows),
         ]);

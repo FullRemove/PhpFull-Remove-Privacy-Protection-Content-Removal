@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ArrowRight,
@@ -71,11 +71,7 @@ import {
   type TriageIssueCategory,
   type WorkspaceCaseAlert,
 } from '../lib/caseLogic';
-import {
-  generateCaseReportPdfBlob,
-  generateSingleCaseCertificatePdfBlob,
-  triggerBlobDownload,
-} from '../lib/caseReportPdf';
+import { triggerBlobDownload, triggerCertificatePrint } from '../lib/downloadFile';
 import { BrandLogoMark } from './BrandLogoMark';
 import { CaseActivityLog } from './CaseActivityLog';
 import { CaseJourneyIndicator } from './CaseJourneyIndicator';
@@ -84,16 +80,19 @@ import {
   EvidenceDropZone,
   type StagedEvidenceUploadFile,
 } from './EvidenceDropZone';
-import { FilePreviewModal } from './FilePreviewModal';
 import { PortalLanguageSwitcher } from './PortalLanguageSwitcher';
-import {
-  PrintableCertificateModal,
-  triggerCertificatePrint,
-} from './PrintableCertificateModal';
+import { PaymentGateway } from './PaymentGateway';
 import { PWAInstallButton } from './PWAInstallButton';
 import { QuickJumpModal } from './QuickJumpModal';
 import { RemovalConfirmedBadge, RemovalSealIcon } from './RemovalSuccessAnimation';
 import { WorkspaceAlertBell, WorkspaceToastStack } from './WorkspaceAlertCenter';
+
+const FilePreviewModal = lazy(() =>
+  import('./FilePreviewModal').then((m) => ({ default: m.FilePreviewModal }))
+);
+const PrintableCertificateModal = lazy(() =>
+  import('./PrintableCertificateModal').then((m) => ({ default: m.PrintableCertificateModal }))
+);
 
 interface WorkspacePageProps {
   onNavigate: (path: string) => void;
@@ -521,7 +520,7 @@ export function WorkspacePage({
     onNavigate('/');
   };
 
-  const handleExportCaseReport = (
+  const handleExportCaseReport = async (
     format: 'csv' | 'pdf',
     targetCases: ProtectionCase[],
     scopeLabel: string = 'all'
@@ -553,7 +552,8 @@ export function WorkspacePage({
           user: data.user,
           thresholds,
         });
-        const pdfBlob = generateCaseReportPdfBlob(docData);
+        const { generateCaseReportPdfBlob } = await import('../lib/caseReportPdf');
+        const pdfBlob = await generateCaseReportPdfBlob(docData);
         triggerBlobDownload(pdfBlob, filename);
       }
 
@@ -566,10 +566,11 @@ export function WorkspacePage({
     }
   };
 
-  const handleDownloadCaseCertificate = (c: ProtectionCase) => {
+  const handleDownloadCaseCertificate = async (c: ProtectionCase) => {
     try {
       const certData = buildSingleCaseCertificateData(c);
-      const pdfBlob = generateSingleCaseCertificatePdfBlob(certData);
+      const { generateSingleCaseCertificatePdfBlob } = await import('../lib/caseReportPdf');
+      const pdfBlob = await generateSingleCaseCertificatePdfBlob(certData);
       const filename = `FullRemove-Summary-${c.case_number}.pdf`;
       triggerBlobDownload(pdfBlob, filename);
       setBanner({
@@ -2329,6 +2330,15 @@ export function WorkspacePage({
 
                 {tab === 'billing' && (
                   <div className="space-y-6">
+                    {/* Gammal Tech Hosted Payment Gateway */}
+                    <PaymentGateway
+                      invoices={data.invoices}
+                      selectedInvoiceId={payInvoiceId}
+                      onSelectInvoice={setPayInvoiceId}
+                      lang={lang}
+                      onError={(text) => setBanner({ kind: 'error', text })}
+                    />
+
                     <div className="grid gap-6 lg:grid-cols-2">
                       {/* Instant Card / Digital Gateway Settlement */}
                       <form
@@ -3526,50 +3536,52 @@ export function WorkspacePage({
         </div>
       )}
 
-      <FilePreviewModal
-        lang={lang}
-        isOpen={
-          (previewScope === 'modal' && Boolean(evStagedFile)) ||
-          (previewScope === 'overview' && Boolean(overviewStagedFile))
-        }
-        file={
-          previewScope === 'overview' && overviewStagedFile
-            ? {
-                fileName: overviewStagedFile.name,
-                mimeType: overviewStagedFile.mimeType,
-                fileSizeBytes: overviewStagedFile.size,
-                objectUrl: overviewStagedFile.objectUrl,
-                title: overviewEvTitle || deriveDefaultEvidenceTitle(overviewStagedFile.name),
-                category: overviewEvCategory,
+      {((previewScope === 'modal' && Boolean(evStagedFile)) ||
+        (previewScope === 'overview' && Boolean(overviewStagedFile))) && (
+        <Suspense fallback={null}>
+          <FilePreviewModal
+            lang={lang}
+            isOpen
+            file={
+              previewScope === 'overview' && overviewStagedFile
+                ? {
+                    fileName: overviewStagedFile.name,
+                    mimeType: overviewStagedFile.mimeType,
+                    fileSizeBytes: overviewStagedFile.size,
+                    objectUrl: overviewStagedFile.objectUrl,
+                    title: overviewEvTitle || deriveDefaultEvidenceTitle(overviewStagedFile.name),
+                    category: overviewEvCategory,
+                  }
+                : evStagedFile
+                  ? {
+                      fileName: evFile || evStagedFile.name,
+                      mimeType: evStagedFile.mimeType,
+                      fileSizeBytes: evStagedFile.size,
+                      objectUrl: evStagedFile.objectUrl,
+                      title: evTitle,
+                      category: evCategory,
+                    }
+                  : null
+            }
+            onClose={() => setPreviewScope(null)}
+            onRemoveFile={() => {
+              if (previewScope === 'overview') {
+                clearOverviewStagedFile();
+              } else {
+                clearStagedEvidenceFile();
               }
-            : evStagedFile
-              ? {
-                  fileName: evFile || evStagedFile.name,
-                  mimeType: evStagedFile.mimeType,
-                  fileSizeBytes: evStagedFile.size,
-                  objectUrl: evStagedFile.objectUrl,
-                  title: evTitle,
-                  category: evCategory,
-                }
-              : null
-        }
-        onClose={() => setPreviewScope(null)}
-        onRemoveFile={() => {
-          if (previewScope === 'overview') {
-            clearOverviewStagedFile();
-          } else {
-            clearStagedEvidenceFile();
-          }
-        }}
-        canSubmitDirectly={
-          previewScope === 'overview'
-            ? Boolean(overviewUploadCaseId && overviewStagedFile)
-            : Boolean(selectedCase && evTitle.trim())
-        }
-        onConfirmSubmit={
-          previewScope === 'overview' ? submitOverviewEvidence : submitStagedEvidence
-        }
-      />
+            }}
+            canSubmitDirectly={
+              previewScope === 'overview'
+                ? Boolean(overviewUploadCaseId && overviewStagedFile)
+                : Boolean(selectedCase && evTitle.trim())
+            }
+            onConfirmSubmit={
+              previewScope === 'overview' ? submitOverviewEvidence : submitStagedEvidence
+            }
+          />
+        </Suspense>
+      )}
 
       <QuickJumpModal
         open={quickJumpOpen}
@@ -3594,13 +3606,15 @@ export function WorkspacePage({
       />
 
       {printableReportCases && (
-        <PrintableCertificateModal
-          cases={printableReportCases}
-          user={data?.user}
-          lang={lang}
-          onClose={() => setPrintableReportCases(null)}
-          onDownloadPdf={handleDownloadCaseCertificate}
-        />
+        <Suspense fallback={null}>
+          <PrintableCertificateModal
+            cases={printableReportCases}
+            user={data?.user}
+            lang={lang}
+            onClose={() => setPrintableReportCases(null)}
+            onDownloadPdf={handleDownloadCaseCertificate}
+          />
+        </Suspense>
       )}
 
       <WorkspaceToastStack

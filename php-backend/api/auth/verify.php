@@ -22,14 +22,18 @@ $email = strtolower(trim((string) ($body['email'] ?? '')));
 $code = trim((string) ($body['code'] ?? ''));
 
 $pdo = db();
-$stmt = $pdo->prepare('SELECT code, expires_at FROM auth_codes WHERE email = ? LIMIT 1');
+ensure_auth_codes_attempt_column($pdo);
+$maxOtpAttempts = 5;
+
+$stmt = $pdo->prepare('SELECT code, expires_at, failed_attempts FROM auth_codes WHERE email = ? LIMIT 1');
 $stmt->execute([$email]);
 $pending = $stmt->fetch();
 
-if (!$pending || (int) $pending['expires_at'] < (time() * 1000) || !hash_equals((string) $pending['code'], $code)) {
-    $reason = !$pending
-        ? 'no_pending_code'
-        : ((int) $pending['expires_at'] < (time() * 1000) ? 'expired_code' : 'invalid_code');
+if (!$pending || (int) $pending['expires_at'] < (time() * 1000)) {
+    if ($pending) {
+        $pdo->prepare('DELETE FROM auth_codes WHERE email = ?')->execute([$email]);
+    }
+    $reason = !$pending ? 'no_pending_code' : 'expired_code';
     write_audit_log(
         $email !== '' ? $email : get_client_ip(),
         'user_login_failed',
@@ -40,6 +44,42 @@ if (!$pending || (int) $pending['expires_at'] < (time() * 1000) || !hash_equals(
         ['outcome' => 'failure', 'severity' => 'warning']
     );
     json_response(['ok' => false, 'error' => 'That verification code is invalid or expired.'], 400);
+}
+
+if ($code === '' || !hash_equals((string) $pending['code'], $code)) {
+    $nextAttempts = ((int) ($pending['failed_attempts'] ?? 0)) + 1;
+    if ($nextAttempts >= $maxOtpAttempts) {
+        $pdo->prepare('DELETE FROM auth_codes WHERE email = ?')->execute([$email]);
+        write_audit_log(
+            $email !== '' ? $email : get_client_ip(),
+            'otp_invalidated_max_attempts',
+            'auth',
+            $email !== '' ? $email : 'unknown',
+            $email !== '' ? get_customer_workspace_name($email) : 'Authentication Gateway',
+            ['method' => 'otp', 'failed_attempts' => $nextAttempts, 'max_attempts' => $maxOtpAttempts],
+            ['outcome' => 'denied', 'severity' => 'warning']
+        );
+        json_response([
+            'ok' => false,
+            'error' => 'Too many incorrect verification attempts. This code has been invalidated; please request a new one.',
+        ], 429);
+    }
+
+    $pdo->prepare('UPDATE auth_codes SET failed_attempts = ? WHERE email = ?')->execute([$nextAttempts, $email]);
+    write_audit_log(
+        $email !== '' ? $email : get_client_ip(),
+        'user_login_failed',
+        'auth',
+        $email !== '' ? $email : 'unknown',
+        $email !== '' ? get_customer_workspace_name($email) : 'Authentication Gateway',
+        ['method' => 'otp', 'reason' => 'invalid_code', 'failed_attempts' => $nextAttempts],
+        ['outcome' => 'failure', 'severity' => 'warning']
+    );
+    $remaining = $maxOtpAttempts - $nextAttempts;
+    json_response([
+        'ok' => false,
+        'error' => "That verification code is invalid. {$remaining} attempt(s) remaining.",
+    ], 400);
 }
 
 $uStmt = $pdo->prepare('SELECT access_status FROM users WHERE email = ? LIMIT 1');

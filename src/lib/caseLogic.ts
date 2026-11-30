@@ -174,7 +174,7 @@ export interface PaymentSubmission {
   invoice_id: string;
   invoice_number: string;
   customer_email: string;
-  method: 'bank_transfer' | 'cash' | 'manual' | 'card_gateway';
+  method: 'bank_transfer' | 'cash' | 'manual' | 'card_gateway' | 'gammal_tech';
   reference: string;
   amount_usd: number;
   status: 'pending_review' | 'approved' | 'rejected';
@@ -4276,6 +4276,212 @@ export function filterStaffAuditEntriesByActorOrAction(
     );
   });
 }
+
+export const MAX_OTP_VERIFY_ATTEMPTS = 5;
+
+export interface OtpCodeState {
+  code: string;
+  expires_at: number;
+  failed_attempts?: number;
+}
+
+export type OtpVerificationEvaluation =
+  | { outcome: 'valid' }
+  | { outcome: 'missing_or_expired'; shouldDeleteRecord: boolean }
+  | { outcome: 'invalid_incremented'; failedAttempts: number; remainingAttempts: number }
+  | { outcome: 'locked_invalidated'; failedAttempts: number; shouldDeleteRecord: true };
+
+export function evaluateOtpVerificationAttempt(input: {
+  record: OtpCodeState | null | undefined;
+  submittedCode: string;
+  nowMs?: number;
+  maxAttempts?: number;
+}): OtpVerificationEvaluation {
+  const nowMs = input.nowMs ?? Date.now();
+  const maxAttempts = input.maxAttempts ?? MAX_OTP_VERIFY_ATTEMPTS;
+  const record = input.record;
+
+  if (!record || !record.code) {
+    return { outcome: 'missing_or_expired', shouldDeleteRecord: false };
+  }
+  if (Number(record.expires_at) < nowMs) {
+    return { outcome: 'missing_or_expired', shouldDeleteRecord: true };
+  }
+
+  const submitted = String(input.submittedCode || '').trim();
+  if (submitted.length > 0 && submitted === String(record.code)) {
+    return { outcome: 'valid' };
+  }
+
+  const nextAttempts = Math.max(0, Number(record.failed_attempts || 0)) + 1;
+  if (nextAttempts >= maxAttempts) {
+    return {
+      outcome: 'locked_invalidated',
+      failedAttempts: nextAttempts,
+      shouldDeleteRecord: true,
+    };
+  }
+
+  return {
+    outcome: 'invalid_incremented',
+    failedAttempts: nextAttempts,
+    remainingAttempts: Math.max(1, maxAttempts - nextAttempts),
+  };
+}
+
+export type SecurityPostureAlertCode =
+  | 'demo_login_active'
+  | 'dev_login_code_active'
+  | 'smtp_unconfigured'
+  | 'cron_secret_missing';
+
+export interface SecurityPostureSummary {
+  runtime: 'php-mysql' | 'node';
+  is_production_env: boolean;
+  demo_login_enabled: boolean;
+  dev_login_code_enabled: boolean;
+  smtp_configured: boolean;
+  cron_secret_configured: boolean;
+  config_local_present: boolean;
+  alerts: SecurityPostureAlertCode[];
+  needs_attention: boolean;
+  critical_production_warning: boolean;
+}
+
+export function evaluateSecurityPosture(input: {
+  runtime: 'php-mysql' | 'node';
+  isProductionEnv: boolean;
+  demoLoginEnabled: boolean;
+  devLoginCodeEnabled: boolean;
+  smtpConfigured: boolean;
+  cronSecretConfigured: boolean;
+  configLocalPresent?: boolean;
+}): SecurityPostureSummary {
+  const alerts: SecurityPostureAlertCode[] = [];
+  if (input.demoLoginEnabled) alerts.push('demo_login_active');
+  if (input.devLoginCodeEnabled) alerts.push('dev_login_code_active');
+  if (!input.smtpConfigured) alerts.push('smtp_unconfigured');
+  if (!input.cronSecretConfigured) alerts.push('cron_secret_missing');
+
+  return {
+    runtime: input.runtime,
+    is_production_env: input.isProductionEnv,
+    demo_login_enabled: input.demoLoginEnabled,
+    dev_login_code_enabled: input.devLoginCodeEnabled,
+    smtp_configured: input.smtpConfigured,
+    cron_secret_configured: input.cronSecretConfigured,
+    config_local_present: Boolean(input.configLocalPresent),
+    alerts,
+    needs_attention: alerts.length > 0,
+    critical_production_warning:
+      input.isProductionEnv && (input.demoLoginEnabled || input.devLoginCodeEnabled),
+  };
+}
+
+export type NetworkHealthState = 'online' | 'offline' | 'server_unreachable';
+export type SessionHealthState = 'unknown' | 'active' | 'none' | 'expired' | 'suspended';
+
+export function isProtectedPortalPath(route: string): boolean {
+  const normalized = (route || '/').split('?')[0].replace(/\.html$/, '');
+  return (
+    normalized === '/workspace' ||
+    normalized === '/staff' ||
+    normalized === '/platform-ops'
+  );
+}
+
+export interface EvaluateHealthPollInput {
+  fetchSucceeded: boolean;
+  httpStatus?: number;
+  payload?: {
+    ok?: boolean;
+    status?: string;
+    server_time?: string;
+    session_valid?: boolean;
+    session_status?: string;
+  } | null;
+  navigatorOnline: boolean;
+  hasLocalToken: boolean;
+  hadActiveSession: boolean;
+  isProtectedRoute: boolean;
+}
+
+export interface HealthPollOutcome {
+  networkState: NetworkHealthState;
+  sessionState: SessionHealthState;
+  serverTime: string | null;
+  nextHadActiveSession: boolean;
+  sessionLost: boolean;
+  shouldClearToken: boolean;
+}
+
+export function evaluateHealthPollResult(input: EvaluateHealthPollInput): HealthPollOutcome {
+  if (!input.fetchSucceeded) {
+    return {
+      networkState: input.navigatorOnline ? 'server_unreachable' : 'offline',
+      sessionState: 'unknown',
+      serverTime: null,
+      nextHadActiveSession: input.hadActiveSession,
+      sessionLost: false,
+      shouldClearToken: false,
+    };
+  }
+
+  const httpStatus = input.httpStatus ?? 200;
+  const payload = input.payload;
+  if (httpStatus >= 500 || !payload || payload.ok === false || payload.status === 'degraded') {
+    return {
+      networkState: input.navigatorOnline ? 'server_unreachable' : 'offline',
+      sessionState: 'unknown',
+      serverTime: payload?.server_time || null,
+      nextHadActiveSession: input.hadActiveSession,
+      sessionLost: false,
+      shouldClearToken: false,
+    };
+  }
+
+  let sessionState: SessionHealthState = 'none';
+  if (payload.session_status === 'active' || payload.session_valid === true) {
+    sessionState = 'active';
+  } else if (payload.session_status === 'suspended') {
+    sessionState = 'suspended';
+  } else if (payload.session_status === 'expired') {
+    sessionState = 'expired';
+  } else {
+    sessionState = 'none';
+  }
+
+  if (sessionState === 'active') {
+    return {
+      networkState: 'online',
+      sessionState: 'active',
+      serverTime: payload.server_time || null,
+      nextHadActiveSession: true,
+      sessionLost: false,
+      shouldClearToken: false,
+    };
+  }
+
+  const shouldClearToken =
+    sessionState === 'expired' ||
+    sessionState === 'suspended' ||
+    (sessionState === 'none' && input.hasLocalToken);
+
+  const sessionLost = input.isProtectedRoute
+    ? true
+    : input.hadActiveSession &&
+      (sessionState === 'expired' || sessionState === 'suspended' || sessionState === 'none');
+
+  return {
+    networkState: 'online',
+    sessionState,
+    serverTime: payload.server_time || null,
+    nextHadActiveSession: sessionLost ? input.hadActiveSession : false,
+    sessionLost,
+    shouldClearToken,
+  };
+}
+
 
 
 

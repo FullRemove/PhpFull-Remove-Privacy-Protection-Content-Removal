@@ -21,6 +21,8 @@ import {
   computePlatformAnalyticsBreakdown,
   computePlatformOverview,
   computeVerificationSealCode,
+  evaluateOtpVerificationAttempt,
+  evaluateSecurityPosture,
   extractLookupHostname,
   filterStaffAuditEntriesByActorOrAction,
   findRdapBaseUrlFromDnsBootstrap,
@@ -32,6 +34,7 @@ import {
   isReappearedSweepFinding,
   MAX_EVIDENCE_FILE_BYTES,
   MAX_KYC_FILE_BYTES,
+  MAX_OTP_VERIFY_ATTEMPTS,
   normalizeKycStatus,
   normalizeTrackingCode,
   parseRdapDomainResponse,
@@ -65,6 +68,18 @@ import {
   type VisitorSessionRecord,
   type WatchlistSweepItemResult,
 } from './src/lib/caseLogic.ts';
+import {
+  buildGammalCheckoutUrl,
+  buildGammalDashboardSetupValues,
+  evaluateGammalSettlement,
+  extractInvoiceNumberFromText,
+  GAMMAL_DEFAULT_PUBLIC_KEY_URL,
+  GAMMAL_DEFAULT_VERIFY_URL,
+  normalizeGammalPayload,
+  normalizeGammalProjectId,
+  type GammalVerifiedTokenPayload,
+} from './src/lib/gammalPay.ts';
+import { verifyGammalRs256Jwt } from './src/lib/gammalJwt.ts';
 
 interface UserAccount {
   email: string;
@@ -151,6 +166,7 @@ interface AuthCodeRecord {
   email: string;
   code: string;
   expires_at: number;
+  failed_attempts?: number;
 }
 
 interface StoreData {
@@ -1607,6 +1623,7 @@ async function startServer() {
 
     const staticMap: Record<string, string> = {
       '/api/health.php': '/api/health',
+      '/api/system/health.php': '/api/system/health',
       '/api/public-metrics.php': '/api/public-metrics',
       '/api/public-verify.php': '/api/public-verify',
       '/api/public-inquiry.php': '/api/public-inquiry',
@@ -1627,6 +1644,10 @@ async function startServer() {
       '/api/billing-attach-package.php': '/api/billing/attach-package',
       '/api/billing-payments.php': '/api/billing/payments',
       '/api/billing-instant-checkout.php': '/api/billing/instant-checkout',
+      '/api/billing-gammal-config.php': '/api/billing/gammal/config',
+      '/api/billing-gammal-checkout.php': '/api/billing/gammal/checkout',
+      '/api/billing-gammal-verify.php': '/api/billing/gammal/verify',
+      '/api/gammal-webhook.php': '/api/gammal-webhook',
       '/api/support.php': '/api/support',
       '/api/staff/workspace.php': '/api/staff/workspace',
       '/api/staff/kyc-review.php': '/api/staff/kyc-review',
@@ -1689,19 +1710,69 @@ async function startServer() {
     } catch {
       storageWritable = false;
     }
+    const securityPosture = evaluateSecurityPosture({
+      runtime: 'node',
+      isProductionEnv: IS_PRODUCTION,
+      demoLoginEnabled: process.env.ALLOW_DEMO_LOGIN !== 'false',
+      devLoginCodeEnabled: process.env.ALLOW_DEV_LOGIN_CODE !== 'false',
+      smtpConfigured: isSmtpConfigured(),
+      cronSecretConfigured: Boolean(cleanEnv('CRON_SECRET')),
+      configLocalPresent: fs.existsSync(path.join(APP_ROOT, 'php-backend', 'config.local.php')),
+    });
     res.json({
       ok: true,
       status: 'healthy',
       mode: IS_PRODUCTION ? 'production' : 'development',
       dist_ready: distReady,
       storage_writable: storageWritable,
-      smtp_configured: isSmtpConfigured(),
-      demo_login_enabled: process.env.ALLOW_DEMO_LOGIN !== 'false',
+      smtp_configured: securityPosture.smtp_configured,
+      demo_login_enabled: securityPosture.demo_login_enabled,
+      dev_login_code_enabled: securityPosture.dev_login_code_enabled,
+      cron_secret_configured: securityPosture.cron_secret_configured,
+      config_local_present: securityPosture.config_local_present,
+      security_posture: securityPosture,
       uptime_seconds: Math.round(process.uptime()),
       ws_operators: activityWss ? activityWss.clients.size : 0,
       ws_customers: customerWss ? customerWss.clients.size : 0,
       total_cases: store.cases.length,
       timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Lightweight heartbeat & session-status polling endpoint (mirrors php-backend/api/system/health.php)
+  app.get('/api/system/health', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+
+    const cookies = parseCookies(req);
+    const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, '').trim();
+    const token = cookies.fr_session || bearer || '';
+
+    let sessionValid = false;
+    let sessionStatus: 'none' | 'active' | 'expired' | 'suspended' = 'none';
+
+    if (token) {
+      const store = loadStore();
+      const email = store.sessions[token];
+      const user = email ? store.users[email] : undefined;
+      if (!user) {
+        sessionStatus = 'expired';
+      } else if (user.access_status === 'suspended') {
+        sessionStatus = 'suspended';
+      } else {
+        sessionValid = true;
+        sessionStatus = 'active';
+      }
+    }
+
+    res.json({
+      ok: true,
+      status: 'healthy',
+      runtime: 'node',
+      server_time: new Date().toISOString(),
+      unix_ms: Date.now(),
+      session_valid: sessionValid,
+      session_status: sessionStatus,
     });
   });
 
@@ -1943,6 +2014,7 @@ async function startServer() {
       email,
       code,
       expires_at: Date.now() + 15 * 60 * 1000,
+      failed_attempts: 0,
     };
     saveStore(store);
 
@@ -1980,10 +2052,79 @@ async function startServer() {
     const code = String(req.body?.code || '').trim();
     const store = loadStore();
     const pending = store.authCodes[email];
-    if (!pending || pending.expires_at < Date.now() || pending.code !== code) {
+    const evaluation = evaluateOtpVerificationAttempt({
+      record: pending,
+      submittedCode: code,
+      maxAttempts: MAX_OTP_VERIFY_ATTEMPTS,
+    });
+
+    if (evaluation.outcome === 'missing_or_expired') {
+      if (evaluation.shouldDeleteRecord && email) {
+        delete store.authCodes[email];
+      }
+      recordAudit(
+        store,
+        email || getClientIp(req),
+        'user_login_failed',
+        'auth',
+        email || 'unknown',
+        email ? getCustomerWorkspaceName(store, email) : 'Authentication Gateway',
+        { method: 'otp', reason: pending ? 'expired_code' : 'no_pending_code' }
+      );
+      saveStore(store);
       res.status(400).json({ ok: false, error: 'That verification code is invalid or expired.' });
       return;
     }
+
+    if (evaluation.outcome === 'locked_invalidated') {
+      delete store.authCodes[email];
+      recordAudit(
+        store,
+        email || getClientIp(req),
+        'otp_invalidated_max_attempts',
+        'auth',
+        email || 'unknown',
+        email ? getCustomerWorkspaceName(store, email) : 'Authentication Gateway',
+        {
+          method: 'otp',
+          failed_attempts: evaluation.failedAttempts,
+          max_attempts: MAX_OTP_VERIFY_ATTEMPTS,
+        }
+      );
+      saveStore(store);
+      res.status(429).json({
+        ok: false,
+        error:
+          'Too many incorrect verification attempts. This code has been invalidated; please request a new one.',
+      });
+      return;
+    }
+
+    if (evaluation.outcome === 'invalid_incremented') {
+      if (pending) {
+        pending.failed_attempts = evaluation.failedAttempts;
+      }
+      recordAudit(
+        store,
+        email || getClientIp(req),
+        'user_login_failed',
+        'auth',
+        email || 'unknown',
+        email ? getCustomerWorkspaceName(store, email) : 'Authentication Gateway',
+        {
+          method: 'otp',
+          reason: 'invalid_code',
+          failed_attempts: evaluation.failedAttempts,
+        }
+      );
+      saveStore(store);
+      res.status(400).json({
+        ok: false,
+        error: `That verification code is invalid. ${evaluation.remainingAttempts} attempt(s) remaining.`,
+      });
+      return;
+    }
+
     if (store.users[email]?.access_status === 'suspended') {
       res.status(403).json({ ok: false, error: 'This workspace account is suspended.' });
       return;
@@ -2972,6 +3113,470 @@ async function startServer() {
     );
     saveStore(store);
     res.json({ ok: true, payment, invoice });
+  });
+
+  // Gammal Tech Payment Gateway integration
+  let cachedGammalPublicKeyPem = '';
+  let cachedGammalPublicKeyFetchedAt = 0;
+
+  async function fetchGammalPublicKeyPem(timeoutMs = 7000): Promise<string | null> {
+    const overridePem = String(process.env.GAMMAL_PUBLIC_KEY_PEM || '').trim();
+    if (overridePem.includes('BEGIN PUBLIC KEY')) {
+      return overridePem;
+    }
+    const now = Date.now();
+    if (cachedGammalPublicKeyPem && now - cachedGammalPublicKeyFetchedAt < 6 * 60 * 60 * 1000) {
+      return cachedGammalPublicKeyPem;
+    }
+    const keyUrl = String(process.env.GAMMAL_PUBLIC_KEY_URL || GAMMAL_DEFAULT_PUBLIC_KEY_URL).trim();
+    const guard = isPublicHttpUrlSafe(keyUrl);
+    if (!guard.ok || !guard.url) {
+      return cachedGammalPublicKeyPem || null;
+    }
+    try {
+      const resp = await fetch(guard.url, {
+        headers: { 'User-Agent': 'FullRemove-GammalVerify/1.0' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!resp.ok) return cachedGammalPublicKeyPem || null;
+      const raw = (await resp.text()).trim();
+      if (raw.includes('BEGIN PUBLIC KEY')) {
+        cachedGammalPublicKeyPem = raw;
+        cachedGammalPublicKeyFetchedAt = now;
+        return raw;
+      }
+      try {
+        const json = JSON.parse(raw) as Record<string, unknown>;
+        const candidate = String(json.public_key || json.publicKey || json.key || '').trim();
+        if (candidate.includes('BEGIN PUBLIC KEY')) {
+          cachedGammalPublicKeyPem = candidate;
+          cachedGammalPublicKeyFetchedAt = now;
+          return candidate;
+        }
+      } catch {
+        // ignore JSON parse failure
+      }
+    } catch {
+      // network unavailable in offline preview
+    }
+    return cachedGammalPublicKeyPem || null;
+  }
+
+  async function remoteVerifyGammalToken(token: string): Promise<
+    | { ok: true; payload: GammalVerifiedTokenPayload }
+    | { ok: false; rejected: boolean; error: string }
+  > {
+    const verifyUrl = String(process.env.GAMMAL_VERIFY_URL || GAMMAL_DEFAULT_VERIFY_URL).trim();
+    const guard = isPublicHttpUrlSafe(verifyUrl);
+    if (!guard.ok || !guard.url) {
+      return { ok: false, rejected: false, error: 'Remote Gammal verify endpoint blocked.' };
+    }
+    try {
+      const resp = await fetch(guard.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': 'FullRemove-GammalVerify/1.0',
+        },
+        body: JSON.stringify({ payment_token: token }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const data = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!data) {
+        return { ok: false, rejected: false, error: 'Unexpected response from Gammal verify API.' };
+      }
+      const isValid =
+        data.valid === true || data.ok === true || String(data.status || '').toLowerCase() === 'success';
+      if (!resp.ok || !isValid) {
+        return {
+          ok: false,
+          rejected: true,
+          error: String(data.error || data.message || 'Payment token verification failed.'),
+        };
+      }
+      return { ok: true, payload: normalizeGammalPayload(data) };
+    } catch {
+      return { ok: false, rejected: false, error: 'Could not reach Gammal Tech verification API.' };
+    }
+  }
+
+  function resolveOriginFromRequest(req: Request): string {
+    const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000')
+      .split(',')[0]
+      .trim()
+      .replace(/[^a-zA-Z0-9.\-:]/g, '');
+    const scheme =
+      !hostHeader.startsWith('localhost') && !hostHeader.startsWith('127.0.0.1') ? 'https' : protoHeader || 'http';
+    return `${scheme}://${hostHeader || 'localhost:3000'}`;
+  }
+
+  function settleGammalInvoiceNode(
+    store: StoreData,
+    invoice: InvoiceRecord,
+    payload: GammalVerifiedTokenPayload,
+    reviewedBy: string,
+    auditAction: string
+  ):
+    | { ok: true; already_processed: boolean; payment: PaymentSubmission; invoice: InvoiceRecord }
+    | { ok: false; statusCode: number; error: string } {
+    const evaluation = evaluateGammalSettlement({
+      invoiceAmountUsd: invoice.amount_usd,
+      invoiceStatus: invoice.status,
+      verifiedTxn: payload.txn,
+      verifiedAmount: payload.amount,
+      verifiedCurrency: payload.currency,
+      existingPaymentReferences: store.payments
+        .filter((p) => p.status === 'approved')
+        .map((p) => p.reference),
+    });
+
+    if (evaluation.action === 'reject') {
+      if (evaluation.code === 'underpaid_usd') {
+        recordAudit(
+          store,
+          invoice.customer_email,
+          'gammal_amount_mismatch',
+          'invoice',
+          invoice.invoice_number,
+          getCustomerWorkspaceName(store, invoice.customer_email),
+          {
+            txn: payload.txn,
+            paid_amount: payload.amount,
+            currency: payload.currency,
+            expected_usd: invoice.amount_usd,
+          }
+        );
+        saveStore(store);
+      }
+      return { ok: false, statusCode: 400, error: evaluation.reason };
+    }
+
+    if (evaluation.action === 'already_processed') {
+      const existing =
+        store.payments.find((p) => p.reference === evaluation.txn && p.status === 'approved') ||
+        store.payments.find((p) => p.invoice_id === invoice.id && p.status === 'approved') || {
+          id: 'pay-existing',
+          invoice_id: invoice.id,
+          invoice_number: invoice.invoice_number,
+          customer_email: invoice.customer_email,
+          method: 'gammal_tech',
+          reference: evaluation.txn,
+          amount_usd: invoice.amount_usd,
+          status: 'approved' as const,
+          reviewed_by: reviewedBy,
+          reviewed_at: invoice.created_at,
+          submitted_at: invoice.created_at,
+        };
+      return { ok: true, already_processed: true, payment: existing, invoice };
+    }
+
+    const now = new Date().toISOString();
+    const payment: PaymentSubmission = {
+      id: 'pay-' + crypto.randomUUID().slice(0, 8),
+      invoice_id: invoice.id,
+      invoice_number: invoice.invoice_number,
+      customer_email: invoice.customer_email,
+      method: 'gammal_tech',
+      reference: evaluation.txn,
+      amount_usd: invoice.amount_usd,
+      status: 'approved',
+      reviewed_by: reviewedBy,
+      reviewed_at: now,
+      submitted_at: now,
+    };
+    invoice.status = 'paid';
+    store.payments.unshift(payment);
+    addAndPushNotification(store, {
+      id: 'not-' + crypto.randomUUID().slice(0, 8),
+      user_email: invoice.customer_email,
+      title: `Gammal Tech payment settled for ${invoice.invoice_number}`,
+      body: `Online payment (${evaluation.txn}) verified via Gammal Tech for $${invoice.amount_usd}. Your case is prioritized for removal submission.`,
+      read: false,
+      created_at: now,
+    });
+    recordAudit(
+      store,
+      invoice.customer_email,
+      auditAction,
+      'payment',
+      payment.id,
+      getCustomerWorkspaceName(store, invoice.customer_email),
+      {
+        invoice_number: invoice.invoice_number,
+        amount_usd: invoice.amount_usd,
+        gateway_amount: payload.amount,
+        gateway_currency: payload.currency,
+        reference: evaluation.txn,
+        verified_by: reviewedBy,
+      }
+    );
+    saveStore(store);
+    return { ok: true, already_processed: false, payment, invoice };
+  }
+
+  app.get('/api/billing/gammal/config', async (req, res) => {
+    const projectId = normalizeGammalProjectId(String(process.env.GAMMAL_PROJECT_ID || ''));
+    const currency = String(process.env.GAMMAL_CURRENCY || 'USD').trim().toUpperCase() || 'EGP';
+    const noFees = ['true', '1', 'yes'].includes(
+      String(process.env.GAMMAL_NO_FEES || '').trim().toLowerCase()
+    );
+    const publicKeyUrl =
+      String(process.env.GAMMAL_PUBLIC_KEY_URL || GAMMAL_DEFAULT_PUBLIC_KEY_URL).trim() ||
+      GAMMAL_DEFAULT_PUBLIC_KEY_URL;
+    const verifyUrl =
+      String(process.env.GAMMAL_VERIFY_URL || GAMMAL_DEFAULT_VERIFY_URL).trim() ||
+      GAMMAL_DEFAULT_VERIFY_URL;
+    const publicKeyPem = projectId ? (await fetchGammalPublicKeyPem(2000)) || '' : '';
+    const origin = resolveOriginFromRequest(req);
+    const setup = buildGammalDashboardSetupValues(origin);
+    res.json({
+      ok: true,
+      configured: projectId !== '',
+      project_id: projectId,
+      currency,
+      no_fees: noFees,
+      public_key: publicKeyPem,
+      public_key_url: publicKeyUrl,
+      verify_url: verifyUrl,
+      setup: {
+        project_name: setup.projectName,
+        public_project_name: setup.publicProjectName,
+        primary_domain: setup.primaryDomain,
+        www_domain: setup.wwwDomain,
+        verification_file_name: setup.verificationFileName,
+        verification_file_url: setup.verificationFileUrl,
+        login_callback_url: setup.loginCallbackUrl,
+        payment_callback_url: setup.paymentCallbackUrl,
+        webhook_url: setup.webhookUrl,
+      },
+    });
+  });
+
+  app.post('/api/billing/gammal/checkout', (req, res) => {
+    const store = loadStore();
+    const user = requireActiveUser(req, res, store);
+    if (!user) return;
+
+    const projectId = normalizeGammalProjectId(String(process.env.GAMMAL_PROJECT_ID || ''));
+    if (!projectId) {
+      res.status(503).json({
+        error:
+          'Gammal Tech payment gateway is not configured yet. Set GAMMAL_PROJECT_ID in environment or config.local.php.',
+      });
+      return;
+    }
+
+    const { invoice_id } = req.body || {};
+    const invoice = store.invoices.find(
+      (i) => i.id === invoice_id && i.customer_email.toLowerCase() === user.email.toLowerCase()
+    );
+    if (!invoice) {
+      res.status(404).json({ error: 'Invoice not found.' });
+      return;
+    }
+    if (invoice.status === 'paid') {
+      res.status(400).json({ error: 'This invoice is already paid.' });
+      return;
+    }
+
+    const currency = String(process.env.GAMMAL_CURRENCY || 'USD').trim().toUpperCase() || 'USD';
+    const noFees = ['true', '1', 'yes'].includes(
+      String(process.env.GAMMAL_NO_FEES || '').trim().toLowerCase()
+    );
+    const origin = resolveOriginFromRequest(req);
+    const callbackUrl = `${origin}/payment-success?invoice_id=${encodeURIComponent(invoice.id)}`;
+    const checkoutUrl = buildGammalCheckoutUrl({
+      projectId,
+      amount: invoice.amount_usd,
+      description: `Full Remove Invoice ${invoice.invoice_number}`,
+      currency,
+      noFees,
+      callbackUrl,
+    });
+
+    recordAudit(
+      store,
+      user.email,
+      'gammal_checkout_initiated',
+      'invoice',
+      invoice.invoice_number,
+      getCustomerWorkspaceName(store, user.email),
+      { invoice_id: invoice.id, amount_usd: invoice.amount_usd, currency }
+    );
+    saveStore(store);
+
+    res.json({
+      ok: true,
+      project_id: projectId,
+      currency,
+      no_fees: noFees,
+      checkout_url: checkoutUrl,
+      callback_url: callbackUrl,
+      invoice,
+    });
+  });
+
+  app.post('/api/billing/gammal/verify', async (req, res) => {
+    const store = loadStore();
+    const user = requireActiveUser(req, res, store);
+    if (!user) return;
+
+    const { payment_token = '', invoice_id = '' } = req.body || {};
+    const token = String(payment_token).trim();
+    if (!token) {
+      res.status(400).json({ error: 'Missing payment_token from Gammal Tech callback.' });
+      return;
+    }
+
+    const pem = await fetchGammalPublicKeyPem();
+    let verifiedPayload: GammalVerifiedTokenPayload | null = null;
+
+    if (pem) {
+      const localVerify = verifyGammalRs256Jwt({ token, publicKeyPem: pem });
+      if (!localVerify.ok) {
+        res.status(401).json({ error: localVerify.error });
+        return;
+      }
+      verifiedPayload = localVerify.payload;
+
+      if (!process.env.GAMMAL_PUBLIC_KEY_PEM) {
+        const remote = await remoteVerifyGammalToken(token);
+        if (!remote.ok && remote.rejected) {
+          res.status(401).json({ error: remote.error });
+          return;
+        }
+      }
+    } else {
+      const remote = await remoteVerifyGammalToken(token);
+      if (!remote.ok) {
+        res.status(401).json({ error: remote.error });
+        return;
+      }
+      verifiedPayload = remote.payload;
+    }
+
+    const emailLower = user.email.toLowerCase();
+    let invoice = invoice_id
+      ? store.invoices.find(
+          (i) => i.id === String(invoice_id) && i.customer_email.toLowerCase() === emailLower
+        )
+      : undefined;
+
+    if (!invoice) {
+      const invNum = extractInvoiceNumberFromText(verifiedPayload.desc);
+      if (invNum) {
+        invoice = store.invoices.find(
+          (i) => i.invoice_number.toUpperCase() === invNum && i.customer_email.toLowerCase() === emailLower
+        );
+      }
+    }
+
+    if (!invoice) {
+      res.status(404).json({ error: 'Matching customer invoice not found for this payment token.' });
+      return;
+    }
+
+    const settled = settleGammalInvoiceNode(
+      store,
+      invoice,
+      verifiedPayload,
+      'gammal-tech',
+      'payment_gammal_settled'
+    );
+    if (!settled.ok) {
+      res.status(settled.statusCode).json({ error: settled.error });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      already_processed: settled.already_processed,
+      payment: settled.payment,
+      invoice: settled.invoice,
+    });
+  });
+
+  app.post('/api/gammal-webhook', async (req, res) => {
+    const token = String((req.body && (req.body.payment_token || req.body.token)) || '').trim();
+    if (!token) {
+      res.status(400).json({ ok: false, error: 'Missing payment_token in webhook payload.' });
+      return;
+    }
+
+    const pem = await fetchGammalPublicKeyPem();
+    if (!pem) {
+      res.status(503).json({ ok: false, error: 'Gammal Tech RSA public key unavailable.' });
+      return;
+    }
+
+    const verified = verifyGammalRs256Jwt({ token, publicKeyPem: pem });
+    if (!verified.ok) {
+      res.status(401).json({ ok: false, code: verified.code, error: verified.error });
+      return;
+    }
+
+    const payload = verified.payload;
+    if (!payload.txn) {
+      res.status(400).json({ ok: false, error: 'Webhook token is missing txn identifier.' });
+      return;
+    }
+
+    const store = loadStore();
+    const existingPay = store.payments.find(
+      (p) => p.reference === payload.txn && p.status === 'approved'
+    );
+    if (existingPay) {
+      res.json({
+        ok: true,
+        status: 'already_processed',
+        txn: payload.txn,
+        invoice_number: existingPay.invoice_number,
+      });
+      return;
+    }
+
+    let invoice: InvoiceRecord | undefined;
+    const invNum = extractInvoiceNumberFromText(payload.desc);
+    if (invNum) {
+      invoice = store.invoices.find((i) => i.invoice_number.toUpperCase() === invNum);
+    }
+    if (!invoice && payload.email && payload.amount > 0) {
+      const matches = store.invoices.filter(
+        (i) =>
+          i.customer_email.toLowerCase() === payload.email &&
+          i.status !== 'paid' &&
+          Math.abs(i.amount_usd - payload.amount) < 0.02
+      );
+      if (matches.length === 1) {
+        invoice = matches[0];
+      }
+    }
+
+    if (!invoice) {
+      res.status(404).json({ ok: false, error: 'No matching invoice found for verified webhook token.' });
+      return;
+    }
+
+    const settled = settleGammalInvoiceNode(
+      store,
+      invoice,
+      payload,
+      'gammal-webhook',
+      'payment_gammal_webhook_settled'
+    );
+    if (!settled.ok) {
+      res.status(settled.statusCode).json({ ok: false, error: settled.error });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      status: settled.already_processed ? 'already_processed' : 'settled',
+      txn: payload.txn,
+      invoice_number: settled.invoice.invoice_number,
+    });
   });
 
   app.post('/api/support', (req, res) => {
@@ -4215,6 +4820,15 @@ async function startServer() {
         return sla.health === 'overdue' || sla.health === 'due_soon';
       }).length;
       const inquiriesNew = store.inquiries.filter((i) => !i.status || i.status === 'new').length;
+      const securityPosture = evaluateSecurityPosture({
+        runtime: 'node',
+        isProductionEnv: IS_PRODUCTION,
+        demoLoginEnabled: process.env.ALLOW_DEMO_LOGIN !== 'false',
+        devLoginCodeEnabled: process.env.ALLOW_DEV_LOGIN_CODE !== 'false',
+        smtpConfigured: isSmtpConfigured(),
+        cronSecretConfigured: Boolean(cleanEnv('CRON_SECRET')),
+        configLocalPresent: fs.existsSync(path.join(APP_ROOT, 'php-backend', 'config.local.php')),
+      });
       res.json({
         current_role,
         actor,
@@ -4227,6 +4841,7 @@ async function startServer() {
           pending_payments: ov.pendingPayments,
           inquiries_new: inquiriesNew,
         },
+        security_posture: securityPosture,
         inquiries: store.inquiries,
         events: store.auditLog.slice(0, 50),
       });
@@ -5265,6 +5880,12 @@ async function startServer() {
     res.status(400).json({ error: 'Unsupported platform operation action.' });
   });
 
+  const rawPort = process.env.PORT?.trim();
+  const listenTarget: string | number =
+    rawPort && Number.isNaN(Number(rawPort)) ? rawPort : Number(rawPort || 3000);
+  const listenHost = process.env.HOST?.trim() || '0.0.0.0';
+  const httpServer = http.createServer(app);
+
   if (IS_PRODUCTION) {
     const distDir = path.join(APP_ROOT, 'dist');
     const indexHtmlPath = path.join(distDir, 'index.html');
@@ -5300,19 +5921,21 @@ async function startServer() {
       res.sendFile(indexHtmlPath);
     });
   } else {
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        port: typeof listenTarget === 'number' ? listenTarget : undefined,
+        hmr: hmrDisabled ? false : { server: httpServer },
+        ws: { server: httpServer },
+        watch: hmrDisabled ? null : undefined,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  const rawPort = process.env.PORT?.trim();
-  const listenTarget: string | number =
-    rawPort && Number.isNaN(Number(rawPort)) ? rawPort : Number(rawPort || 3000);
-  const listenHost = process.env.HOST?.trim() || '0.0.0.0';
-  const httpServer = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
   activityWss = wss;
   const customerSocketServer = new WebSocketServer({ noServer: true });

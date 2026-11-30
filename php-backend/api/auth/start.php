@@ -25,6 +25,7 @@ if (!validate_email_addr($email)) {
 }
 
 $pdo = db();
+ensure_auth_codes_attempt_column($pdo);
 $uStmt = $pdo->prepare('SELECT access_status FROM users WHERE email = ? LIMIT 1');
 $uStmt->execute([$email]);
 $existing = $uStmt->fetch();
@@ -45,9 +46,9 @@ $code = (string) random_int(100000, 999999);
 $expiresAt = (time() * 1000) + (15 * 60 * 1000);
 
 $up = $pdo->prepare(
-    'INSERT INTO auth_codes (email, code, expires_at)
-     VALUES (?, ?, ?)
-     ON DUPLICATE KEY UPDATE code = VALUES(code), expires_at = VALUES(expires_at)'
+    'INSERT INTO auth_codes (email, code, expires_at, failed_attempts)
+     VALUES (?, ?, ?, 0)
+     ON DUPLICATE KEY UPDATE code = VALUES(code), expires_at = VALUES(expires_at), failed_attempts = 0'
 );
 $up->execute([$email, $code, $expiresAt]);
 

@@ -65,6 +65,54 @@ test('php-backend files and built dist/ satisfy Hostinger MySQL utf8mb4, PHP 8.0
     true,
     'api/staff/kyc-review.php must exist'
   );
+  const phpSystemHealthPath = path.join(phpBackendDir, 'api/system/health.php');
+  assert.equal(fs.existsSync(phpSystemHealthPath), true, 'api/system/health.php must exist');
+  const phpSystemHealth = fs.readFileSync(phpSystemHealthPath, 'utf8');
+  assert.equal(
+    phpSystemHealth.includes('Cache-Control: no-store') &&
+      phpSystemHealth.includes("'server_time'") &&
+      phpSystemHealth.includes("'session_valid'") &&
+      phpSystemHealth.includes("'session_status'"),
+    true,
+    'api/system/health.php must emit non-cacheable status, time, and session checks'
+  );
+  const phpConfigLocalExample = fs.readFileSync(
+    path.join(phpBackendDir, 'config.local.php.example'),
+    'utf8'
+  );
+  assert.equal(
+    phpConfigLocalExample.includes("'ALLOW_DEMO_LOGIN' => false") &&
+      phpConfigLocalExample.includes("'ALLOW_DEV_LOGIN_CODE' => false") &&
+      phpConfigLocalExample.includes("'SMTP_HOST' => 'smtp.hostinger.com'") &&
+      phpConfigLocalExample.includes("'SMTP_PORT' => 465") &&
+      phpConfigLocalExample.includes("'CRON_SECRET' => ''"),
+    true,
+    'config.local.php.example must disable demo/dev login shortcuts and preconfigure Hostinger SMTP'
+  );
+  const phpAuthVerify = fs.readFileSync(path.join(phpBackendDir, 'api/auth/verify.php'), 'utf8');
+  assert.equal(
+    phpSchemaSql.includes('`failed_attempts` INT UNSIGNED NOT NULL DEFAULT 0') &&
+      phpAuthVerify.includes('failed_attempts') &&
+      phpAuthVerify.includes('otp_invalidated_max_attempts'),
+    true,
+    'schema.sql and auth/verify.php must enforce per-email failed_attempts OTP lockout'
+  );
+  const phpGammalLib = fs.readFileSync(path.join(phpBackendDir, 'api/_lib/gammal.php'), 'utf8');
+  const phpGammalWebhook = fs.readFileSync(path.join(phpBackendDir, 'api/gammal-webhook.php'), 'utf8');
+  assert.equal(
+    phpConfig.includes("'GAMMAL_PROJECT_ID'") &&
+      phpConfigLocalExample.includes("'GAMMAL_PROJECT_ID'") &&
+      phpGammalLib.includes('OPENSSL_ALGO_SHA256') &&
+      phpGammalLib.includes("!== 'RS256'") &&
+      phpGammalWebhook.includes('gammal_verify_rs256_jwt'),
+    true,
+    'Gammal Tech PHP integration must configure GAMMAL_PROJECT_ID and strictly verify RS256 signatures'
+  );
+  assert.equal(
+    phpHtaccess.includes('RewriteRule ^api/gammal-webhook/?$ api/gammal-webhook.php'),
+    true,
+    '.htaccess must rewrite extensionless /api/gammal-webhook to api/gammal-webhook.php'
+  );
 
   const srcValidation = validateHostingerBundle({
     schemaSql: phpSchemaSql,
@@ -83,6 +131,41 @@ test('php-backend files and built dist/ satisfy Hostinger MySQL utf8mb4, PHP 8.0
       distRelativePaths: walk(distDir),
     });
     assert.deepEqual(result, { ok: true, errors: [] });
+
+    const distIndexHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+    const distSwJs = fs.readFileSync(path.join(distDir, 'sw.js'), 'utf8');
+    for (const lazyPrefix of [
+      'WorkspacePage-',
+      'StaffPage-',
+      'PlatformOpsPage-',
+      'AuditActivityChartSection-',
+      'vendor-d3-',
+      'jspdf.',
+      'html2canvas-',
+      'caseReportPdf-',
+      'portalTranslations-',
+    ]) {
+      assert.equal(
+        distIndexHtml.includes(lazyPrefix),
+        false,
+        `dist/index.html must not eagerly load ${lazyPrefix}`
+      );
+    }
+    for (const swExcludedPrefix of [
+      'StaffPage-',
+      'PlatformOpsPage-',
+      'AuditActivityChartSection-',
+      'vendor-d3-',
+      'jspdf.',
+      'html2canvas-',
+      'caseReportPdf-',
+    ]) {
+      assert.equal(
+        distSwJs.includes(swExcludedPrefix),
+        false,
+        `dist/sw.js initial precache must exclude ${swExcludedPrefix}`
+      );
+    }
   }
 });
 
