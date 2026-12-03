@@ -4,30 +4,30 @@
   --font-display: "Outfit", "Noto Sans Arabic", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", "Noto Sans Arabic", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-porcelain: #f8fafc;
-  --color-mist: #f1f5f9;
-  --color-ink: #07142b;
-  --color-midnight: #050f20;
-  --color-midnight-card: #0c1f3d;
+  --color-porcelain: #f7f9fc;
+  --color-mist: #eef2f7;
+  --color-ink: #081121;
+  --color-midnight: #050c18;
+  --color-midnight-card: #0d192d;
   --color-sapphire: #0b4ea2;
   --color-cobalt: #1d4ed8;
-  --color-teal-brand: #0b7285;
-  --color-aqua-brand: #06b6d4;
-  --color-emerald-brand: #059669;
+  --color-teal-brand: #0e7490;
+  --color-aqua-brand: #38bdf8;
+  --color-emerald-brand: #047857;
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
     scroll-padding-top: 84px;
-    background-color: #f8fafc;
-    color: #07142b;
+    background-color: #f7f9fc;
+    color: #081121;
   }
 
   body {
     margin: 0;
-    background-color: #f8fafc;
-    color: #07142b;
+    background-color: #f7f9fc;
+    color: #081121;
     font-family: "Plus Jakarta Sans", "Noto Sans Arabic", system-ui, sans-serif;
     line-height: 1.65;
     -webkit-font-smoothing: antialiased;
@@ -36,7 +36,7 @@
 
   ::selection {
     background-color: rgba(11, 78, 162, 0.14);
-    color: #07142b;
+    color: #081121;
   }
 
   h1, h2, h3, h4 {
@@ -113,10 +113,10 @@
 
 @keyframes frEmeraldHalo {
   0% {
-    box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.36);
+    box-shadow: 0 0 0 0 rgba(4, 120, 87, 0.32);
   }
   100% {
-    box-shadow: 0 0 0 11px rgba(5, 150, 105, 0);
+    box-shadow: 0 0 0 11px rgba(4, 120, 87, 0);
   }
 }
 
@@ -139,12 +139,12 @@
   0% {
     background-color: #ecfdf5;
     border-color: #34d399;
-    box-shadow: 0 0 0 4px rgba(5, 150, 105, 0.16);
+    box-shadow: 0 0 0 4px rgba(4, 120, 87, 0.14);
   }
   100% {
     background-color: #ffffff;
     border-color: #a7f3d0;
-    box-shadow: 0 0 0 0 rgba(5, 150, 105, 0);
+    box-shadow: 0 0 0 0 rgba(4, 120, 87, 0);
   }
 }
 
@@ -174,7 +174,7 @@
     width: 100%;
     height: auto !important;
     background: #ffffff !important;
-    color: #041e4a !important;
+    color: #081121 !important;
     box-shadow: none !important;
     border: none !important;
   }

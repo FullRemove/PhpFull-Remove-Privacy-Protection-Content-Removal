@@ -4,6 +4,7 @@ import { BrandLogoMark } from './components/BrandLogoMark';
 import { LandingPage } from './components/LandingPage';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
+import { resolvePostLoginRoute } from './lib/caseLogic';
 
 const LoginPage = lazy(() =>
   import('./components/LoginPage').then((m) => ({ default: m.LoginPage }))
@@ -26,6 +27,9 @@ const LegalPage = lazy(() =>
 const PaymentSuccessPage = lazy(() =>
   import('./components/PaymentSuccessPage').then((m) => ({ default: m.PaymentSuccessPage }))
 );
+const PayLinkPage = lazy(() =>
+  import('./components/PayLinkPage').then((m) => ({ default: m.PayLinkPage }))
+);
 
 const ROUTE_TITLES: Record<
   LangCode,
@@ -36,6 +40,7 @@ const ROUTE_TITLES: Record<
     platformOps: string;
     verify: string;
     paymentSuccess: string;
+    payLink: string;
     loading: string;
   }
 > = {
@@ -46,6 +51,7 @@ const ROUTE_TITLES: Record<
     platformOps: 'Central Admin · Full Remove',
     verify: 'Verify Removal · Full Remove',
     paymentSuccess: 'Payment Verification · Full Remove',
+    payLink: 'Online Payment · Full Remove',
     loading: 'Loading portal…',
   },
   ar: {
@@ -55,6 +61,7 @@ const ROUTE_TITLES: Record<
     platformOps: 'الإدارة المركزية · Full Remove',
     verify: 'التحقق من الشهادة · Full Remove',
     paymentSuccess: 'توثيق الدفع · Full Remove',
+    payLink: 'الدفع الإلكتروني · Full Remove',
     loading: 'جارٍ تحميل البوابة…',
   },
   ku: {
@@ -64,6 +71,7 @@ const ROUTE_TITLES: Record<
     platformOps: 'بەڕێوەبردنی ناوەندی · Full Remove',
     verify: 'پشتڕاستکردنەوەی بڕوانامە · Full Remove',
     paymentSuccess: 'پشتڕاستکردنەوەی پارەدان · Full Remove',
+    payLink: 'پارەدانی ئۆنلاین · Full Remove',
     loading: 'پۆرتاڵ دەکرێتەوە…',
   },
 };
@@ -130,6 +138,8 @@ export default function App() {
       document.title = titles.verify;
     } else if (route === '/payment-success') {
       document.title = titles.paymentSuccess;
+    } else if (route === '/pay') {
+      document.title = titles.payLink;
     } else if (route === '/privacy') {
       document.title = `${copy.footer.privacyLink} — Full Remove`;
     } else {
@@ -183,12 +193,8 @@ export default function App() {
           }
           if (pendingRedirect.startsWith('/payment-success')) {
             navigate(pendingRedirect);
-          } else if (targetPath) {
-            navigate(targetPath);
-          } else if (['owner', 'admin', 'analyst', 'viewer'].includes(role)) {
-            navigate('/staff');
           } else {
-            navigate('/workspace');
+            navigate(resolvePostLoginRoute(role, targetPath));
           }
         }}
       />
@@ -196,6 +202,14 @@ export default function App() {
   } else if (route === '/payment-success') {
     content = (
       <PaymentSuccessPage
+        lang={lang}
+        onChangeLang={handleLanguageChange}
+        onNavigate={navigate}
+      />
+    );
+  } else if (route === '/pay') {
+    content = (
+      <PayLinkPage
         lang={lang}
         onChangeLang={handleLanguageChange}
         onNavigate={navigate}

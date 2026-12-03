@@ -174,10 +174,20 @@ export interface PaymentSubmission {
   invoice_id: string;
   invoice_number: string;
   customer_email: string;
-  method: 'bank_transfer' | 'cash' | 'manual' | 'card_gateway' | 'gammal_tech';
+  method:
+    | 'bank_transfer'
+    | 'cash'
+    | 'manual'
+    | 'card_gateway'
+    | 'gammal_tech'
+    | 'zaincash'
+    | 'qicard'
+    | 'fib';
   reference: string;
   amount_usd: number;
   status: 'pending_review' | 'approved' | 'rejected';
+  payment_type?: 'full' | 'deposit' | 'installment';
+  payment_link_id?: string;
   whatsapp_status?: 'none' | 'opened' | 'sent_confirmed';
   admin_note?: string;
   reviewed_by?: string;
@@ -379,6 +389,7 @@ export type CaseActionType =
   | 'mark_submitted'
   | 'mark_action_taken'
   | 'resolve'
+  | 'finish_process'
   | 'close'
   | 'reopen_dispute';
 
@@ -390,17 +401,18 @@ export const CASE_ACTION_LABELS: Record<CaseActionType, string> = {
   mark_submitted: 'Mark submitted to platform',
   mark_action_taken: 'Record platform action',
   resolve: 'Mark resolved',
+  finish_process: 'Finish process',
   close: 'Close case',
   reopen_dispute: 'Reopen as disputed',
 };
 
 const CASE_TRANSITIONS: Record<CaseStatus, CaseActionType[]> = {
   submitted: ['start_review', 'request_information', 'approve', 'reject'],
-  reviewing: ['request_information', 'approve', 'reject'],
+  reviewing: ['request_information', 'approve', 'finish_process', 'reject'],
   needs_information: ['start_review', 'reject'],
-  approved: ['mark_submitted', 'request_information', 'reject'],
-  submitted_to_platform: ['mark_action_taken', 'request_information', 'reject'],
-  action_taken: ['resolve', 'request_information'],
+  approved: ['mark_submitted', 'finish_process', 'request_information', 'reject'],
+  submitted_to_platform: ['mark_action_taken', 'finish_process', 'request_information', 'reject'],
+  action_taken: ['finish_process', 'resolve', 'request_information'],
   resolved: ['close', 'reopen_dispute'],
   rejected: ['close', 'reopen_dispute'],
   disputed: ['start_review', 'close'],
@@ -415,6 +427,7 @@ const ACTION_TARGET_STATUS: Record<CaseActionType, CaseStatus> = {
   mark_submitted: 'submitted_to_platform',
   mark_action_taken: 'action_taken',
   resolve: 'resolved',
+  finish_process: 'resolved',
   close: 'closed',
   reopen_dispute: 'disputed',
 };
@@ -1694,7 +1707,7 @@ export function generateTakedownNoticePacket(input: {
     '',
     'Respectfully submitted,',
     'Full Remove Content Protection & Escalation Operations',
-    `Authorized Representative Contact: ops@fremove.com (Ref: ${caseItem.case_number})`,
+    `Authorized Representative Contact: fullremove2026@gmail.com (Ref: ${caseItem.case_number})`,
   ].join('\n');
 
   return {
@@ -4330,7 +4343,6 @@ export function evaluateOtpVerificationAttempt(input: {
 }
 
 export type SecurityPostureAlertCode =
-  | 'demo_login_active'
   | 'dev_login_code_active'
   | 'smtp_unconfigured'
   | 'cron_secret_missing';
@@ -4338,7 +4350,6 @@ export type SecurityPostureAlertCode =
 export interface SecurityPostureSummary {
   runtime: 'php-mysql' | 'node';
   is_production_env: boolean;
-  demo_login_enabled: boolean;
   dev_login_code_enabled: boolean;
   smtp_configured: boolean;
   cron_secret_configured: boolean;
@@ -4351,14 +4362,12 @@ export interface SecurityPostureSummary {
 export function evaluateSecurityPosture(input: {
   runtime: 'php-mysql' | 'node';
   isProductionEnv: boolean;
-  demoLoginEnabled: boolean;
   devLoginCodeEnabled: boolean;
   smtpConfigured: boolean;
   cronSecretConfigured: boolean;
   configLocalPresent?: boolean;
 }): SecurityPostureSummary {
   const alerts: SecurityPostureAlertCode[] = [];
-  if (input.demoLoginEnabled) alerts.push('demo_login_active');
   if (input.devLoginCodeEnabled) alerts.push('dev_login_code_active');
   if (!input.smtpConfigured) alerts.push('smtp_unconfigured');
   if (!input.cronSecretConfigured) alerts.push('cron_secret_missing');
@@ -4366,7 +4375,6 @@ export function evaluateSecurityPosture(input: {
   return {
     runtime: input.runtime,
     is_production_env: input.isProductionEnv,
-    demo_login_enabled: input.demoLoginEnabled,
     dev_login_code_enabled: input.devLoginCodeEnabled,
     smtp_configured: input.smtpConfigured,
     cron_secret_configured: input.cronSecretConfigured,
@@ -4374,7 +4382,7 @@ export function evaluateSecurityPosture(input: {
     alerts,
     needs_attention: alerts.length > 0,
     critical_production_warning:
-      input.isProductionEnv && (input.demoLoginEnabled || input.devLoginCodeEnabled),
+      input.isProductionEnv && input.devLoginCodeEnabled,
   };
 }
 
@@ -4481,6 +4489,464 @@ export function evaluateHealthPollResult(input: EvaluateHealthPollInput): Health
     shouldClearToken,
   };
 }
+
+// ── End-to-End 4-Stage Case Workflow & Payment Gate ──────────────────────────────
+
+export type WorkflowStageId = 'submitted' | 'payment' | 'processing' | 'finished';
+
+export type WorkflowStageState =
+  | 'completed'
+  | 'current'
+  | 'ready'
+  | 'pending_review'
+  | 'locked'
+  | 'upcoming'
+  | 'rejected';
+
+export interface WorkflowStageItem {
+  id: WorkflowStageId;
+  stepNumber: 1 | 2 | 3 | 4;
+  state: WorkflowStageState;
+}
+
+export interface CaseWorkflowSummary {
+  caseId: string;
+  caseNumber: string;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  serviceCode: string | null;
+  serviceName: string | null;
+  totalBilledUsd: number;
+  approvedPaidUsd: number;
+  pendingReviewUsd: number;
+  remainingUsd: number;
+  invoiceStatus: InvoiceRecord['status'] | 'none';
+  paymentCleared: boolean;
+  paymentPendingReview: boolean;
+  isProcessingStarted: boolean;
+  isFinished: boolean;
+  isRejected: boolean;
+  activeStep: 1 | 2 | 3 | 4;
+  stages: WorkflowStageItem[];
+}
+
+export interface StaffPaymentGateResult {
+  allowed: boolean;
+  code?: 'PAYMENT_REQUIRED';
+  invoiceNumber: string | null;
+  remainingUsd: number;
+  error?: string;
+}
+
+export const STAFF_PROCESSING_ACTIONS: CaseActionType[] = [
+  'start_review',
+  'approve',
+  'mark_submitted',
+  'mark_action_taken',
+  'resolve',
+  'finish_process',
+  'close',
+];
+
+const STAFF_PROCESSING_TARGET_STATUSES: CaseStatus[] = [
+  'reviewing',
+  'approved',
+  'submitted_to_platform',
+  'action_taken',
+  'resolved',
+  'closed',
+];
+
+const COMPLAINT_DEFAULT_PACKAGE: Record<ComplaintType, string> = {
+  impersonation: 'impostor_account',
+  deepfake: 'deepfake_video',
+  copyright: 'copyright_protection',
+  extortion: 'video_extortion',
+  privacy: 'page_takedown',
+  harassment: 'news_reputation',
+  other: 'image_removal',
+};
+
+export function resolveServicePackageForCase(
+  serviceCode?: string | null,
+  complaintType?: string | null
+): ServicePackage {
+  const cleanCode = String(serviceCode || '').trim();
+  if (cleanCode) {
+    const explicit = getServiceByCode(cleanCode);
+    if (explicit) return explicit;
+  }
+  const cleanType = String(complaintType || '').trim() as ComplaintType;
+  const mappedCode = COMPLAINT_DEFAULT_PACKAGE[cleanType] || 'image_removal';
+  return getServiceByCode(mappedCode) || SERVICE_PACKAGES[0];
+}
+
+export function isStaffProcessingAction(action: string): boolean {
+  return (STAFF_PROCESSING_ACTIONS as string[]).includes(action);
+}
+
+export function isStaffProcessingTargetStatus(status: string): boolean {
+  return (STAFF_PROCESSING_TARGET_STATUSES as string[]).includes(status);
+}
+
+export function evaluateCaseWorkflowPipeline(
+  caseItem: Pick<ProtectionCase, 'id' | 'case_number' | 'status' | 'service_code'>,
+  invoices: ReadonlyArray<
+    Pick<
+      InvoiceRecord,
+      'id' | 'invoice_number' | 'case_id' | 'service_code' | 'service_name' | 'amount_usd' | 'status' | 'created_at'
+    >
+  >,
+  payments: ReadonlyArray<Pick<PaymentSubmission, 'invoice_id' | 'amount_usd' | 'status'>>
+): CaseWorkflowSummary {
+  const caseInvoices = invoices
+    .filter((inv) => inv.case_id === caseItem.id)
+    .slice()
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  const primaryInvoice = caseInvoices[0] || null;
+
+  let totalBilledUsd = 0;
+  let approvedPaidUsd = 0;
+  let pendingReviewUsd = 0;
+
+  if (caseInvoices.length > 0) {
+    const invoiceIds = new Set(caseInvoices.map((i) => i.id));
+    totalBilledUsd = caseInvoices.reduce((acc, inv) => acc + Math.max(0, Number(inv.amount_usd || 0)), 0);
+    for (const p of payments) {
+      if (!invoiceIds.has(p.invoice_id)) continue;
+      if (p.status === 'approved') {
+        approvedPaidUsd += Math.max(0, Number(p.amount_usd || 0));
+      } else if (p.status === 'pending_review') {
+        pendingReviewUsd += Math.max(0, Number(p.amount_usd || 0));
+      }
+    }
+  }
+
+  const remainingUsd = Math.max(0, totalBilledUsd - approvedPaidUsd);
+  const anyInvoicePaid = caseInvoices.some((inv) => inv.status === 'paid');
+  const anyInvoicePendingReview = caseInvoices.some((inv) => inv.status === 'pending_review');
+
+  const isFinished = caseItem.status === 'resolved' || caseItem.status === 'closed';
+  const isRejected = caseItem.status === 'rejected';
+  const isProcessingStarted = [
+    'reviewing',
+    'approved',
+    'submitted_to_platform',
+    'action_taken',
+    'resolved',
+    'closed',
+  ].includes(caseItem.status);
+
+  // Payment is cleared when an invoice is paid/deposit-approved, OR on historical invoice-less completed seed cases.
+  const paymentCleared =
+    caseInvoices.length > 0
+      ? anyInvoicePaid || approvedPaidUsd > 0
+      : ['resolved', 'closed', 'action_taken', 'submitted_to_platform'].includes(caseItem.status);
+
+  const paymentPendingReview = !paymentCleared && (anyInvoicePendingReview || pendingReviewUsd > 0);
+
+  const stage1: WorkflowStageItem = {
+    id: 'submitted',
+    stepNumber: 1,
+    state: 'completed',
+  };
+
+  const stage2: WorkflowStageItem = {
+    id: 'payment',
+    stepNumber: 2,
+    state: paymentCleared ? 'completed' : paymentPendingReview ? 'pending_review' : 'current',
+  };
+
+  let stage3State: WorkflowStageState = 'locked';
+  if (isFinished) {
+    stage3State = 'completed';
+  } else if (isRejected) {
+    stage3State = 'rejected';
+  } else if (!paymentCleared) {
+    stage3State = 'locked';
+  } else if (isProcessingStarted || caseItem.status === 'needs_information' || caseItem.status === 'disputed') {
+    stage3State = 'current';
+  } else {
+    stage3State = 'ready';
+  }
+
+  const stage3: WorkflowStageItem = {
+    id: 'processing',
+    stepNumber: 3,
+    state: stage3State,
+  };
+
+  const stage4: WorkflowStageItem = {
+    id: 'finished',
+    stepNumber: 4,
+    state: isFinished ? 'completed' : isRejected ? 'rejected' : 'upcoming',
+  };
+
+  const activeStep: 1 | 2 | 3 | 4 = isFinished ? 4 : paymentCleared ? 3 : 2;
+
+  return {
+    caseId: caseItem.id,
+    caseNumber: caseItem.case_number,
+    invoiceId: primaryInvoice?.id || null,
+    invoiceNumber: primaryInvoice?.invoice_number || null,
+    serviceCode: primaryInvoice?.service_code || caseItem.service_code || null,
+    serviceName: primaryInvoice?.service_name || null,
+    totalBilledUsd,
+    approvedPaidUsd,
+    pendingReviewUsd,
+    remainingUsd,
+    invoiceStatus: primaryInvoice?.status || 'none',
+    paymentCleared,
+    paymentPendingReview,
+    isProcessingStarted,
+    isFinished,
+    isRejected,
+    activeStep,
+    stages: [stage1, stage2, stage3, stage4],
+  };
+}
+
+export function checkStaffProcessingPaymentGate(
+  caseItem: Pick<ProtectionCase, 'id' | 'case_number' | 'status' | 'service_code'>,
+  actionOrTargetStatus: string,
+  invoices: ReadonlyArray<
+    Pick<
+      InvoiceRecord,
+      'id' | 'invoice_number' | 'case_id' | 'service_code' | 'service_name' | 'amount_usd' | 'status' | 'created_at'
+    >
+  >,
+  payments: ReadonlyArray<Pick<PaymentSubmission, 'invoice_id' | 'amount_usd' | 'status'>>,
+  mode: 'action' | 'status' = 'action'
+): StaffPaymentGateResult {
+  const needsGate =
+    mode === 'action'
+      ? isStaffProcessingAction(actionOrTargetStatus)
+      : isStaffProcessingTargetStatus(actionOrTargetStatus);
+
+  const summary = evaluateCaseWorkflowPipeline(caseItem, invoices, payments);
+
+  if (!needsGate) {
+    return {
+      allowed: true,
+      invoiceNumber: summary.invoiceNumber,
+      remainingUsd: summary.remainingUsd,
+    };
+  }
+
+  if (summary.paymentCleared) {
+    return {
+      allowed: true,
+      invoiceNumber: summary.invoiceNumber,
+      remainingUsd: summary.remainingUsd,
+    };
+  }
+
+  const invLabel = summary.invoiceNumber || caseItem.case_number;
+  return {
+    allowed: false,
+    code: 'PAYMENT_REQUIRED',
+    invoiceNumber: summary.invoiceNumber,
+    remainingUsd: summary.remainingUsd,
+    error: summary.paymentPendingReview
+      ? `Client payment for ${invLabel} is awaiting Core Admin approval before staff can process this case.`
+      : `Client invoice ${invLabel} must be paid before staff can process this case.`,
+  };
+}
+
+export function isPlaceholderConfigValue(rawValue?: string | null): boolean {
+  const val = String(rawValue ?? '').trim();
+  if (!val) return true;
+  if (/^secret value$/i.test(val)) return true;
+  if (/^my_/i.test(val)) return true;
+  if (/^your_/i.test(val)) return true;
+  if (/^(?:<[^>]+>|\[[^\]]+\]|\{\{[^}]+\}\})$/.test(val)) return true;
+  if (/^(?:changeme|placeholder|replace[-_]?me|none|null|undefined)$/i.test(val)) return true;
+  if (/^(?:smtp\.example\.com|mail\.example\.com|example\.com)$/i.test(val)) return true;
+  if (/^(?:user|you|admin|noreply|test)@example\.com$/i.test(val)) return true;
+  return false;
+}
+
+export function sanitizeConfigValue(rawValue?: string | null): string {
+  const val = String(rawValue ?? '').trim();
+  return isPlaceholderConfigValue(val) ? '' : val;
+}
+
+export interface SmtpTransportAttempt {
+  port: number;
+  secure: boolean;
+}
+
+export function resolveSmtpTransportPlan(input: {
+  port?: string | number | null;
+  secure?: string | boolean | null;
+}): SmtpTransportAttempt[] {
+  const rawPort = input.port === undefined || input.port === null ? '' : String(input.port).trim();
+  const parsedPort = Number(rawPort || 465);
+  const port = Number.isFinite(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 465;
+
+  const rawSecure =
+    typeof input.secure === 'boolean'
+      ? String(input.secure)
+      : String(input.secure ?? '').trim().toLowerCase();
+
+  // Port 587 uses explicit STARTTLS (secure: false), whereas 465 uses implicit TLS (secure: true).
+  const primarySecure =
+    port === 587 ? false : port === 465 ? (rawSecure === 'false' ? false : true) : rawSecure === 'true';
+
+  const plan: SmtpTransportAttempt[] = [{ port, secure: primarySecure }];
+
+  // If primary is 465 (or default unset port) add 587 STARTTLS fallback in case 465 egress is blocked.
+  if (port === 465 || !rawPort) {
+    plan.push({ port: 587, secure: false });
+  }
+
+  return plan;
+}
+
+export interface OtpStartDeliveryEvaluation {
+  httpStatus: number;
+  ok: boolean;
+  delivery: 'email' | 'preview' | 'failed';
+  exposeDevCode: boolean;
+  fallbackUsed: boolean;
+  auditAction: 'otp_login_requested' | 'otp_delivery_fallback' | 'otp_delivery_failed';
+  error?: string;
+}
+
+export function evaluateOtpStartDelivery(input: {
+  smtpConfigured: boolean;
+  smtpSent: boolean;
+  allowDevLoginCode: boolean;
+  isProductionEnv: boolean;
+}): OtpStartDeliveryEvaluation {
+  if (input.smtpConfigured && input.smtpSent) {
+    return {
+      httpStatus: 200,
+      ok: true,
+      delivery: 'email',
+      exposeDevCode: false,
+      fallbackUsed: false,
+      auditAction: 'otp_login_requested',
+    };
+  }
+
+  if (!input.smtpConfigured) {
+    return {
+      httpStatus: 200,
+      ok: true,
+      delivery: 'preview',
+      exposeDevCode: input.allowDevLoginCode,
+      fallbackUsed: false,
+      auditAction: 'otp_login_requested',
+    };
+  }
+
+  // SMTP is configured but failed: fall back to preview OTP only in non-production environments when permitted.
+  const canFallbackToPreview = input.allowDevLoginCode && !input.isProductionEnv;
+
+  if (canFallbackToPreview) {
+    return {
+      httpStatus: 200,
+      ok: true,
+      delivery: 'preview',
+      exposeDevCode: true,
+      fallbackUsed: true,
+      auditAction: 'otp_delivery_fallback',
+    };
+  }
+
+  return {
+    httpStatus: 503,
+    ok: false,
+    delivery: 'failed',
+    exposeDevCode: false,
+    fallbackUsed: false,
+    auditAction: 'otp_delivery_failed',
+    error: 'Unable to send verification email. Please verify your SMTP configuration.',
+  };
+}
+
+export function parseApiJsonResponse<T extends object = Record<string, unknown>>(
+  rawText: string,
+  httpStatus: number,
+  fallbackError: string
+): { parsed: boolean; data: T | null; errorMessage: string } {
+  const trimmed = String(rawText ?? '').trim();
+  if (!trimmed) {
+    return {
+      parsed: false,
+      data: null,
+      errorMessage: httpStatus >= 500 ? `${fallbackError} (HTTP ${httpStatus})` : fallbackError,
+    };
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as T;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const apiError =
+        typeof (parsed as Record<string, unknown>).error === 'string'
+          ? String((parsed as Record<string, unknown>).error).trim()
+          : '';
+      return {
+        parsed: true,
+        data: parsed,
+        errorMessage: apiError || fallbackError,
+      };
+    }
+  } catch {
+    // Non-JSON body (for example HTML 502/504 from an upstream reverse proxy)
+  }
+  return {
+    parsed: false,
+    data: null,
+    errorMessage: httpStatus >= 400 ? `${fallbackError} (HTTP ${httpStatus})` : fallbackError,
+  };
+}
+
+export const CORE_ADMIN_EMAILS = ['fullremove2026@gmail.com'] as const;
+
+export function isCoreAdminEmail(email?: string | null): boolean {
+  const normalized = String(email || '').trim().toLowerCase();
+  return (CORE_ADMIN_EMAILS as readonly string[]).includes(normalized);
+}
+
+export function resolveDefaultAccountRoleForEmail(
+  email: string,
+  staffRole?: string | null
+): 'owner' | 'admin' | 'analyst' | 'viewer' | 'customer' {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (isCoreAdminEmail(normalized)) {
+    return 'owner';
+  }
+  if (
+    staffRole === 'owner' ||
+    staffRole === 'admin' ||
+    staffRole === 'analyst' ||
+    staffRole === 'viewer'
+  ) {
+    return staffRole;
+  }
+  if (normalized.endsWith('@fremove.com')) {
+    return 'admin';
+  }
+  return 'customer';
+}
+
+export function resolvePostLoginRoute(
+  role?: string | null,
+  targetPath?: string | null
+): string {
+  const explicit = String(targetPath || '').trim();
+  if (explicit) return explicit;
+  const cleanRole = String(role || '').trim().toLowerCase();
+  if (cleanRole === 'owner') return '/platform-ops';
+  if (cleanRole === 'admin' || cleanRole === 'analyst' || cleanRole === 'viewer') {
+    return '/staff';
+  }
+  return '/workspace';
+}
+
+
+
 
 
 

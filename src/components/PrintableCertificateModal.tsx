@@ -62,17 +62,17 @@ export function PrintableCertificateModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#07142B]/55 p-4 backdrop-blur-xs print:static print:block print:bg-transparent print:p-0 print:backdrop-blur-none"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#081121]/55 p-4 backdrop-blur-xs print:static print:block print:bg-transparent print:p-0 print:backdrop-blur-none"
       dir={lang === 'en' ? 'ltr' : 'rtl'}
       role="dialog"
       aria-modal="true"
       aria-label={report.isMultiCase ? certCopy.workspaceReportTitle : certCopy.evidenceReportTitle}
       data-testid="printable-certificate-modal"
     >
-      <div className="max-h-[92vh] w-full max-w-[840px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-[#F8FAFC] shadow-2xl shadow-[#07142B]/20 print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-none print:bg-transparent print:shadow-none">
+      <div className="max-h-[92vh] w-full max-w-[840px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-[#F7F9FC] shadow-2xl shadow-[#081121]/20 print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-none print:bg-transparent print:shadow-none">
         {/* Top Control Bar (hidden on print via .no-print) */}
         <div className="no-print sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/90 bg-white/95 px-5 py-3.5 backdrop-blur">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#0B7285]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#0E7490]">
             <ShieldCheck className="h-4 w-4 shrink-0" />
             <span>
               {report.isMultiCase ? certCopy.workspaceReportTitle : certCopy.evidenceReportTitle}
@@ -84,7 +84,7 @@ export function PrintableCertificateModal({
                 type="button"
                 onClick={handleCopySeal}
                 data-testid="cert-copy-seal-btn"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#07142B] hover:bg-[#F1F5F9] cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-3 py-1.5 text-xs font-semibold text-[#081121] hover:bg-[#F1F5F9] cursor-pointer"
               >
                 {copiedSeal ? (
                   <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -99,7 +99,7 @@ export function PrintableCertificateModal({
                 type="button"
                 onClick={() => onDownloadPdf(targetCases[0])}
                 data-testid="cert-download-pdf-btn"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#07142B] hover:bg-[#F1F5F9] cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-3 py-1.5 text-xs font-semibold text-[#081121] hover:bg-[#F1F5F9] cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>{t.common.exportPdf}</span>
@@ -109,7 +109,7 @@ export function PrintableCertificateModal({
               type="button"
               onClick={handlePrint}
               data-testid="cert-print-btn"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#07142B] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0E2448] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#081121] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] cursor-pointer"
             >
               <Printer className="h-3.5 w-3.5" />
               <span>{certCopy.downloadReportBtn}</span>
@@ -119,7 +119,7 @@ export function PrintableCertificateModal({
               onClick={onClose}
               aria-label={t.common.close}
               data-testid="cert-close-btn"
-              className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-[#F1F5F9] hover:text-[#07142B] cursor-pointer"
+              className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-[#F1F5F9] hover:text-[#081121] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -129,13 +129,13 @@ export function PrintableCertificateModal({
         {/* Printable Document Sheet */}
         <div
           id="printable-certificate-sheet"
-          className="m-4 rounded-xl border border-slate-200/90 bg-white p-6 text-[#07142B] shadow-xs sm:m-6 sm:p-8 print:m-0 print:rounded-none print:border-none print:p-0 print:shadow-none"
+          className="m-4 rounded-xl border border-slate-200/90 bg-white p-6 text-[#081121] shadow-xs sm:m-6 sm:p-8 print:m-0 print:rounded-none print:border-none print:p-0 print:shadow-none"
         >
           {/* Document Header */}
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#07142B] pb-5">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#081121] pb-5">
             <div>
               <BrandLogoMark size="lg" tone="light" />
-              <h2 className="mt-3 font-display text-xl font-bold text-[#07142B]">
+              <h2 className="mt-3 font-display text-xl font-bold text-[#081121]">
                 {report.isMultiCase ? certCopy.workspaceReportTitle : certCopy.evidenceReportTitle}
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
@@ -156,11 +156,11 @@ export function PrintableCertificateModal({
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-4 py-2.5 text-start">
-                <div className="text-[11px] font-semibold text-[#0B7285]">
+              <div className="rounded-xl border border-slate-200/90 bg-[#F7F9FC] px-4 py-2.5 text-start">
+                <div className="text-[11px] font-semibold text-[#0E7490]">
                   {report.accountName}
                 </div>
-                <div className="mt-0.5 font-mono text-xs font-bold text-[#07142B] tabular-nums">
+                <div className="mt-0.5 font-mono text-xs font-bold text-[#081121] tabular-nums">
                   {certCopy.casesCountLabel(report.totalCases)} ·{' '}
                   {certCopy.evidenceCountLabel(report.totalEvidenceItems)}
                 </div>
@@ -178,7 +178,7 @@ export function PrintableCertificateModal({
                 >
                   {report.isMultiCase && (
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-display text-base font-bold text-[#07142B]">
+                      <h3 className="font-display text-base font-bold text-[#081121]">
                         <span className="font-mono text-[#0B4EA2] me-2" dir="ltr">
                           {cert.caseNumber}
                         </span>
@@ -191,22 +191,22 @@ export function PrintableCertificateModal({
                   )}
 
                   {/* Case Metadata Grid */}
-                  <div className="print-avoid-break grid gap-3 rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 text-xs sm:grid-cols-2">
+                  <div className="print-avoid-break grid gap-3 rounded-xl border border-slate-200/90 bg-[#F7F9FC] p-4 text-xs sm:grid-cols-2">
                     <div>
                       <span className="font-semibold text-slate-500">{certCopy.caseNumber}: </span>
-                      <span className="font-mono font-bold text-[#07142B] tabular-nums" dir="ltr">
+                      <span className="font-mono font-bold text-[#081121] tabular-nums" dir="ltr">
                         {cert.caseNumber}
                       </span>
                     </div>
                     <div>
                       <span className="font-semibold text-slate-500">{certCopy.status}: </span>
-                      <span className="font-bold text-[#07142B]">
+                      <span className="font-bold text-[#081121]">
                         {translateStatus(cert.status, lang)}
                       </span>
                     </div>
                     <div>
                       <span className="font-semibold text-slate-500">{certCopy.client}: </span>
-                      <span className="font-semibold text-[#07142B]" dir="auto">
+                      <span className="font-semibold text-[#081121]" dir="auto">
                         {cert.customerName}
                       </span>{' '}
                       <span className="font-mono text-[11px] text-slate-600" dir="ltr">
@@ -215,7 +215,7 @@ export function PrintableCertificateModal({
                     </div>
                     <div>
                       <span className="font-semibold text-slate-500">{certCopy.platform}: </span>
-                      <span className="font-semibold text-[#07142B]">{cert.platform}</span>
+                      <span className="font-semibold text-[#081121]">{cert.platform}</span>
                     </div>
                     <div>
                       <span className="font-semibold text-slate-500">{certCopy.submitted}: </span>
@@ -298,8 +298,8 @@ export function PrintableCertificateModal({
 
                   {/* Detailed Forensic Evidence Table */}
                   <div className="mt-4 rounded-xl border border-slate-200/90 overflow-hidden">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/90 bg-[#F8FAFC] px-4 py-2.5">
-                      <h4 className="flex items-center gap-1.5 text-xs font-bold text-[#07142B]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/90 bg-[#F7F9FC] px-4 py-2.5">
+                      <h4 className="flex items-center gap-1.5 text-xs font-bold text-[#081121]">
                         <FileCheck2 className="h-3.5 w-3.5 text-[#0B4EA2] shrink-0" />
                         <span>{certCopy.evidenceHeader}</span>
                       </h4>
@@ -325,7 +325,7 @@ export function PrintableCertificateModal({
                             {section.evidenceItems.map((ev, idx) => (
                               <tr key={ev.id} className="print-avoid-break align-top">
                                 <td className="px-4 py-3 space-y-1">
-                                  <div className="font-semibold text-[#07142B]" dir="auto">
+                                  <div className="font-semibold text-[#081121]" dir="auto">
                                     <span className="font-mono text-[11px] text-slate-400 me-1.5" dir="ltr">
                                       {String(idx + 1).padStart(2, '0')}.
                                     </span>

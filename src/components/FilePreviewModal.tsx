@@ -135,7 +135,7 @@ export function FilePreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#07142B]/55 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#081121]/55 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label={t.workspace.previewModal.eyebrow}
@@ -144,11 +144,11 @@ export function FilePreviewModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-[820px] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl shadow-[#07142B]/20">
+      <div className="flex max-h-[90vh] w-full max-w-[820px] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl shadow-[#081121]/20">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-slate-200/80 px-5 py-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#0B7285]">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#0E7490]">
               <Eye className="h-3.5 w-3.5 shrink-0" />
               <span>{t.workspace.previewModal.eyebrow}</span>
               {categoryLabel && (
@@ -158,7 +158,7 @@ export function FilePreviewModal({
                 </>
               )}
             </div>
-            <h3 className="mt-1 truncate font-display text-base font-bold text-[#07142B]">
+            <h3 className="mt-1 truncate font-display text-base font-bold text-[#081121]">
               {file.title?.trim() || file.fileName}
             </h3>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500">
@@ -179,7 +179,7 @@ export function FilePreviewModal({
               <button
                 type="button"
                 onClick={() => setZoomed((z) => !z)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#07142B] hover:border-slate-300 hover:bg-slate-100 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-3 py-1.5 text-xs font-medium text-[#081121] hover:border-slate-300 hover:bg-slate-100 cursor-pointer"
               >
                 {zoomed ? <ZoomOut className="h-3.5 w-3.5" /> : <ZoomIn className="h-3.5 w-3.5" />}
                 <span>
@@ -191,7 +191,7 @@ export function FilePreviewModal({
               type="button"
               aria-label={t.workspace.previewModal.closePreview}
               onClick={onClose}
-              className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#07142B] cursor-pointer"
+              className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#081121] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -199,7 +199,7 @@ export function FilePreviewModal({
         </div>
 
         {/* Viewport Body */}
-        <div className="flex-1 overflow-y-auto bg-[#F8FAFC] p-5">
+        <div className="flex-1 overflow-y-auto bg-[#F7F9FC] p-5">
           {kind === 'image' && (
             <div className="flex min-h-[260px] max-h-[58vh] items-center justify-center overflow-auto rounded-xl border border-slate-200/90 bg-[#050F20] p-4">
               <img
@@ -265,7 +265,7 @@ export function FilePreviewModal({
               <pre
                 data-testid="file-preview-text-content"
                 dir="ltr"
-                className="max-h-[54vh] overflow-auto rounded-xl border border-slate-200/90 bg-white p-4 font-mono text-xs leading-relaxed text-[#07142B] whitespace-pre-wrap break-words text-start"
+                className="max-h-[54vh] overflow-auto rounded-xl border border-slate-200/90 bg-white p-4 font-mono text-xs leading-relaxed text-[#081121] whitespace-pre-wrap break-words text-start"
               >
                 {textPreview.text || t.workspace.previewModal.emptyText}
               </pre>
@@ -278,7 +278,7 @@ export function FilePreviewModal({
               className="flex flex-col items-center justify-center rounded-xl border border-slate-200/90 bg-white p-8 text-center"
             >
               <ImageIcon className="h-8 w-8 text-slate-400" />
-              <div className="mt-3 text-sm font-semibold text-[#07142B]">
+              <div className="mt-3 text-sm font-semibold text-[#081121]">
                 {t.workspace.previewModal.unsupportedTitle}
               </div>
               <p className="mt-1 max-w-md text-xs text-slate-500">
@@ -313,7 +313,7 @@ export function FilePreviewModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-200/90 px-3.5 py-1.5 text-xs font-semibold text-[#07142B] hover:bg-slate-100 cursor-pointer"
+              className="rounded-lg border border-slate-200/90 px-3.5 py-1.5 text-xs font-semibold text-[#081121] hover:bg-slate-100 cursor-pointer"
             >
               {t.workspace.previewModal.closePreview}
             </button>
@@ -322,9 +322,9 @@ export function FilePreviewModal({
               <button
                 type="button"
                 onClick={onConfirmSubmit}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#07142B] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#0E2448] cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#081121] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] cursor-pointer"
               >
-                <Check className="h-3.5 w-3.5 text-[#22D3EE]" />
+                <Check className="h-3.5 w-3.5 text-[#7DD3FC]" />
                 <span>{t.workspace.previewModal.confirmSave}</span>
               </button>
             )}

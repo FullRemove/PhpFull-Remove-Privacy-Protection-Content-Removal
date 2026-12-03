@@ -265,7 +265,7 @@ export function OfflineIndicator({
     return (
       <div
         data-testid="pwa-offline-indicator"
-        className="fixed bottom-20 start-4 end-4 sm:bottom-4 sm:end-auto z-50 flex items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-[#07142B] px-3.5 py-2.5 text-xs font-medium text-white shadow-lg sm:max-w-md"
+        className="fixed bottom-20 start-4 end-4 sm:bottom-4 sm:end-auto z-50 flex items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-[#081121] px-3.5 py-2.5 text-xs font-medium text-white shadow-lg sm:max-w-md"
         role="status"
         aria-live="polite"
       >
@@ -295,7 +295,7 @@ export function OfflineIndicator({
     return (
       <div
         data-testid="system-health-session-alert"
-        className="fixed bottom-20 start-4 end-4 sm:bottom-4 sm:end-auto z-50 flex items-center justify-between gap-3 rounded-xl border border-rose-400/45 bg-[#07142B] px-3.5 py-2.5 text-xs font-medium text-white shadow-lg sm:max-w-md"
+        className="fixed bottom-20 start-4 end-4 sm:bottom-4 sm:end-auto z-50 flex items-center justify-between gap-3 rounded-xl border border-rose-400/45 bg-[#081121] px-3.5 py-2.5 text-xs font-medium text-white shadow-lg sm:max-w-md"
         role="alert"
         aria-live="assertive"
       >
@@ -315,7 +315,7 @@ export function OfflineIndicator({
               window.location.href = '/login';
             }
           }}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#22D3EE] px-2.5 py-1 text-[11px] font-bold text-[#07142B] hover:bg-[#38BDF8] cursor-pointer"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#7DD3FC] px-2.5 py-1 text-[11px] font-bold text-[#081121] hover:bg-[#38BDF8] cursor-pointer"
         >
           <LogIn className="h-3 w-3" />
           <span>{copy.signInBtn}</span>

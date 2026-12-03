@@ -100,7 +100,6 @@ json_response([
     'htaccess_present' => $htaccessPresent,
     'smtp_configured' => $posture['smtp_configured'],
     'cron_secret_configured' => $posture['cron_secret_configured'],
-    'demo_login_enabled' => $posture['demo_login_enabled'],
     'dev_login_code_enabled' => $posture['dev_login_code_enabled'],
     'security_posture' => $posture,
     'realtime_mode' => 'polling',

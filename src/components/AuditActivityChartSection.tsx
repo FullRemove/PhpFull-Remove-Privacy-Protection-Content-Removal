@@ -349,7 +349,7 @@ export function AuditActivityChartSection({
             <BarChart3 className="h-4 w-4 shrink-0 text-[#0B4EA2]" />
             <h2
               id="staff-audit-chart-heading"
-              className="font-display text-lg font-bold tracking-tight text-[#07142B]"
+              className="font-display text-lg font-bold tracking-tight text-[#081121]"
             >
               {labels.title}
             </h2>
@@ -363,7 +363,7 @@ export function AuditActivityChartSection({
             aria-label={labels.categoryAll}
             value={selectedCategory}
             onChange={(e) => onChangeCategory(e.target.value)}
-            className="h-9 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 text-xs font-medium text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white cursor-pointer"
+            className="h-9 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-3 text-xs font-medium text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white cursor-pointer"
           >
             <option value="all">{labels.categoryAll}</option>
             {categoryOptions.map((cat) => (
@@ -376,7 +376,7 @@ export function AuditActivityChartSection({
           <div
             role="group"
             aria-label={labels.title}
-            className="inline-flex rounded-lg border border-slate-200/90 bg-[#F8FAFC] p-0.5"
+            className="inline-flex rounded-lg border border-slate-200/90 bg-[#F7F9FC] p-0.5"
           >
             {(
               [
@@ -395,8 +395,8 @@ export function AuditActivityChartSection({
                   onClick={() => setMode(btn.id)}
                   className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
                     isSelected
-                      ? 'bg-[#07142B] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-[#07142B]'
+                      ? 'bg-[#081121] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-[#081121]'
                   }`}
                 >
                   {btn.label}
@@ -412,7 +412,7 @@ export function AuditActivityChartSection({
             disabled={loading}
             aria-label={labels.refreshBtn}
             title={labels.refreshBtn}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:text-[#07142B] disabled:opacity-50 cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:text-[#081121] disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#0B4EA2]' : ''}`} />
           </button>
@@ -437,7 +437,7 @@ export function AuditActivityChartSection({
               setActiveIndex(null);
             }}
             placeholder={labels.searchPlaceholder}
-            className="h-9 w-full rounded-lg border border-slate-200/90 bg-[#F8FAFC] ps-9 pe-9 text-xs text-[#07142B] placeholder:text-slate-400 outline-none transition focus:border-[#0B4EA2] focus:bg-white"
+            className="h-9 w-full rounded-lg border border-slate-200/90 bg-[#F7F9FC] ps-9 pe-9 text-xs text-[#081121] placeholder:text-slate-400 outline-none transition focus:border-[#0B4EA2] focus:bg-white"
           />
           {hasSearchQuery && (
             <button
@@ -448,7 +448,7 @@ export function AuditActivityChartSection({
                 setSearchQuery('');
                 setActiveIndex(null);
               }}
-              className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-[#07142B] cursor-pointer"
+              className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-[#081121] cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -468,21 +468,21 @@ export function AuditActivityChartSection({
           <div className="text-[11px] font-medium text-slate-500">{labels.stats.totalEvents}</div>
           <div
             data-testid="staff-audit-total-events"
-            className="mt-1 font-display text-2xl font-bold tabular-nums text-[#07142B]"
+            className="mt-1 font-display text-2xl font-bold tabular-nums text-[#081121]"
           >
             {effectiveSummary?.totalEvents ?? 0}
           </div>
         </div>
         <div>
           <div className="text-[11px] font-medium text-slate-500">{labels.stats.dailyAverage}</div>
-          <div className="mt-1 font-display text-2xl font-bold tabular-nums text-[#07142B]">
+          <div className="mt-1 font-display text-2xl font-bold tabular-nums text-[#081121]">
             {effectiveSummary ? effectiveSummary.dailyAverage.toFixed(1) : '0.0'}
           </div>
         </div>
         <div>
           <div className="text-[11px] font-medium text-slate-500">{labels.stats.peakDay}</div>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-display text-2xl font-bold tabular-nums text-[#07142B]">
+            <span className="font-display text-2xl font-bold tabular-nums text-[#081121]">
               {effectiveSummary?.peakCount ?? 0}
             </span>
             {effectiveSummary?.peakDay && (
@@ -501,7 +501,7 @@ export function AuditActivityChartSection({
                   ? 'text-rose-700'
                   : (effectiveSummary?.warningCount ?? 0) > 0
                     ? 'text-amber-700'
-                    : 'text-[#07142B]'
+                    : 'text-[#081121]'
               }`}
             >
               {alertsTotal}
@@ -521,7 +521,7 @@ export function AuditActivityChartSection({
       {/* D3 Chart Area */}
       <div className="mt-4">
         {loading && chartData.length === 0 ? (
-          <div className="flex h-[240px] items-end justify-between gap-1.5 rounded-xl bg-[#F8FAFC] px-6 py-6">
+          <div className="flex h-[240px] items-end justify-between gap-1.5 rounded-xl bg-[#F7F9FC] px-6 py-6">
             {Array.from({ length: 18 }).map((_, idx) => (
               <div
                 key={idx}
@@ -548,10 +548,10 @@ export function AuditActivityChartSection({
               <div
                 data-testid="staff-audit-tooltip"
                 style={{ left: `${tooltipPosition.leftPx}px`, transform: 'translateX(-50%)' }}
-                className="pointer-events-none absolute top-1 z-10 w-48 rounded-xl bg-[#07142B] px-3 py-2.5 text-left text-white shadow-lg"
+                className="pointer-events-none absolute top-1 z-10 w-48 rounded-xl bg-[#081121] px-3 py-2.5 text-left text-white shadow-lg"
               >
                 <div className="flex items-center justify-between border-b border-white/15 pb-1.5">
-                  <span className="font-mono text-[11px] font-semibold tabular-nums text-cyan-200">
+                  <span className="font-mono text-[11px] font-semibold tabular-nums text-[#7DD3FC]">
                     {activePoint.date}
                   </span>
                   <span className="font-mono text-xs font-bold tabular-nums text-white">
@@ -664,7 +664,7 @@ export function AuditActivityChartSection({
                           width={bandwidth}
                           height={h}
                           rx={Math.min(4, bandwidth / 3)}
-                          fill={isActive ? '#07142B' : '#0B4EA2'}
+                          fill={isActive ? '#081121' : '#0B4EA2'}
                           className="transition-colors duration-150"
                         />
                       );
@@ -716,7 +716,7 @@ export function AuditActivityChartSection({
                   <path
                     d={rollingAvgPath}
                     fill="none"
-                    stroke="#0B7285"
+                    stroke="#0E7490"
                     strokeWidth={2}
                     strokeLinecap="round"
                     strokeDasharray="4 3"
@@ -782,7 +782,7 @@ export function AuditActivityChartSection({
           )}
           {mode === 'total' && (
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block w-4 border-t-2 border-dashed border-[#0B7285]" />
+              <span className="inline-block w-4 border-t-2 border-dashed border-[#0E7490]" />
               <span>{labels.legend.totalLine}</span>
             </span>
           )}
@@ -798,13 +798,13 @@ export function AuditActivityChartSection({
       {!error && (
         <div className="mt-4 border-t border-slate-200/90 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
-            <h3 className="text-xs font-semibold text-[#07142B]">{labels.entriesHeading}</h3>
+            <h3 className="text-xs font-semibold text-[#081121]">{labels.entriesHeading}</h3>
             {filteredEntries.length > DEFAULT_VISIBLE_ENTRIES && (
               <button
                 type="button"
                 data-testid="staff-audit-toggle-all-btn"
                 onClick={() => setShowAllEntries((prev) => !prev)}
-                className="text-xs font-semibold text-[#0B4EA2] hover:text-[#07142B] cursor-pointer"
+                className="text-xs font-semibold text-[#0B4EA2] hover:text-[#081121] cursor-pointer"
               >
                 {showAllEntries
                   ? labels.showFewerBtn
@@ -816,7 +816,7 @@ export function AuditActivityChartSection({
           {loading && entries.length === 0 ? (
             <div className="space-y-2 py-2">
               {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-9 rounded bg-[#F8FAFC] animate-pulse" />
+                <div key={i} className="h-9 rounded bg-[#F7F9FC] animate-pulse" />
               ))}
             </div>
           ) : filteredEntries.length === 0 ? (
@@ -887,7 +887,7 @@ export function AuditActivityChartSection({
                       <tr
                         key={entry.id}
                         data-testid="staff-audit-entry-row"
-                        className="hover:bg-[#F8FAFC] transition-colors"
+                        className="hover:bg-[#F7F9FC] transition-colors"
                       >
                         <td
                           dir="ltr"
@@ -896,7 +896,7 @@ export function AuditActivityChartSection({
                           {formatTimelineTimestampUtc(entry.created_at)}
                         </td>
                         <td className="py-2.5 px-3 align-top">
-                          <div className="font-medium text-[#07142B]">
+                          <div className="font-medium text-[#081121]">
                             {displayName || entry.actor}
                             {entry.actor_role && (
                               <span className="ms-1.5 text-[11px] font-normal text-slate-400">
@@ -911,7 +911,7 @@ export function AuditActivityChartSection({
                           )}
                         </td>
                         <td className="py-2.5 px-3 align-top">
-                          <div className="font-semibold text-[#07142B]">
+                          <div className="font-semibold text-[#081121]">
                             {formatActivityActionLabel(entry.action)}
                           </div>
                           <div dir="ltr" className="font-mono text-[11px] text-slate-500">
@@ -919,7 +919,7 @@ export function AuditActivityChartSection({
                           </div>
                         </td>
                         <td className="py-2.5 px-3 align-top text-slate-600">
-                          <span className="font-mono text-[11px] text-[#07142B]" dir="ltr">
+                          <span className="font-mono text-[11px] text-[#081121]" dir="ltr">
                             {entry.entity_id || '—'}
                           </span>
                           {entry.organization_name && (

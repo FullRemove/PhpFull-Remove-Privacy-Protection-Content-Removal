@@ -139,25 +139,25 @@ export function LegalPage({ mode, lang, onChangeLang, onNavigate }: LegalPagePro
   const sections = isPrivacy ? legal.privacySections : legal.termsSections;
 
   return (
-    <div dir={copy.dir} className="min-h-screen bg-[#F8FAFC] text-[#07142B]">
+    <div dir={copy.dir} className="min-h-screen bg-[#F7F9FC] text-[#081121]">
       <LandingHeader lang={lang} onChangeLang={onChangeLang} onNavigate={onNavigate} subpage />
 
-      <main className="mx-auto max-w-[820px] px-5 py-14 sm:px-8">
+      <main className="mx-auto max-w-[820px] px-5 py-12 sm:px-8">
         <button
           type="button"
           onClick={() => onNavigate('/')}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-[#07142B] cursor-pointer"
+          className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-[#081121] cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
           <span>{legal.backHome}</span>
         </button>
 
-        <div className="mt-6 rounded-2xl border border-slate-200/90 bg-white p-7 sm:p-10 shadow-[0_16px_40px_-24px_rgba(7,20,43,0.1)]">
+        <div className="mt-6 rounded-2xl border border-slate-200/90 bg-white p-7 sm:p-10 shadow-[0_16px_40px_-24px_rgba(8,17,33,0.1)]">
           <div className="border-b border-slate-200/80 pb-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0B7285]">
+            <p className="text-xs font-semibold text-[#0E7490]">
               {isPrivacy ? legal.privacyEyebrow : legal.termsEyebrow}
             </p>
-            <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-[#07142B] sm:text-4xl">
+            <h1 className="mt-2 font-display text-3xl font-bold tracking-[-0.025em] text-[#081121] sm:text-4xl">
               {isPrivacy ? legal.privacyTitle : legal.termsTitle}
             </h1>
             <p className="mt-2 text-xs text-slate-500">{legal.effective}</p>
@@ -166,7 +166,7 @@ export function LegalPage({ mode, lang, onChangeLang, onNavigate }: LegalPagePro
           <article className="mt-8 space-y-8 text-sm leading-7 text-slate-600">
             {sections.map((section) => (
               <section key={section.heading}>
-                <h2 className="font-display text-lg font-semibold text-[#07142B]">
+                <h2 className="font-display text-lg font-semibold text-[#081121]">
                   {section.heading}
                 </h2>
                 <p className="mt-2">{section.body}</p>

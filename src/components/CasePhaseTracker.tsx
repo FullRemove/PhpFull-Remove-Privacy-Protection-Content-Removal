@@ -87,7 +87,7 @@ function eventCategoryVisual(
 ): { colorClass: string; Icon: typeof Activity } {
   switch (category) {
     case 'evidence':
-      return { colorClass: 'text-[#0B7285]', Icon: FileCheck2 };
+      return { colorClass: 'text-[#0E7490]', Icon: FileCheck2 };
     case 'platform_response':
       return { colorClass: 'text-emerald-700', Icon: ShieldCheck };
     case 'submission':
@@ -95,7 +95,7 @@ function eventCategoryVisual(
     case 'verification':
       return { colorClass: 'text-emerald-700', Icon: Check };
     case 'message':
-      return { colorClass: 'text-[#07142B]', Icon: MessageSquare };
+      return { colorClass: 'text-[#081121]', Icon: MessageSquare };
     case 'submitted':
       return { colorClass: 'text-slate-600', Icon: Clock };
     default: {
@@ -137,10 +137,8 @@ function PendingPriorityBadge({
       data-testid={`case-priority-badge-${caseNumber}${testIdSuffix ? `-${testIdSuffix}` : ''}`}
       data-priority-tier={priority.tier}
       title={`${label}: ${t.workspace.tracker.pendingOver(priority.pendingDurationLabel, thresholdHours)}`}
-      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold shrink-0 ${
-        isUrgent
-          ? 'border-rose-200 bg-rose-50 text-rose-700'
-          : 'border-amber-200 bg-amber-50 text-amber-700'
+      className={`inline-flex items-center gap-1 text-[11px] font-semibold shrink-0 ${
+        isUrgent ? 'text-rose-700' : 'text-amber-700'
       }`}
     >
       <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -217,7 +215,7 @@ export function CasePhaseTracker({
               {t.workspace.tracker.detailEyebrow}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-2.5">
-              <span className="font-display text-base font-bold text-[#07142B]">
+              <span className="font-display text-base font-bold text-[#081121]">
                 {currentPhaseTitle}
               </span>
               <span className="font-mono text-xs font-semibold tabular-nums text-[#0B4EA2]">
@@ -273,7 +271,7 @@ export function CasePhaseTracker({
                       ? 'border-amber-200 bg-amber-50/75'
                       : isCurrent
                         ? 'border-[#0B4EA2]/30 bg-[#EFF6FF]'
-                        : 'border-slate-200/90 bg-[#F8FAFC]'
+                        : 'border-slate-200/90 bg-[#F7F9FC]'
                 }`}
               >
                 <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
@@ -300,7 +298,7 @@ export function CasePhaseTracker({
                 </div>
                 <div
                   className={`mt-2 text-xs font-semibold ${
-                    isCompleted || isCurrent || isAttention ? 'text-[#07142B]' : 'text-slate-500'
+                    isCompleted || isCurrent || isAttention ? 'text-[#081121]' : 'text-slate-500'
                   }`}
                 >
                   {phaseText?.label || step.label}
@@ -333,11 +331,11 @@ export function CasePhaseTracker({
     <section
       aria-label={t.workspace.tracker.overviewTitle}
       data-testid="case-phase-tracker-overview"
-      className="min-w-0 rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 space-y-4 shadow-xs"
+      className="min-w-0 rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 space-y-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div className="min-w-0">
-          <h2 className="font-display text-base font-bold text-[#07142B]">
+          <h2 className="font-display text-base font-bold text-[#081121]">
             {t.workspace.tracker.overviewTitle}
           </h2>
           <p className="mt-1 text-xs text-slate-500">
@@ -353,7 +351,7 @@ export function CasePhaseTracker({
                 data-testid="pending-threshold-select"
                 value={activePresetId}
                 onChange={(e) => handlePresetChange(e.target.value as PendingThresholdPresetId)}
-                className="rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white cursor-pointer"
+                className="rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-3 py-1.5 text-xs font-medium text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white cursor-pointer"
               >
                 {PENDING_THRESHOLD_PRESETS.map((preset) => (
                   <option key={preset.id} value={preset.id}>
@@ -364,7 +362,7 @@ export function CasePhaseTracker({
               <button
                 type="button"
                 onClick={() => setLogOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#07142B] hover:border-slate-300 hover:bg-slate-100 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-3 py-1.5 text-xs font-medium text-[#081121] hover:border-slate-300 hover:bg-slate-100 transition cursor-pointer"
               >
                 <ArrowUpDown className="h-3.5 w-3.5 text-[#0B4EA2]" />
                 <span>
@@ -425,7 +423,7 @@ export function CasePhaseTracker({
                 <button
                   type="button"
                   onClick={() => onSelectCase?.(c.id)}
-                  className="block w-full min-w-0 p-4 sm:p-5 text-start transition hover:bg-[#F8FAFC] cursor-pointer"
+                  className="block w-full min-w-0 p-4 sm:p-5 text-start transition hover:bg-[#F7F9FC] cursor-pointer"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
                     <div className="min-w-0 flex-1">
@@ -453,7 +451,7 @@ export function CasePhaseTracker({
                         />
                       </div>
                       <div
-                        className="mt-1.5 text-sm font-semibold text-[#07142B] break-words sm:truncate"
+                        className="mt-1.5 text-sm font-semibold text-[#081121] break-words sm:truncate"
                         dir="auto"
                       >
                         {c.title}
@@ -501,7 +499,7 @@ export function CasePhaseTracker({
                           : phase.state === 'attention'
                             ? 'text-amber-700 font-semibold'
                             : phase.state === 'current'
-                              ? 'text-[#07142B] font-semibold'
+                              ? 'text-[#081121] font-semibold'
                               : 'text-slate-400';
                       return (
                         <div key={phase.id} className="min-w-0 space-y-1.5">
@@ -518,11 +516,11 @@ export function CasePhaseTracker({
                 {/* Detailed Chronological Case Activity Log */}
                 <div
                   data-testid={`case-activity-log-${c.case_number}`}
-                  className="border-t border-slate-100 bg-[#F8FAFC] px-4 sm:px-5 py-3.5 min-w-0"
+                  className="border-t border-slate-100 bg-[#F7F9FC] px-4 sm:px-5 py-3.5 min-w-0"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="font-semibold text-[#07142B]">
+                      <span className="font-semibold text-[#081121]">
                         {t.workspace.tracker.activityLogTitle}
                       </span>
                       <span className="text-slate-300">·</span>

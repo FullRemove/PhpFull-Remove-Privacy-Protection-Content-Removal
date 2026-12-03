@@ -22,6 +22,9 @@ foreach ($customerRows as $custRow) {
     }
 }
 
+$invRows = $pdo->query('SELECT * FROM invoices ORDER BY created_at DESC')->fetchAll();
+$payRows = $pdo->query('SELECT * FROM payments ORDER BY submitted_at DESC')->fetchAll();
+
 json_response([
     'organization' => ['name' => 'Full Remove Operations'],
     'current_role' => $user['role'],
@@ -36,5 +39,7 @@ json_response([
     'inquiries' => $inquiries,
     'staff' => $staff,
     'invitations' => $invitations,
+    'invoices' => array_map('format_invoice_row', $invRows),
+    'payments' => array_map('format_payment_row', $payRows),
     'customer_kyc' => empty($customerKyc) ? (object) [] : $customerKyc,
 ]);

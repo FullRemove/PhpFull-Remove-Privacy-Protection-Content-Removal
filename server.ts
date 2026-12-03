@@ -14,6 +14,7 @@ import {
   buildReappearanceAlertEmail,
   buildThirtyDayAuditSeries,
   canCustomerRequestRecheck,
+  checkStaffProcessingPaymentGate,
   classifyHttpCheckResult,
   computeCaseSla,
   computeCaseStats,
@@ -21,6 +22,9 @@ import {
   computePlatformAnalyticsBreakdown,
   computePlatformOverview,
   computeVerificationSealCode,
+  CORE_ADMIN_EMAILS,
+  evaluateCaseWorkflowPipeline,
+  evaluateOtpStartDelivery,
   evaluateOtpVerificationAttempt,
   evaluateSecurityPosture,
   extractLookupHostname,
@@ -30,6 +34,7 @@ import {
   getInquiryTrackingCode,
   getServiceByCode,
   hasPlatformPermission,
+  isCoreAdminEmail,
   isPublicHttpUrlSafe,
   isReappearedSweepFinding,
   MAX_EVIDENCE_FILE_BYTES,
@@ -40,8 +45,12 @@ import {
   parseRdapDomainResponse,
   parseRdapIpResponse,
   resolveAuditEventCategoryKey,
+  resolveDefaultAccountRoleForEmail,
+  resolveServicePackageForCase,
+  resolveSmtpTransportPlan,
   resolveWatchlistAlertRecipients,
   sanitizeAuditEntryForStaff,
+  sanitizeConfigValue,
   sanitizeUploadFilename,
   summarizeWatchlistSweep,
   validateCaseInput,
@@ -80,6 +89,23 @@ import {
   type GammalVerifiedTokenPayload,
 } from './src/lib/gammalPay.ts';
 import { verifyGammalRs256Jwt } from './src/lib/gammalJwt.ts';
+import {
+  buildPayLinkUrl,
+  calculatePaymentLinkAmount,
+  canCreatePaymentLinks,
+  canManageClinicWallets,
+  computeInvoiceBalanceSummary,
+  DEFAULT_CLINIC_WALLETS,
+  evaluatePayLinkSettlement,
+  filterAndSortPaymentHistory,
+  getProviderDisplayName,
+  normalizeWhatsAppPhone,
+  sanitizeWalletConfigInput,
+  type ClinicWalletConfig,
+  type PaymentLinkRecord,
+  type PaymentLinkType,
+  type WalletProvider,
+} from './src/lib/paymentLinks.ts';
 
 interface UserAccount {
   email: string;
@@ -185,6 +211,8 @@ interface StoreData {
   platformRoles: PlatformRoleRecord[];
   auditLog: AuditEventRecord[];
   visitorSessions: VisitorSessionRecord[];
+  clinicWallets?: ClinicWalletConfig;
+  paymentLinks?: PaymentLinkRecord[];
 }
 
 const ENTRY_FILE_PATH = fileURLToPath(import.meta.url);
@@ -194,9 +222,7 @@ const IS_PRODUCTION =
   process.env.NODE_ENV === 'production' || ENTRY_FILENAME === 'server.js';
 
 function cleanEnv(name: string): string {
-  const val = process.env[name]?.trim() || '';
-  if (!val || /^secret value$/i.test(val) || /^my_/i.test(val)) return '';
-  return val;
+  return sanitizeConfigValue(process.env[name]);
 }
 
 const configuredDataDir = cleanEnv('DATA_DIR');
@@ -226,27 +252,43 @@ async function sendEmailIfConfigured(
   if (!validateEmail(cleanRecipient)) return false;
 
   const cleanSubject = String(subject || '').replace(/[\r\n\0]+/g, ' ').trim();
-  const parsedPort = Number(cleanEnv('SMTP_PORT') || 465);
-  const port = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 465;
-  const rawSecure = cleanEnv('SMTP_SECURE');
-  const secure = rawSecure ? rawSecure.toLowerCase() === 'true' : port === 465;
   const fromAddress = (cleanEnv('FROM_EMAIL') || user).replace(/[\r\n\0]+/g, '').trim();
-
-  const transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure,
-    auth: { user, pass },
+  const attempts = resolveSmtpTransportPlan({
+    port: cleanEnv('SMTP_PORT'),
+    secure: cleanEnv('SMTP_SECURE'),
   });
 
-  await transporter.sendMail({
-    from: `"Full Remove Portal" <${fromAddress}>`,
-    to: cleanRecipient,
-    subject: cleanSubject,
-    text: text || cleanSubject,
-    html,
-  });
-  return true;
+  let lastError: unknown;
+  for (let i = 0; i < attempts.length; i++) {
+    const attempt = attempts[i];
+    const transporter = nodemailer.createTransport({
+      host,
+      port: attempt.port,
+      secure: attempt.secure,
+      auth: { user, pass },
+      connectionTimeout: 5000,
+      greetingTimeout: 5000,
+      socketTimeout: 7000,
+    });
+    try {
+      await transporter.sendMail({
+        from: `"Full Remove Portal" <${fromAddress}>`,
+        to: cleanRecipient,
+        subject: cleanSubject,
+        text: text || cleanSubject,
+        html,
+      });
+      return true;
+    } catch (err) {
+      lastError = err;
+      const errObj = err as { code?: string; responseCode?: number } | undefined;
+      const isAuthFailure = errObj?.code === 'EAUTH' || errObj?.responseCode === 535;
+      if (isAuthFailure || i === attempts.length - 1) {
+        throw err;
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('SMTP send failed');
 }
 
 async function sendOtpEmailIfConfigured(recipientEmail: string, code: string): Promise<void> {
@@ -738,680 +780,53 @@ async function lookupDomainIntelSafe(rawTarget: string): Promise<DomainIntelLook
 }
 
 function createSeedStore(): StoreData {
-  const now = Date.now();
-  const daysAgo = (d: number) => new Date(now - d * 86400000).toISOString();
-  const minsAgo = (m: number) => new Date(now - m * 60000).toISOString();
+  const nowIso = new Date().toISOString();
 
   return {
     users: {
-      'sara@example.com': {
-        email: 'sara@example.com',
-        name: 'Sara Kareem',
-        phone: '+964 770 412 8890',
-        workspace_name: 'Sara Studio Protection',
-        access_status: 'active',
-        role: 'customer',
-        id_document_name: 'sara-national-id.pdf',
-        created_at: daysAgo(18),
-      },
-      'noor@example.com': {
-        email: 'noor@example.com',
-        name: 'Noor Al-Mansoor',
-        phone: '+964 780 912 3340',
-        workspace_name: 'Al-Mansoor Media',
-        access_status: 'active',
-        role: 'customer',
-        id_document_name: 'noor-passport-scan.pdf',
-        created_at: daysAgo(9),
-      },
-      'ops@fremove.com': {
-        email: 'ops@fremove.com',
-        name: 'Dara Barzani',
-        phone: '+964 780 558 6584',
+      'fullremove2026@gmail.com': {
+        email: 'fullremove2026@gmail.com',
+        name: 'Full Remove Core Admin',
+        phone: '',
         workspace_name: 'Full Remove Operations',
         access_status: 'active',
         role: 'owner',
-        created_at: daysAgo(90),
+        created_at: nowIso,
       },
     },
     sessions: {},
     authCodes: {},
-    inquiries: [
-      {
-        id: 'inq-seed-1',
-        name: 'Harem Rasheed',
-        email: 'harem@example.com',
-        interest: 'Fake Website & Brand Impersonation Removal',
-        message: 'A cloned store domain is running ads using our company trademark.',
-        language: 'en',
-        status: 'new',
-        created_at: daysAgo(1),
-      },
-      {
-        id: 'inq-seed-2',
-        name: 'Rebin Othman',
-        email: 'rebin@example.com',
-        interest: 'Impostor Account Removal',
-        message: 'Fake TikTok profile reposting private clinic clips to collect booking fees.',
-        language: 'ku',
-        status: 'reviewed',
-        created_at: daysAgo(2),
-      },
-    ],
-    cases: [
-      {
-        id: 'case-1041',
-        case_number: 'FR-2026-1041',
-        customer_email: 'sara@example.com',
-        customer_name: 'Sara Kareem',
-        title: 'Impersonator Instagram profile using studio photos',
-        platform: 'Instagram',
-        source_url: 'https://instagram.com/sara_studio_official_fake',
-        complaint_type: 'impersonation',
-        description:
-          'An unauthorized profile is reusing my photography portfolio and messaging clients asking for deposits.',
-        status: 'submitted_to_platform',
-        service_code: 'impostor_account',
-        assigned_to: 'amina@fremove.com',
-        monitoring_enabled: true,
-        last_monitored_at: daysAgo(1),
-        submitted_at: daysAgo(4),
-        updated_at: daysAgo(1),
-        evidence: [
-          {
-            id: 'ev-1041-a',
-            title: 'Impersonation profile full-page capture',
-            category: 'screenshot',
-            reference_url: 'https://instagram.com/sara_studio_official_fake',
-            file_name: 'ig-impersonator-capture.png',
-            sha256_preview: 'a94e8f219c4d10b7',
-            notes: 'Captured showing stolen studio avatar and bio.',
-            uploaded_by_role: 'customer',
-            uploaded_by_email: 'sara@example.com',
-            created_at: daysAgo(4),
-          },
-          {
-            id: 'ev-1041-b',
-            title: 'Official trademark & studio domain certificate',
-            category: 'ownership_proof',
-            file_name: 'sara-studio-brand-ownership.pdf',
-            sha256_preview: '7f11c0384e9021aa',
-            notes: 'Verified match against registered profile domain.',
-            uploaded_by_role: 'staff',
-            uploaded_by_email: 'ops@fremove.com',
-            created_at: daysAgo(3),
-          },
-        ],
-        activity: [
-          {
-            id: 'act-1',
-            activity_type: 'submitted',
-            message: 'Case received with initial profile URL and evidence summary.',
-            visibility: 'customer',
-            created_at: daysAgo(4),
-          },
-          {
-            id: 'act-2',
-            activity_type: 'reviewing',
-            message: 'Analyst verified impersonation evidence and brand ownership match.',
-            visibility: 'customer',
-            created_at: daysAgo(3),
-          },
-          {
-            id: 'act-3',
-            activity_type: 'submitted_to_platform',
-            message: 'Official impersonation report submitted via platform portal (Ref #IG-88412).',
-            visibility: 'customer',
-            created_at: daysAgo(1),
-          },
-        ],
-        messages: [
-          {
-            id: 'msg-1',
-            sender_role: 'staff',
-            sender_email: 'ops@fremove.com',
-            message:
-              'We have documented the impersonation links and submitted the report through Instagram’s official impersonation channel. We will notify you as soon as Meta responds.',
-            created_at: daysAgo(1),
-          },
-        ],
-        submissions: [
-          {
-            id: 'sub-1',
-            platform: 'Instagram',
-            submission_channel: 'platform_portal',
-            status: 'under_review',
-            external_reference: 'IG-88412',
-            response_summary: 'Acknowledged by Meta Rights & Impersonation queue.',
-            submitted_at: daysAgo(1),
-          },
-        ],
-        verifications: [],
-      },
-      {
-        id: 'case-1038',
-        case_number: 'FR-2026-1038',
-        customer_email: 'sara@example.com',
-        customer_name: 'Sara Kareem',
-        title: 'Cloned e-commerce storefront imitating company branding',
-        platform: 'Website / Domain',
-        source_url: 'https://sara-brand-store-demo.example',
-        complaint_type: 'impersonation',
-        description:
-          'Fraudulent website copying our logo, product descriptions, and contact footer to mislead customers.',
-        status: 'needs_information',
-        service_code: 'fake_website',
-        submitted_at: daysAgo(7),
-        updated_at: daysAgo(2),
-        evidence: [
-          {
-            id: 'ev-1038-a',
-            title: 'Cloned storefront checkout capture',
-            category: 'screenshot',
-            reference_url: 'https://sara-brand-store-demo.example',
-            file_name: 'cloned-checkout-capture.png',
-            sha256_preview: '5e29d10f92b3a844',
-            uploaded_by_role: 'customer',
-            uploaded_by_email: 'sara@example.com',
-            created_at: daysAgo(7),
-          },
-        ],
-        activity: [
-          {
-            id: 'act-4',
-            activity_type: 'submitted',
-            message: 'Case submitted for fake website & domain abuse review.',
-            visibility: 'customer',
-            created_at: daysAgo(7),
-          },
-          {
-            id: 'act-5',
-            activity_type: 'needs_information',
-            message: 'Requested business registration or domain ownership confirmation for registrar abuse filing.',
-            visibility: 'customer',
-            created_at: daysAgo(2),
-          },
-        ],
-        messages: [
-          {
-            id: 'msg-2',
-            sender_role: 'staff',
-            sender_email: 'ops@fremove.com',
-            message:
-              'To escalate this to the domain registrar and hosting provider, please reply with your official company domain or trademark registration number.',
-            created_at: daysAgo(2),
-          },
-        ],
-        submissions: [],
-        verifications: [],
-      },
-      {
-        id: 'case-1040',
-        case_number: 'FR-2026-1040',
-        customer_email: 'noor@example.com',
-        customer_name: 'Noor Al-Mansoor',
-        title: 'Synthetic deepfake interview clip circulating on TikTok',
-        platform: 'TikTok',
-        source_url: 'https://www.tiktok.com/@fake_clip_demo/video/98124',
-        complaint_type: 'deepfake',
-        description:
-          'Altered voice and likeness clip fabricated to impersonate our executive spokesperson.',
-        status: 'reviewing',
-        service_code: 'deepfake_video',
-        submitted_at: daysAgo(3),
-        updated_at: daysAgo(1),
-        evidence: [
-          {
-            id: 'ev-1040-a',
-            title: 'Original keynote audio-visual reference',
-            category: 'ownership_proof',
-            reference_url: 'https://almansoor.example/keynote-original',
-            file_name: 'keynote-reference-frame.png',
-            sha256_preview: 'c403ab1829ef7109',
-            uploaded_by_role: 'customer',
-            uploaded_by_email: 'noor@example.com',
-            created_at: daysAgo(3),
-          },
-        ],
-        activity: [
-          {
-            id: 'act-8',
-            activity_type: 'submitted',
-            message: 'Deepfake & likeness case opened with source video URL.',
-            visibility: 'customer',
-            created_at: daysAgo(3),
-          },
-          {
-            id: 'act-9',
-            activity_type: 'reviewing',
-            message: 'Specialist analyst comparing biometric source reference and upload metadata.',
-            visibility: 'customer',
-            created_at: daysAgo(1),
-          },
-        ],
-        messages: [
-          {
-            id: 'msg-3',
-            sender_role: 'customer',
-            sender_email: 'noor@example.com',
-            message: 'Attached original keynote clip URL to prove voice/face tampering.',
-            created_at: daysAgo(2),
-          },
-        ],
-        submissions: [],
-        verifications: [],
-      },
-      {
-        id: 'case-1022',
-        case_number: 'FR-2026-1022',
-        customer_email: 'sara@example.com',
-        customer_name: 'Sara Kareem',
-        title: 'Unauthorized commercial image repost on Facebook page',
-        platform: 'Facebook',
-        source_url: 'https://facebook.com/example-repost/1022',
-        complaint_type: 'copyright',
-        description: 'Original studio campaign photograph republished without license.',
-        status: 'resolved',
-        service_code: 'image_removal',
-        monitoring_enabled: true,
-        last_monitored_at: daysAgo(6),
-        submitted_at: daysAgo(15),
-        updated_at: daysAgo(6),
-        evidence: [],
-        activity: [
-          {
-            id: 'act-6',
-            activity_type: 'submitted',
-            message: 'Copyright image removal request submitted.',
-            visibility: 'customer',
-            created_at: daysAgo(15),
-          },
-          {
-            id: 'act-7',
-            activity_type: 'resolved',
-            message: 'Platform removed reported post and verification check confirmed URL is unavailable.',
-            visibility: 'customer',
-            created_at: daysAgo(6),
-          },
-        ],
-        messages: [],
-        submissions: [
-          {
-            id: 'sub-2',
-            platform: 'Facebook',
-            submission_channel: 'web_form',
-            status: 'action_taken',
-            external_reference: 'FB-DMCA-4920',
-            response_summary: 'Content removed following copyright ownership verification.',
-            submitted_at: daysAgo(10),
-          },
-        ],
-        verifications: [
-          {
-            id: 'ver-1',
-            result: 'confirmed_removed',
-            checked_url: 'https://facebook.com/example-repost/1022',
-            notes: 'Verified across public and signed-out views; post returns unavailable.',
-            checked_at: daysAgo(6),
-          },
-        ],
-      },
-    ],
-    notifications: [
-      {
-        id: 'not-1',
-        user_email: 'sara@example.com',
-        title: 'Platform report submitted for FR-2026-1041',
-        body: 'Our team filed an official impersonation report with Instagram (Ref #IG-88412).',
-        read: false,
-        created_at: daysAgo(1),
-      },
-      {
-        id: 'not-2',
-        user_email: 'sara@example.com',
-        title: 'Action needed on FR-2026-1038',
-        body: 'Please confirm your business domain or registration document so we can finalize the registrar abuse report.',
-        read: false,
-        created_at: daysAgo(2),
-      },
-      {
-        id: 'not-3',
-        user_email: 'sara@example.com',
-        title: 'Removal verified for FR-2026-1022',
-        body: 'Facebook confirmed action on your copyright report and our verification check confirmed removal.',
-        read: true,
-        created_at: daysAgo(6),
-      },
-    ],
-    invoices: [
-      {
-        id: 'inv-1001',
-        invoice_number: 'INV-2026-1001',
-        case_id: 'case-1041',
-        case_number: 'FR-2026-1041',
-        customer_email: 'sara@example.com',
-        service_code: 'impostor_account',
-        service_name: 'Impostor Account Removal',
-        amount_usd: 150,
-        status: 'paid',
-        created_at: daysAgo(4),
-      },
-      {
-        id: 'inv-1002',
-        invoice_number: 'INV-2026-1002',
-        case_id: 'case-1038',
-        case_number: 'FR-2026-1038',
-        customer_email: 'sara@example.com',
-        service_code: 'fake_website',
-        service_name: 'Fake Website & Brand Impersonation Removal',
-        amount_usd: 1500,
-        status: 'unpaid',
-        created_at: daysAgo(6),
-      },
-      {
-        id: 'inv-1000',
-        invoice_number: 'INV-2026-1000',
-        case_id: 'case-1040',
-        case_number: 'FR-2026-1040',
-        customer_email: 'noor@example.com',
-        service_code: 'deepfake_video',
-        service_name: 'Deepfake & AI-Generated Video Removal',
-        amount_usd: 1000,
-        status: 'pending_review',
-        created_at: daysAgo(2),
-      },
-    ],
-    payments: [
-      {
-        id: 'pay-2',
-        invoice_id: 'inv-1000',
-        invoice_number: 'INV-2026-1000',
-        customer_email: 'noor@example.com',
-        method: 'bank_transfer',
-        reference: 'FIB-77492-ERB',
-        amount_usd: 1000,
-        status: 'pending_review',
-        whatsapp_status: 'none',
-        submitted_at: daysAgo(1),
-      },
-      {
-        id: 'pay-1',
-        invoice_id: 'inv-1001',
-        invoice_number: 'INV-2026-1001',
-        customer_email: 'sara@example.com',
-        method: 'bank_transfer',
-        reference: 'TXN-90281-KRD',
-        amount_usd: 150,
-        status: 'approved',
-        whatsapp_status: 'sent_confirmed',
-        reviewed_by: 'ops@fremove.com',
-        reviewed_at: daysAgo(4),
-        submitted_at: daysAgo(4),
-      },
-    ],
-    supportTickets: [
-      {
-        id: 'sup-1',
-        ticket_number: 'SUP-409',
-        customer_email: 'sara@example.com',
-        subject: 'Question about registrar abuse documentation for FR-2026-1038',
-        category: 'takedown',
-        priority: 'normal',
-        status: 'awaiting_customer',
-        created_at: daysAgo(3),
-        updated_at: daysAgo(2),
-        messages: [
-          {
-            id: 'smsg-1',
-            sender_role: 'customer',
-            sender_email: 'sara@example.com',
-            visibility: 'customer',
-            message: 'Can I attach a PDF certificate of domain ownership instead of a trademark filing?',
-            created_at: daysAgo(3),
-          },
-          {
-            id: 'smsg-2',
-            sender_role: 'staff',
-            sender_email: 'ops@fremove.com',
-            visibility: 'customer',
-            message:
-              'Yes — a WHOIS/registrar invoice showing your legal business name along with a screenshot of your official website is sufficient for the hosting abuse notice.',
-            created_at: daysAgo(2),
-          },
-        ],
-      },
-      {
-        id: 'sup-2',
-        ticket_number: 'SUP-410',
-        customer_email: 'noor@example.com',
-        subject: 'Confirm receipt of bank transfer FIB-77492-ERB',
-        category: 'billing',
-        priority: 'high',
-        status: 'open',
-        created_at: daysAgo(1),
-        updated_at: minsAgo(45),
-        messages: [
-          {
-            id: 'smsg-3',
-            sender_role: 'customer',
-            sender_email: 'noor@example.com',
-            visibility: 'customer',
-            message: 'We transferred $1,000 for INV-2026-1000 earlier today. Kindly confirm verification.',
-            created_at: minsAgo(45),
-          },
-        ],
-      },
-    ],
-    dataRequests: [
-      {
-        id: 'dr-1',
-        user_email: 'noor@example.com',
-        type: 'export',
-        notes: 'Requesting compliance archive copy of case evidence logs.',
-        status: 'received',
-        created_at: daysAgo(1),
-      },
-    ],
+    inquiries: [],
+    cases: [],
+    notifications: [],
+    invoices: [],
+    payments: [],
+    supportTickets: [],
+    dataRequests: [],
     staffMembers: [
       {
-        id: 'staff-1',
-        email: 'ops@fremove.com',
-        display_name: 'Dara Barzani',
+        id: 'staff-core-admin',
+        email: 'fullremove2026@gmail.com',
+        display_name: 'Full Remove Core Admin',
         role: 'owner',
-        status: 'active',
-      },
-      {
-        id: 'staff-2',
-        email: 'amina@fremove.com',
-        display_name: 'Amina Rashid',
-        role: 'analyst',
-        status: 'active',
-      },
-      {
-        id: 'staff-3',
-        email: 'tariq@fremove.com',
-        display_name: 'Tariq Saleh',
-        role: 'viewer',
         status: 'active',
       },
     ],
     invitations: [],
     platformRoles: [
       {
-        id: 'pr-1',
-        email: 'ops@fremove.com',
+        id: 'pr-core-admin',
+        email: 'fullremove2026@gmail.com',
         role: 'operations_admin',
         status: 'active',
         granted_by: 'system',
-        created_at: daysAgo(90),
-      },
-      {
-        id: 'pr-2',
-        email: 'amina@fremove.com',
-        role: 'case_manager',
-        status: 'active',
-        granted_by: 'ops@fremove.com',
-        created_at: daysAgo(45),
-      },
-      {
-        id: 'pr-3',
-        email: 'tariq@fremove.com',
-        role: 'auditor',
-        status: 'active',
-        granted_by: 'ops@fremove.com',
-        created_at: daysAgo(20),
+        created_at: nowIso,
       },
     ],
-    auditLog: [
-      {
-        id: 'aud-1',
-        actor: 'ops@fremove.com',
-        actor_role: 'operations_admin',
-        action: 'payment_review_approved',
-        category: 'payment_billing',
-        severity: 'info',
-        outcome: 'success',
-        entity_type: 'payment',
-        entity_id: 'pay-1',
-        organization_name: 'Sara Studio Protection',
-        details: { invoice_number: 'INV-2026-1001', amount_usd: 150 },
-        created_at: daysAgo(4),
-      },
-      {
-        id: 'aud-2',
-        actor: 'amina@fremove.com',
-        actor_role: 'case_manager',
-        action: 'case_submitted_to_platform',
-        category: 'case_workflow',
-        severity: 'info',
-        outcome: 'success',
-        entity_type: 'case',
-        entity_id: 'FR-2026-1041',
-        organization_name: 'Sara Studio Protection',
-        details: { platform: 'Instagram', external_reference: 'IG-88412' },
-        created_at: daysAgo(1),
-      },
-      {
-        id: 'aud-seed-3',
-        actor: 'ops@fremove.com',
-        actor_role: 'operations_admin',
-        action: 'platform_role_granted',
-        category: 'security_role',
-        severity: 'critical',
-        outcome: 'success',
-        entity_type: 'platform_role',
-        entity_id: 'tariq@fremove.com',
-        organization_name: 'Full Remove Operations',
-        details: { role: 'auditor' },
-        created_at: daysAgo(20),
-      },
-      {
-        id: 'aud-seed-4',
-        actor: 'sara@example.com',
-        actor_role: 'customer',
-        action: 'user_login_failed',
-        category: 'auth',
-        severity: 'warning',
-        outcome: 'failure',
-        entity_type: 'auth',
-        entity_id: 'sara@example.com',
-        organization_name: 'Sara Studio Protection',
-        details: { reason: 'expired_otp' },
-        created_at: daysAgo(11),
-      },
-      {
-        id: 'aud-seed-5',
-        actor: 'amina@fremove.com',
-        actor_role: 'case_manager',
-        action: 'case_verification_added',
-        category: 'case_workflow',
-        severity: 'info',
-        outcome: 'success',
-        entity_type: 'case',
-        entity_id: 'FR-2026-1022',
-        organization_name: 'Sara Studio Protection',
-        details: { result: 'confirmed_removed' },
-        created_at: daysAgo(6),
-      },
-    ],
-    visitorSessions: [
-      {
-        id: 'vis-1',
-        visitor_key: 'v84f91a2',
-        session_key: 's112c8e1',
-        ip_address: '185.94.210.14',
-        country_code: 'IQ',
-        region: 'Erbil',
-        city: 'Erbil',
-        device_type: 'desktop',
-        browser: 'Chrome 131',
-        operating_system: 'macOS',
-        referrer_domain: 'google.com',
-        landing_page: '/',
-        last_page: '/#pricing',
-        page_views: 4,
-        inquiry_submitted: true,
-        started_at: minsAgo(14),
-        last_seen_at: minsAgo(2),
-      },
-      {
-        id: 'vis-2',
-        visitor_key: 'v92a11c4',
-        session_key: 's302f9b2',
-        ip_address: '94.200.45.88',
-        country_code: 'AE',
-        region: 'Dubai',
-        city: 'Dubai',
-        device_type: 'mobile',
-        browser: 'Safari 18',
-        operating_system: 'iOS',
-        referrer_domain: 'Direct',
-        landing_page: '/',
-        last_page: '/#services',
-        page_views: 3,
-        inquiry_submitted: false,
-        started_at: minsAgo(9),
-        last_seen_at: minsAgo(1),
-      },
-      {
-        id: 'vis-3',
-        visitor_key: 'v71b44e0',
-        session_key: 's849a2d5',
-        ip_address: '82.132.214.19',
-        country_code: 'GB',
-        region: 'England',
-        city: 'London',
-        device_type: 'desktop',
-        browser: 'Firefox 132',
-        operating_system: 'Windows',
-        referrer_domain: 'linkedin.com',
-        landing_page: '/privacy',
-        last_page: '/login',
-        page_views: 2,
-        inquiry_submitted: false,
-        started_at: minsAgo(36),
-        last_seen_at: minsAgo(18),
-      },
-      {
-        id: 'vis-4',
-        visitor_key: 'v39c88b7',
-        session_key: 's552e1c9',
-        ip_address: '185.220.101.4',
-        country_code: 'DE',
-        region: 'Berlin',
-        city: 'Berlin',
-        device_type: 'desktop',
-        browser: 'Chrome 131',
-        operating_system: 'Linux',
-        referrer_domain: 'google.de',
-        landing_page: '/',
-        last_page: '/#process',
-        page_views: 5,
-        inquiry_submitted: false,
-        started_at: daysAgo(1),
-        last_seen_at: daysAgo(1),
-      },
-    ],
+    auditLog: [],
+    visitorSessions: [],
+    clinicWallets: { ...DEFAULT_CLINIC_WALLETS },
+    paymentLinks: [],
   };
 }
 
@@ -1427,22 +842,90 @@ function loadStore(): StoreData {
     }
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as StoreData;
-    const seed = createSeedStore();
-    if (!Array.isArray(parsed.platformRoles)) parsed.platformRoles = seed.platformRoles;
-    if (!Array.isArray(parsed.auditLog)) parsed.auditLog = seed.auditLog;
-    if (!Array.isArray(parsed.visitorSessions)) parsed.visitorSessions = seed.visitorSessions;
+    if (!Array.isArray(parsed.platformRoles)) parsed.platformRoles = [];
+    if (!Array.isArray(parsed.auditLog)) parsed.auditLog = [];
+    if (!Array.isArray(parsed.visitorSessions)) parsed.visitorSessions = [];
+    if (!parsed.clinicWallets) {
+      parsed.clinicWallets = { ...DEFAULT_CLINIC_WALLETS };
+    } else {
+      parsed.clinicWallets = {
+        ...DEFAULT_CLINIC_WALLETS,
+        ...parsed.clinicWallets,
+        fib_wallet: parsed.clinicWallets.fib_wallet ?? DEFAULT_CLINIC_WALLETS.fib_wallet,
+        fib_label: parsed.clinicWallets.fib_label ?? DEFAULT_CLINIC_WALLETS.fib_label,
+      };
+    }
+    if (!Array.isArray(parsed.paymentLinks)) parsed.paymentLinks = [];
     for (const c of parsed.cases || []) {
       if (!Array.isArray(c.evidence)) c.evidence = [];
-      if (c.monitoring_enabled === undefined && (c.id === 'case-1041' || c.id === 'case-1022')) {
-        c.monitoring_enabled = true;
-      }
     }
     for (const inq of parsed.inquiries || []) {
       if (!inq.status) inq.status = 'new';
     }
+    ensureCoreAdminsInStore(parsed);
     return parsed;
   } catch {
     return createSeedStore();
+  }
+}
+
+function ensureCoreAdminsInStore(store: StoreData): void {
+  if (!store.users) store.users = {};
+  if (!Array.isArray(store.staffMembers)) store.staffMembers = [];
+  if (!Array.isArray(store.platformRoles)) store.platformRoles = [];
+
+  const nowIso = new Date().toISOString();
+  for (const coreEmail of CORE_ADMIN_EMAILS) {
+    const existingUser = store.users[coreEmail];
+    if (!existingUser) {
+      store.users[coreEmail] = {
+        email: coreEmail,
+        name: 'Full Remove Core Admin',
+        phone: '',
+        workspace_name: 'Full Remove Operations',
+        access_status: 'active',
+        role: 'owner',
+        created_at: nowIso,
+      };
+    } else {
+      existingUser.role = 'owner';
+      existingUser.access_status = 'active';
+      if (!existingUser.workspace_name || existingUser.workspace_name.endsWith('Protection')) {
+        existingUser.workspace_name = 'Full Remove Operations';
+      }
+      if (!existingUser.name || existingUser.name === 'fullremove2026') {
+        existingUser.name = 'Full Remove Core Admin';
+      }
+    }
+
+    const staffMember = store.staffMembers.find((m) => m.email.toLowerCase() === coreEmail);
+    if (!staffMember) {
+      store.staffMembers.push({
+        id: 'staff-core-admin',
+        email: coreEmail,
+        display_name: store.users[coreEmail].name,
+        role: 'owner',
+        status: 'active',
+      });
+    } else {
+      staffMember.role = 'owner';
+      staffMember.status = 'active';
+    }
+
+    const platformRole = store.platformRoles.find((r) => r.email.toLowerCase() === coreEmail);
+    if (!platformRole) {
+      store.platformRoles.push({
+        id: 'pr-core-admin',
+        email: coreEmail,
+        role: 'operations_admin',
+        status: 'active',
+        granted_by: 'system',
+        created_at: nowIso,
+      });
+    } else {
+      platformRole.role = 'operations_admin';
+      platformRole.status = 'active';
+    }
   }
 }
 
@@ -1563,18 +1046,21 @@ function getSessionUser(req: Request, store: StoreData): UserAccount | null {
 
 function createSessionForEmail(store: StoreData, email: string): { token: string; user: UserAccount } {
   const normalized = email.trim().toLowerCase();
+  const staffMatch = store.staffMembers.find((m) => m.email.toLowerCase() === normalized);
+  const resolvedRole = resolveDefaultAccountRoleForEmail(normalized, staffMatch?.role);
   let user = store.users[normalized];
   if (!user) {
-    const staffMatch = store.staffMembers.find((m) => m.email.toLowerCase() === normalized);
-    const isStaffDomain = normalized.endsWith('@fremove.com');
     user = {
       email: normalized,
       name: staffMatch?.display_name || normalized.split('@')[0].replace(/[._-]/g, ' '),
       phone: '',
-      role: staffMatch ? staffMatch.role : isStaffDomain ? 'admin' : 'customer',
+      role: resolvedRole,
       created_at: new Date().toISOString(),
     };
     store.users[normalized] = user;
+  } else if (isCoreAdminEmail(normalized) && user.role !== 'owner') {
+    user.role = 'owner';
+    user.access_status = 'active';
   }
   const token = crypto.randomBytes(24).toString('hex');
   store.sessions[token] = normalized;
@@ -1632,7 +1118,6 @@ async function startServer() {
       '/api/auth/config.php': '/api/auth/config',
       '/api/auth/start.php': '/api/auth/start',
       '/api/auth/verify.php': '/api/auth/verify',
-      '/api/auth/demo.php': '/api/auth/demo',
       '/api/auth/session.php': '/api/auth/session',
       '/api/auth/signout.php': '/api/auth/signout',
       '/api/workspace.php': '/api/workspace',
@@ -1644,6 +1129,9 @@ async function startServer() {
       '/api/billing-attach-package.php': '/api/billing/attach-package',
       '/api/billing-payments.php': '/api/billing/payments',
       '/api/billing-instant-checkout.php': '/api/billing/instant-checkout',
+      '/api/billing-wallets.php': '/api/billing/wallets',
+      '/api/billing-pay-links.php': '/api/billing/pay-links',
+      '/api/public-pay-link.php': '/api/public/pay-link',
       '/api/billing-gammal-config.php': '/api/billing/gammal/config',
       '/api/billing-gammal-checkout.php': '/api/billing/gammal/checkout',
       '/api/billing-gammal-verify.php': '/api/billing/gammal/verify',
@@ -1713,7 +1201,6 @@ async function startServer() {
     const securityPosture = evaluateSecurityPosture({
       runtime: 'node',
       isProductionEnv: IS_PRODUCTION,
-      demoLoginEnabled: process.env.ALLOW_DEMO_LOGIN !== 'false',
       devLoginCodeEnabled: process.env.ALLOW_DEV_LOGIN_CODE !== 'false',
       smtpConfigured: isSmtpConfigured(),
       cronSecretConfigured: Boolean(cleanEnv('CRON_SECRET')),
@@ -1726,7 +1213,6 @@ async function startServer() {
       dist_ready: distReady,
       storage_writable: storageWritable,
       smtp_configured: securityPosture.smtp_configured,
-      demo_login_enabled: securityPosture.demo_login_enabled,
       dev_login_code_enabled: securityPosture.dev_login_code_enabled,
       cron_secret_configured: securityPosture.cron_secret_configured,
       config_local_present: securityPosture.config_local_present,
@@ -1985,7 +1471,6 @@ async function startServer() {
   app.get('/api/auth/config', (_req, res) => {
     res.json({
       ok: true,
-      demo_login_enabled: process.env.ALLOW_DEMO_LOGIN !== 'false',
       smtp_configured: isSmtpConfigured(),
     });
   });
@@ -2019,25 +1504,61 @@ async function startServer() {
     saveStore(store);
 
     const smtpActive = isSmtpConfigured();
+    let smtpSent = false;
+    let smtpErrorCode = '';
     if (smtpActive) {
       try {
         await sendOtpEmailIfConfigured(email, code);
+        smtpSent = true;
       } catch (err) {
-        console.error('SMTP email send failed:', err);
-        res.status(502).json({
-          ok: false,
-          error: 'Unable to send verification email. Please verify your SMTP configuration.',
-        });
-        return;
+        const errInfo = err as { code?: string; message?: string } | undefined;
+        smtpErrorCode = String(errInfo?.code || 'SMTP_ERROR');
+        console.warn('[Auth OTP] SMTP email delivery failed:', errInfo?.message || 'SMTP send error');
       }
     }
 
-    const allowDevCode = !smtpActive && process.env.ALLOW_DEV_LOGIN_CODE !== 'false';
+    const deliveryEval = evaluateOtpStartDelivery({
+      smtpConfigured: smtpActive,
+      smtpSent,
+      allowDevLoginCode: process.env.ALLOW_DEV_LOGIN_CODE !== 'false',
+      isProductionEnv: IS_PRODUCTION,
+    });
+
+    recordAudit(
+      store,
+      email,
+      deliveryEval.auditAction,
+      'auth',
+      email,
+      getCustomerWorkspaceName(store, email),
+      {
+        delivery: deliveryEval.delivery,
+        fallback_used: deliveryEval.fallbackUsed,
+        ...(smtpErrorCode ? { smtp_error_code: smtpErrorCode } : {}),
+      },
+      {
+        outcome: deliveryEval.ok ? 'success' : 'failure',
+        severity: deliveryEval.ok ? (deliveryEval.fallbackUsed ? 'warning' : 'info') : 'warning',
+      }
+    );
+    saveStore(store);
+
+    if (!deliveryEval.ok) {
+      res.status(deliveryEval.httpStatus).json({
+        ok: false,
+        error:
+          deliveryEval.error ||
+          'Unable to send verification email. Please verify your SMTP configuration.',
+      });
+      return;
+    }
+
     res.json({
       ok: true,
       email,
-      delivery: smtpActive ? 'email' : 'preview',
-      ...(allowDevCode ? { dev_code: code } : {}),
+      delivery: deliveryEval.delivery,
+      ...(deliveryEval.fallbackUsed ? { email_fallback: true } : {}),
+      ...(deliveryEval.exposeDevCode ? { dev_code: code } : {}),
     });
   });
 
@@ -2145,29 +1666,6 @@ async function startServer() {
     res.json({ ok: true, user: formatUserForClient(user), token });
   });
 
-  app.post('/api/auth/demo', (req, res) => {
-    if (process.env.ALLOW_DEMO_LOGIN === 'false') {
-      res.status(403).json({ ok: false, error: 'Demo access is disabled in production mode.' });
-      return;
-    }
-    const role = req.body?.role === 'staff' ? 'staff' : 'customer';
-    const email = role === 'staff' ? 'ops@fremove.com' : 'sara@example.com';
-    const store = loadStore();
-    const { token, user } = createSessionForEmail(store, email);
-    recordAudit(
-      store,
-      user.email,
-      'user_authenticated',
-      'auth',
-      user.role,
-      getCustomerWorkspaceName(store, user.email),
-      { method: 'demo' }
-    );
-    saveStore(store);
-    setSessionCookie(req, res, token);
-    res.json({ ok: true, user: formatUserForClient(user), token });
-  });
-
   app.get('/api/auth/session', (req, res) => {
     const store = loadStore();
     const user = getSessionUser(req, store);
@@ -2245,8 +1743,14 @@ async function startServer() {
     const user = requireActiveUser(req, res, store);
     if (!user) return;
 
-    const { title = '', platform = '', source_url = '', complaint_type = 'privacy', description = '' } =
-      req.body || {};
+    const {
+      title = '',
+      platform = '',
+      source_url = '',
+      complaint_type = 'privacy',
+      description = '',
+      service_code = '',
+    } = req.body || {};
     const valid = validateCaseInput({ title, platform, source_url });
     if (!valid.ok) {
       res.status(400).json({ error: valid.error });
@@ -2254,10 +1758,27 @@ async function startServer() {
     }
 
     const now = new Date().toISOString();
+    const pkg = resolveServicePackageForCase(String(service_code || ''), String(complaint_type || ''));
     const nextNum = 1042 + store.cases.length;
+    const caseId = 'case-' + crypto.randomUUID().slice(0, 8);
+    const caseNumber = `FR-2026-${nextNum}`;
+    const nextInvNum = 1003 + store.invoices.length;
+    const invoice: InvoiceRecord = {
+      id: 'inv-' + crypto.randomUUID().slice(0, 8),
+      invoice_number: `INV-2026-${nextInvNum}`,
+      case_id: caseId,
+      case_number: caseNumber,
+      customer_email: user.email,
+      service_code: pkg.code,
+      service_name: pkg.name,
+      amount_usd: pkg.priceUsd,
+      status: 'unpaid',
+      created_at: now,
+    };
+
     const newCase: ProtectionCase = {
-      id: 'case-' + crypto.randomUUID().slice(0, 8),
-      case_number: `FR-2026-${nextNum}`,
+      id: caseId,
+      case_number: caseNumber,
       customer_email: user.email,
       customer_name: user.name || user.email,
       title: String(title).trim(),
@@ -2266,13 +1787,14 @@ async function startServer() {
       complaint_type: (complaint_type as ComplaintType) || 'privacy',
       description: String(description).trim(),
       status: 'submitted',
+      service_code: pkg.code,
       submitted_at: now,
       updated_at: now,
       activity: [
         {
           id: 'act-' + crypto.randomUUID().slice(0, 8),
           activity_type: 'submitted',
-          message: 'Case submitted for analyst review.',
+          message: `Case submitted (${pkg.name}). Invoice ${invoice.invoice_number} ($${pkg.priceUsd}) issued — pay invoice to unlock staff processing.`,
           visibility: 'customer',
           created_at: now,
         },
@@ -2284,11 +1806,12 @@ async function startServer() {
     };
 
     store.cases.unshift(newCase);
+    store.invoices.unshift(invoice);
     addAndPushNotification(store, {
       id: 'not-' + crypto.randomUUID().slice(0, 8),
       user_email: user.email,
-      title: `Case ${newCase.case_number} received`,
-      body: `We received "${newCase.title}" and queued it for human review.`,
+      title: `Case ${newCase.case_number} & Invoice ${invoice.invoice_number} ready`,
+      body: `Please pay invoice ${invoice.invoice_number} ($${pkg.priceUsd}) so staff can begin processing "${newCase.title}".`,
       read: false,
       created_at: now,
     });
@@ -2299,12 +1822,27 @@ async function startServer() {
       'case',
       newCase.case_number,
       getCustomerWorkspaceName(store, user.email),
-      { platform: newCase.platform, complaint_type: newCase.complaint_type }
+      {
+        platform: newCase.platform,
+        complaint_type: newCase.complaint_type,
+        service_code: pkg.code,
+        invoice_number: invoice.invoice_number,
+        amount_usd: pkg.priceUsd,
+      }
+    );
+    recordAudit(
+      store,
+      user.email,
+      'invoice_generated',
+      'invoice',
+      invoice.invoice_number,
+      getCustomerWorkspaceName(store, user.email),
+      { case_number: newCase.case_number, service_code: pkg.code, amount_usd: pkg.priceUsd }
     );
     saveStore(store);
     const safeNewCase = sanitizeCaseForCustomer(newCase);
     pushCustomerEvent(user.email, { type: 'case:updated', case: safeNewCase });
-    res.json({ ok: true, case: safeNewCase });
+    res.json({ ok: true, case: safeNewCase, invoice });
   });
 
   const evidenceMultipartUpload = multer({
@@ -3002,6 +2540,41 @@ async function startServer() {
     res.json({ ok: true, invoice });
   });
 
+  app.get('/api/billing/payments', (req, res) => {
+    const store = loadStore();
+    const user = requireActiveUser(req, res, store);
+    if (!user) return;
+
+    const userEmailLower = user.email.toLowerCase();
+    const customerPayments = store.payments.filter(
+      (p) => p.customer_email.toLowerCase() === userEmailLower
+    );
+    const invoiceIdFilter = String(req.query.invoice_id || '').trim();
+    const scoped = invoiceIdFilter
+      ? customerPayments.filter((p) => p.invoice_id === invoiceIdFilter)
+      : customerPayments;
+
+    const result = filterAndSortPaymentHistory(scoped, {
+      query: String(req.query.q || ''),
+      method: String(req.query.method || 'all'),
+      status: String(req.query.status || 'all'),
+    });
+
+    const userInvoices = store.invoices
+      .filter((i) => i.customer_email.toLowerCase() === userEmailLower)
+      .map((inv) => ({
+        ...inv,
+        balance: computeInvoiceBalanceSummary(inv, customerPayments),
+      }));
+
+    res.json({
+      ok: true,
+      payments: result.items,
+      summary: result.summary,
+      invoices: userInvoices,
+    });
+  });
+
   app.post('/api/billing/payments', (req, res) => {
     const store = loadStore();
     const user = requireActiveUser(req, res, store);
@@ -3089,11 +2662,26 @@ async function startServer() {
     };
     invoice.status = 'paid';
     store.payments.unshift(payment);
+    const linkedCaseInstant = store.cases.find((c) => c.id === invoice.case_id);
+    if (linkedCaseInstant) {
+      linkedCaseInstant.updated_at = now;
+      linkedCaseInstant.activity.push({
+        id: 'act-' + crypto.randomUUID().slice(0, 8),
+        activity_type: 'payment_confirmed',
+        message: `Invoice ${invoice.invoice_number} paid by card (${txRef}) — case unlocked for staff processing.`,
+        visibility: 'customer',
+        created_at: now,
+      });
+      pushCustomerEvent(linkedCaseInstant.customer_email, {
+        type: 'case:updated',
+        case: sanitizeCaseForCustomer(linkedCaseInstant),
+      });
+    }
     addAndPushNotification(store, {
       id: 'not-' + crypto.randomUUID().slice(0, 8),
       user_email: user.email,
       title: `Instant payment settled for ${invoice.invoice_number}`,
-      body: `Online card payment (${txRef}) approved for $${invoice.amount_usd}. Your case is prioritized for platform submission.`,
+      body: `Online card payment (${txRef}) approved for $${invoice.amount_usd}. Your case is unlocked for staff processing.`,
       read: false,
       created_at: now,
     });
@@ -3113,6 +2701,585 @@ async function startServer() {
     );
     saveStore(store);
     res.json({ ok: true, payment, invoice });
+  });
+
+  // ZainCash & QiCard Wallet Management (Core Administrators Only for mutations)
+  app.get('/api/billing/wallets', (req, res) => {
+    const store = loadStore();
+    const user = requireActiveUser(req, res, store);
+    if (!user) return;
+    const wallets = store.clinicWallets || { ...DEFAULT_CLINIC_WALLETS };
+    res.json({
+      ok: true,
+      wallets,
+      can_manage: canManageClinicWallets(user.role),
+    });
+  });
+
+  app.post('/api/billing/wallets', (req, res) => {
+    const store = loadStore();
+    const user = requireActiveUser(req, res, store);
+    if (!user) return;
+    if (!canManageClinicWallets(user.role)) {
+      recordAudit(
+        store,
+        user.email,
+        'wallet_config_denied',
+        'clinic_wallets',
+        'default',
+        'Central Operations',
+        { role: user.role },
+        {
+          actorRole: user.role,
+          category: 'security_role',
+          severity: 'warning',
+          outcome: 'denied',
+        }
+      );
+      saveStore(store);
+      res.status(403).json({
+        error: 'Only core administrators (Owner or Admin) may update ZainCash, QiCard, and FIB wallets.',
+      });
+      return;
+    }
+
+    const validated = sanitizeWalletConfigInput(req.body || {});
+    if (!validated.ok) {
+      res.status(400).json({ error: validated.error });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const nextWallets: ClinicWalletConfig = {
+      ...validated.config,
+      updated_by: user.email,
+      updated_at: now,
+    };
+    store.clinicWallets = nextWallets;
+    recordAudit(
+      store,
+      user.email,
+      'clinic_wallets_updated',
+      'clinic_wallets',
+      'default',
+      'Full Remove Billing',
+      {
+        has_zaincash: Boolean(nextWallets.zaincash_wallet),
+        has_qicard: Boolean(nextWallets.qicard_wallet),
+        has_fib: Boolean(nextWallets.fib_wallet),
+      },
+      {
+        actorRole: user.role,
+        category: 'payment_billing',
+        severity: 'warning',
+        outcome: 'success',
+      }
+    );
+    saveStore(store);
+    res.json({ ok: true, wallets: nextWallets });
+  });
+
+  // Online Deposit & Installment Pay Links (Patient Self-Service + Staff WhatsApp Bill Links)
+  app.get('/api/billing/pay-links', (req, res) => {
+    const store = loadStore();
+    const user = requireActiveUser(req, res, store);
+    if (!user) return;
+
+    const isStaff = ['owner', 'admin', 'analyst', 'viewer'].includes(user.role);
+    const links = Array.isArray(store.paymentLinks) ? store.paymentLinks : [];
+    const invoiceFilter = String(req.query.invoice_id || '').trim();
+    const customerFilter = String(req.query.customer_email || '').trim().toLowerCase();
+
+    const scopedLinks = links.filter((l) => {
+      if (!isStaff && l.customer_email.toLowerCase() !== user.email.toLowerCase()) {
+        return false;
+      }
+      if (invoiceFilter && l.invoice_id !== invoiceFilter) return false;
+      if (isStaff && customerFilter && l.customer_email.toLowerCase() !== customerFilter) {
+        return false;
+      }
+      return true;
+    });
+
+    const invoicesPool = isStaff
+      ? store.invoices
+      : store.invoices.filter((i) => i.customer_email.toLowerCase() === user.email.toLowerCase());
+
+    const invoices = invoicesPool.map((inv) => {
+      const cust = store.users[inv.customer_email];
+      return {
+        ...inv,
+        customer_name: cust?.name || inv.customer_email,
+        customer_phone: cust?.phone || '',
+        balance: computeInvoiceBalanceSummary(inv, store.payments),
+      };
+    });
+
+    res.json({
+      ok: true,
+      wallets: store.clinicWallets || { ...DEFAULT_CLINIC_WALLETS },
+      can_manage_wallets: canManageClinicWallets(user.role),
+      can_create_links: canCreatePaymentLinks(user.role),
+      links: scopedLinks,
+      invoices,
+    });
+  });
+
+  app.post('/api/billing/pay-links', (req, res) => {
+    const store = loadStore();
+    const user = requireActiveUser(req, res, store);
+    if (!user) return;
+
+    const action = String(req.body?.action || 'create').trim().toLowerCase();
+    if (!canCreatePaymentLinks(user.role)) {
+      recordAudit(
+        store,
+        user.email,
+        'payment_link_denied',
+        'payment_link',
+        String(req.body?.invoice_id || req.body?.id || 'pay_link'),
+        user.role,
+        {
+          attempted_action: action,
+          actor_role: user.role,
+        },
+        { category: 'payment_billing' }
+      );
+      saveStore(store);
+      res.status(403).json({
+        error:
+          user.role === 'viewer'
+            ? 'Read-only viewers cannot create or modify payment links.'
+            : 'Only Central Admin and Staff Console team members may generate or manage ZainCash, QiCard, or FIB QR payment links.',
+      });
+      return;
+    }
+    const isStaff = true;
+
+    if (!Array.isArray(store.paymentLinks)) store.paymentLinks = [];
+    const now = new Date().toISOString();
+
+    if (action === 'mark_reminded') {
+      const id = String(req.body?.id || '').trim();
+      const target = store.paymentLinks.find((l) => l.id === id);
+      if (!target) {
+        res.status(404).json({ error: 'Payment link not found.' });
+        return;
+      }
+      if (!isStaff && target.customer_email.toLowerCase() !== user.email.toLowerCase()) {
+        res.status(403).json({ error: 'You cannot update another customer payment link.' });
+        return;
+      }
+      const nextPhone = normalizeWhatsAppPhone(req.body?.whatsapp_phone);
+      if (nextPhone) {
+        target.whatsapp_phone = nextPhone;
+      }
+      target.whatsapp_sent_count = Number(target.whatsapp_sent_count || 0) + 1;
+      target.last_reminded_at = now;
+      recordAudit(
+        store,
+        user.email,
+        'payment_link_whatsapp_reminded',
+        'payment_link',
+        target.id,
+        getCustomerWorkspaceName(store, target.customer_email),
+        {
+          invoice_number: target.invoice_number,
+          provider: target.provider,
+          sent_count: target.whatsapp_sent_count,
+        },
+        { category: 'payment_billing' }
+      );
+      saveStore(store);
+      res.json({ ok: true, link: target });
+      return;
+    }
+
+    if (action === 'cancel') {
+      const id = String(req.body?.id || '').trim();
+      const target = store.paymentLinks.find((l) => l.id === id);
+      if (!target) {
+        res.status(404).json({ error: 'Payment link not found.' });
+        return;
+      }
+      if (!isStaff && target.customer_email.toLowerCase() !== user.email.toLowerCase()) {
+        res.status(403).json({ error: 'You cannot cancel another customer payment link.' });
+        return;
+      }
+      if (target.status === 'paid') {
+        res.status(400).json({ error: 'Paid payment links cannot be cancelled.' });
+        return;
+      }
+      target.status = 'cancelled';
+      recordAudit(
+        store,
+        user.email,
+        'payment_link_cancelled',
+        'payment_link',
+        target.id,
+        getCustomerWorkspaceName(store, target.customer_email),
+        { invoice_number: target.invoice_number },
+        { category: 'payment_billing' }
+      );
+      saveStore(store);
+      res.json({ ok: true, link: target });
+      return;
+    }
+
+    // Create new online deposit / installment / full QR pay link
+    const invoiceId = String(req.body?.invoice_id || '').trim();
+    const invoice = store.invoices.find((i) =>
+      isStaff
+        ? i.id === invoiceId
+        : i.id === invoiceId && i.customer_email.toLowerCase() === user.email.toLowerCase()
+    );
+    if (!invoice) {
+      res.status(404).json({ error: 'Select a valid unpaid invoice first.' });
+      return;
+    }
+
+    const rawProvider = String(req.body?.provider || 'zaincash').trim().toLowerCase();
+    const provider: WalletProvider =
+      rawProvider === 'qicard' ? 'qicard' : rawProvider === 'fib' ? 'fib' : 'zaincash';
+    const wallets = { ...DEFAULT_CLINIC_WALLETS, ...(store.clinicWallets || {}) };
+    const walletAddress =
+      provider === 'zaincash'
+        ? wallets.zaincash_wallet
+        : provider === 'fib'
+          ? wallets.fib_wallet
+          : wallets.qicard_wallet;
+    if (!walletAddress) {
+      res.status(400).json({
+        error: `No active ${getProviderDisplayName(provider)} wallet address is configured. Ask a Core Administrator to set it in Central Admin -> Payments.`,
+      });
+      return;
+    }
+
+    const rawType = String(req.body?.payment_type || 'full').trim().toLowerCase();
+    const paymentType: PaymentLinkType =
+      rawType === 'deposit' || rawType === 'installment' ? rawType : 'full';
+
+    const balance = computeInvoiceBalanceSummary(invoice, store.payments);
+    const amountCalc = calculatePaymentLinkAmount({
+      remainingUsd: balance.remainingUsd,
+      paymentType,
+      customAmountUsd:
+        req.body?.amount_usd !== undefined && req.body?.amount_usd !== ''
+          ? Number(req.body.amount_usd)
+          : undefined,
+      depositPercent: req.body?.deposit_percent ? Number(req.body.deposit_percent) : 30,
+      installmentTotal: req.body?.installment_total ? Number(req.body.installment_total) : 3,
+    });
+    if (!amountCalc.ok) {
+      res.status(400).json({ error: amountCalc.error });
+      return;
+    }
+
+    const custUser = store.users[invoice.customer_email];
+    const cleanPhone = normalizeWhatsAppPhone(
+      req.body?.whatsapp_phone || custUser?.phone || ''
+    );
+    const instTotal =
+      paymentType === 'installment'
+        ? Math.min(12, Math.max(2, Math.round(Number(req.body?.installment_total || 3))))
+        : undefined;
+    const instNum =
+      paymentType === 'installment'
+        ? Math.min(
+            instTotal || 3,
+            Math.max(1, Math.round(Number(req.body?.installment_number || 1)))
+          )
+        : undefined;
+
+    const token = crypto.randomBytes(18).toString('hex');
+    const cleanNote = String(req.body?.note || '')
+      .replace(/[\u0000-\u001F\u007F<>]/g, ' ')
+      .trim()
+      .slice(0, 220);
+
+    const newLink: PaymentLinkRecord = {
+      id: 'pl-' + crypto.randomUUID().slice(0, 8),
+      token,
+      invoice_id: invoice.id,
+      invoice_number: invoice.invoice_number,
+      customer_email: invoice.customer_email,
+      customer_name: custUser?.name || invoice.customer_email,
+      customer_phone: custUser?.phone || '',
+      provider,
+      wallet_address: walletAddress,
+      payment_type: paymentType,
+      installment_number: instNum,
+      installment_total: instTotal,
+      amount_usd: amountCalc.amountUsd,
+      currency: wallets.default_currency || 'USD',
+      status: 'pending',
+      note: cleanNote || undefined,
+      whatsapp_phone: cleanPhone || undefined,
+      whatsapp_sent_count: 0,
+      created_by: user.email,
+      created_at: now,
+      expires_at: new Date(Date.now() + 30 * 86400000).toISOString(),
+    };
+
+    store.paymentLinks.unshift(newLink);
+
+    if (isStaff && invoice.customer_email.toLowerCase() !== user.email.toLowerCase()) {
+      addAndPushNotification(store, {
+        id: 'not-' + crypto.randomUUID().slice(0, 8),
+        user_email: invoice.customer_email,
+        title: `Online ${paymentType} link ready for ${invoice.invoice_number}`,
+        body: `A ${getProviderDisplayName(provider)} payment link for $${newLink.amount_usd.toFixed(2)} USD was generated for your invoice.`,
+        read: false,
+        created_at: now,
+      });
+      pushCustomerEvent(invoice.customer_email, { type: 'workspace:refresh' });
+    }
+
+    recordAudit(
+      store,
+      user.email,
+      'payment_link_created',
+      'payment_link',
+      newLink.id,
+      getCustomerWorkspaceName(store, invoice.customer_email),
+      {
+        invoice_number: invoice.invoice_number,
+        provider,
+        payment_type: paymentType,
+        amount_usd: newLink.amount_usd,
+      },
+      { category: 'payment_billing' }
+    );
+    saveStore(store);
+
+    const reqOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    res.json({
+      ok: true,
+      link: newLink,
+      pay_url: buildPayLinkUrl(reqOrigin, newLink.token),
+    });
+  });
+
+  // Public Tokenized Pay Link Retrieval & Auto-Receipt Settlement (no portal login required)
+  app.get('/api/public/pay-link', (req, res) => {
+    if (!checkRateLimit(getClientIp(req), 'public_paylink_get', 40, 60000)) {
+      res.status(429).json({ error: 'Too many requests. Please wait a minute.' });
+      return;
+    }
+    const token = String(req.query.token || '').trim();
+    if (!token) {
+      res.status(400).json({ error: 'Missing payment link token.' });
+      return;
+    }
+    const store = loadStore();
+    const links = Array.isArray(store.paymentLinks) ? store.paymentLinks : [];
+    const link = links.find((l) => l.token === token);
+    if (!link) {
+      res.status(404).json({ error: 'Payment link not found or revoked.' });
+      return;
+    }
+    const invoice = store.invoices.find((i) => i.id === link.invoice_id);
+    if (!invoice) {
+      res.status(404).json({ error: 'Associated invoice no longer exists.' });
+      return;
+    }
+    const wallets = { ...DEFAULT_CLINIC_WALLETS, ...(store.clinicWallets || {}) };
+    const summary = computeInvoiceBalanceSummary(invoice, store.payments);
+    const effectiveStatus =
+      link.status === 'pending' &&
+      link.expires_at &&
+      Date.parse(link.expires_at) < Date.now()
+        ? 'expired'
+        : link.status;
+
+    res.json({
+      ok: true,
+      link: {
+        id: link.id,
+        token: link.token,
+        invoice_number: link.invoice_number,
+        customer_name: link.customer_name || 'Verified Client',
+        provider: link.provider,
+        wallet_address: link.wallet_address,
+        wallet_label:
+          link.provider === 'zaincash'
+            ? wallets.zaincash_label
+            : link.provider === 'fib'
+              ? wallets.fib_label
+              : wallets.qicard_label,
+        payment_type: link.payment_type,
+        installment_number: link.installment_number,
+        installment_total: link.installment_total,
+        amount_usd: link.amount_usd,
+        currency: link.currency,
+        status: effectiveStatus,
+        note: link.note || '',
+        created_at: link.created_at,
+        expires_at: link.expires_at,
+        paid_at: link.paid_at,
+        payment_id: link.payment_id,
+        transaction_ref: link.transaction_ref,
+        instructions: wallets.instructions || '',
+      },
+      invoice_summary: {
+        invoice_number: invoice.invoice_number,
+        case_number: invoice.case_number,
+        service_name: invoice.service_name,
+        status: invoice.status,
+        ...summary,
+      },
+    });
+  });
+
+  app.post('/api/public/pay-link', (req, res) => {
+    if (!checkRateLimit(getClientIp(req), 'public_paylink_post', 12, 60000)) {
+      res.status(429).json({ error: 'Too many confirmation attempts. Please wait a minute.' });
+      return;
+    }
+    const store = loadStore();
+    const token = String(req.body?.token || '').trim();
+    const transactionRef = String(req.body?.transaction_ref || '').trim();
+    const payerName = String(req.body?.payer_name || '')
+      .replace(/[\u0000-\u001F\u007F<>]/g, ' ')
+      .trim()
+      .slice(0, 80);
+
+    if (!token) {
+      res.status(400).json({ error: 'Missing payment link token.' });
+      return;
+    }
+    const links = Array.isArray(store.paymentLinks) ? store.paymentLinks : [];
+    const link = links.find((l) => l.token === token);
+    if (!link) {
+      res.status(404).json({ error: 'Payment link not found.' });
+      return;
+    }
+    const invoice = store.invoices.find((i) => i.id === link.invoice_id);
+    if (!invoice) {
+      res.status(404).json({ error: 'Invoice not found.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const evalRes = evaluatePayLinkSettlement({
+      link,
+      invoice,
+      existingPayments: store.payments,
+      transactionRef,
+      nowIso: now,
+    });
+
+    if (evalRes.action === 'reject') {
+      res.status(evalRes.statusCode).json({ error: evalRes.reason });
+      return;
+    }
+
+    if (evalRes.action === 'already_processed') {
+      const existingPay = store.payments.find(
+        (p) =>
+          p.id === link.payment_id ||
+          p.reference.toLowerCase() === evalRes.reference.toLowerCase()
+      );
+      res.json({
+        ok: true,
+        already_processed: true,
+        payment: existingPay || null,
+        link,
+        invoice_summary: {
+          invoice_number: invoice.invoice_number,
+          case_number: invoice.case_number,
+          service_name: invoice.service_name,
+          status: invoice.status,
+          ...computeInvoiceBalanceSummary(invoice, store.payments),
+        },
+      });
+      return;
+    }
+
+    const providerLabel = getProviderDisplayName(link.provider);
+    const payment: PaymentSubmission = {
+      id: 'pay-' + crypto.randomUUID().slice(0, 8),
+      invoice_id: invoice.id,
+      invoice_number: invoice.invoice_number,
+      customer_email: invoice.customer_email,
+      method: link.provider,
+      reference: evalRes.reference,
+      amount_usd: link.amount_usd,
+      status: 'approved',
+      payment_type: link.payment_type,
+      payment_link_id: link.id,
+      whatsapp_status: link.whatsapp_sent_count > 0 ? 'sent_confirmed' : 'none',
+      admin_note: `Auto-receipt posted via ${providerLabel} ${link.payment_type} link${payerName ? ` (${payerName})` : ''}`,
+      reviewed_by: 'paylink-auto',
+      reviewed_at: now,
+      submitted_at: now,
+    };
+
+    store.payments.unshift(payment);
+    link.status = 'paid';
+    link.paid_at = now;
+    link.payment_id = payment.id;
+    link.transaction_ref = evalRes.reference;
+    invoice.status = evalRes.nextInvoiceStatus;
+    const linkedCaseQr = store.cases.find((c) => c.id === invoice.case_id);
+    if (linkedCaseQr) {
+      linkedCaseQr.updated_at = now;
+      linkedCaseQr.activity.push({
+        id: 'act-' + crypto.randomUUID().slice(0, 8),
+        activity_type: 'payment_confirmed',
+        message: `Payment settled via ${providerLabel} QR (${evalRes.reference}) for ${invoice.invoice_number} — case unlocked for staff processing.`,
+        visibility: 'customer',
+        created_at: now,
+      });
+      pushCustomerEvent(linkedCaseQr.customer_email, {
+        type: 'case:updated',
+        case: sanitizeCaseForCustomer(linkedCaseQr),
+      });
+    }
+
+    addAndPushNotification(store, {
+      id: 'not-' + crypto.randomUUID().slice(0, 8),
+      user_email: invoice.customer_email,
+      title: `Auto-receipt posted for ${invoice.invoice_number}`,
+      body: `${providerLabel} ${link.payment_type} payment ($${link.amount_usd.toFixed(2)} USD, Ref ${evalRes.reference}) was posted automatically.${evalRes.newRemainingUsd > 0 ? ` Remaining balance: $${evalRes.newRemainingUsd.toFixed(2)}.` : ' Invoice paid in full.'}`,
+      read: false,
+      created_at: now,
+    });
+    pushCustomerEvent(invoice.customer_email, { type: 'workspace:refresh' });
+
+    recordAudit(
+      store,
+      invoice.customer_email,
+      'payment_link_auto_settled',
+      'payment',
+      payment.id,
+      getCustomerWorkspaceName(store, invoice.customer_email),
+      {
+        invoice_number: invoice.invoice_number,
+        provider: link.provider,
+        payment_type: link.payment_type,
+        amount_usd: link.amount_usd,
+        reference: evalRes.reference,
+        next_invoice_status: evalRes.nextInvoiceStatus,
+      },
+      { category: 'payment_billing' }
+    );
+    saveStore(store);
+
+    res.json({
+      ok: true,
+      already_processed: false,
+      payment,
+      link,
+      invoice,
+      invoice_summary: {
+        invoice_number: invoice.invoice_number,
+        case_number: invoice.case_number,
+        service_name: invoice.service_name,
+        status: invoice.status,
+        ...computeInvoiceBalanceSummary(invoice, store.payments),
+      },
+    });
   });
 
   // Gammal Tech Payment Gateway integration
@@ -3288,11 +3455,26 @@ async function startServer() {
     };
     invoice.status = 'paid';
     store.payments.unshift(payment);
+    const linkedCaseGammal = store.cases.find((c) => c.id === invoice.case_id);
+    if (linkedCaseGammal) {
+      linkedCaseGammal.updated_at = now;
+      linkedCaseGammal.activity.push({
+        id: 'act-' + crypto.randomUUID().slice(0, 8),
+        activity_type: 'payment_confirmed',
+        message: `Gammal Tech payment confirmed (${evaluation.txn}) for ${invoice.invoice_number} — case unlocked for staff processing.`,
+        visibility: 'customer',
+        created_at: now,
+      });
+      pushCustomerEvent(linkedCaseGammal.customer_email, {
+        type: 'case:updated',
+        case: sanitizeCaseForCustomer(linkedCaseGammal),
+      });
+    }
     addAndPushNotification(store, {
       id: 'not-' + crypto.randomUUID().slice(0, 8),
       user_email: invoice.customer_email,
       title: `Gammal Tech payment settled for ${invoice.invoice_number}`,
-      body: `Online payment (${evaluation.txn}) verified via Gammal Tech for $${invoice.amount_usd}. Your case is prioritized for removal submission.`,
+      body: `Online payment (${evaluation.txn}) verified via Gammal Tech for $${invoice.amount_usd}. Your case is unlocked for staff processing.`,
       read: false,
       created_at: now,
     });
@@ -3709,6 +3891,8 @@ async function startServer() {
       inquiries: store.inquiries,
       staff: store.staffMembers,
       invitations: store.invitations,
+      invoices: store.invoices,
+      payments: store.payments,
       customer_kyc,
     });
   });
@@ -3881,6 +4065,7 @@ async function startServer() {
 
     const now = new Date().toISOString();
     let updatedCount = 0;
+    let skippedUnpaidCount = 0;
 
     for (const caseId of ids) {
       const target = store.cases.find((c) => c.id === caseId);
@@ -3898,6 +4083,17 @@ async function startServer() {
         });
         updatedCount++;
       } else if (action === 'start_review') {
+        const gate = checkStaffProcessingPaymentGate(
+          target,
+          'start_review',
+          store.invoices,
+          store.payments,
+          'action'
+        );
+        if (!gate.allowed) {
+          skippedUnpaidCount++;
+          continue;
+        }
         const nextStatus = applyCaseTransition(target.status, 'start_review');
         if (!nextStatus) continue;
         target.status = nextStatus;
@@ -3941,14 +4137,24 @@ async function startServer() {
         'case',
         `${updatedCount} cases`,
         'Staff Queue',
-        { case_ids: ids, updated_count: updatedCount }
+        { case_ids: ids, updated_count: updatedCount, skipped_unpaid_count: skippedUnpaidCount }
       );
       saveStore(store);
+    }
+
+    if (action === 'start_review' && updatedCount === 0 && skippedUnpaidCount > 0) {
+      res.status(409).json({
+        error: 'Selected case(s) cannot start processing until client invoice payment is settled.',
+        code: 'PAYMENT_REQUIRED',
+        skipped_unpaid_count: skippedUnpaidCount,
+      });
+      return;
     }
 
     res.json({
       ok: true,
       updated_count: updatedCount,
+      skipped_unpaid_count: skippedUnpaidCount,
       cases: store.cases,
     });
   });
@@ -4092,6 +4298,22 @@ async function startServer() {
       return;
     }
 
+    const gate = checkStaffProcessingPaymentGate(
+      target,
+      String(action || ''),
+      store.invoices,
+      store.payments,
+      'action'
+    );
+    if (!gate.allowed) {
+      res.status(409).json({
+        error: gate.error || 'Client invoice payment is required before staff can process this case.',
+        code: gate.code || 'PAYMENT_REQUIRED',
+        invoice_number: gate.invoiceNumber,
+      });
+      return;
+    }
+
     const nextStatus: CaseStatus | null = applyCaseTransition(
       target.status,
       action as CaseActionType
@@ -4105,7 +4327,11 @@ async function startServer() {
     const summary =
       action === 'request_information' && String(message).trim()
         ? `Staff requested information: ${String(message).trim()}`
-        : `Case status updated to ${nextStatus.replaceAll('_', ' ')}.`;
+        : action === 'finish_process'
+          ? String(message).trim()
+            ? `Process finished and case resolved: ${String(message).trim()}`
+            : 'Staff finished processing and marked the case resolved.'
+          : `Case status updated to ${nextStatus.replaceAll('_', ' ')}.`;
     target.activity.push({
       id: 'act-' + crypto.randomUUID().slice(0, 8),
       activity_type: nextStatus,
@@ -4756,6 +4982,9 @@ async function startServer() {
   }
 
   function resolvePlatformRole(store: StoreData, user: UserAccount): PlatformRoleName {
+    if (isCoreAdminEmail(user.email)) {
+      return 'operations_admin';
+    }
     const match = store.platformRoles.find(
       (r) => r.email.toLowerCase() === user.email.toLowerCase() && r.status === 'active'
     );
@@ -4823,7 +5052,6 @@ async function startServer() {
       const securityPosture = evaluateSecurityPosture({
         runtime: 'node',
         isProductionEnv: IS_PRODUCTION,
-        demoLoginEnabled: process.env.ALLOW_DEMO_LOGIN !== 'false',
         devLoginCodeEnabled: process.env.ALLOW_DEV_LOGIN_CODE !== 'false',
         smtpConfigured: isSmtpConfigured(),
         cronSecretConfigured: Boolean(cleanEnv('CRON_SECRET')),
@@ -4911,11 +5139,20 @@ async function startServer() {
           status: p.status,
           invoice_status: inv?.status || 'unpaid',
           whatsapp_status: p.whatsapp_status || 'none',
+          payment_type: p.payment_type || 'full',
           admin_note: p.admin_note || '',
           created_at: p.submitted_at,
         };
       });
-      res.json({ current_role, actor, sections, payments });
+      res.json({
+        current_role,
+        actor,
+        account_role: user.role,
+        can_manage_wallets: canManageClinicWallets(user.role),
+        wallets: store.clinicWallets || { ...DEFAULT_CLINIC_WALLETS },
+        sections,
+        payments,
+      });
       return;
     }
 
@@ -4955,11 +5192,17 @@ async function startServer() {
       const cases = filteredCases.map((c) => {
         const inv = store.invoices.find((i) => i.case_id === c.id);
         const pay = inv ? store.payments.find((p) => p.invoice_id === inv.id) : undefined;
+        const wf = evaluateCaseWorkflowPipeline(c, store.invoices, store.payments);
         return {
           ...c,
           organization_name: getCustomerWorkspaceName(store, c.customer_email),
+          invoice_id: inv?.id || null,
           invoice_number: inv?.invoice_number || null,
           invoice_status: inv?.status || null,
+          invoice_amount_usd: inv?.amount_usd || 0,
+          approved_paid_usd: wf.approvedPaidUsd,
+          payment_cleared: wf.paymentCleared,
+          payment_pending_review: wf.paymentPendingReview,
           payment_id: pay?.id || null,
           payment_status: pay?.status || null,
           last_activity_at: c.updated_at,
@@ -4976,6 +5219,10 @@ async function startServer() {
         res.status(404).json({ error: 'Case not found.' });
         return;
       }
+      const caseInvoices = store.invoices.filter((i) => i.case_id === c.id);
+      const invIds = new Set(caseInvoices.map((i) => i.id));
+      const casePayments = store.payments.filter((p) => invIds.has(p.invoice_id));
+      const wf = evaluateCaseWorkflowPipeline(c, caseInvoices, casePayments);
       res.json({
         current_role,
         actor,
@@ -4984,6 +5231,10 @@ async function startServer() {
           ...c,
           organization_name: getCustomerWorkspaceName(store, c.customer_email),
         },
+        invoice: caseInvoices[0] || null,
+        invoices: caseInvoices,
+        payments: casePayments,
+        workflow: wf,
         evidence: c.evidence || [],
         activity: c.activity,
         messages: c.messages,
@@ -5185,6 +5436,7 @@ async function startServer() {
   const PLATFORM_ACTION_PERMISSION_MAP: Record<string, PlatformPermission> = {
     payment_review: 'write_payments',
     payment_whatsapp_status: 'write_payments',
+    wallet_update: 'write_payments',
     case_note: 'write_cases',
     case_reply: 'write_cases',
     case_status: 'write_cases',
@@ -5242,6 +5494,23 @@ async function startServer() {
       const invoice = store.invoices.find((i) => i.id === payment.invoice_id);
       if (invoice) {
         invoice.status = decision === 'approved' ? 'paid' : 'unpaid';
+        if (decision === 'approved') {
+          const linkedCaseApproved = store.cases.find((c) => c.id === invoice.case_id);
+          if (linkedCaseApproved) {
+            linkedCaseApproved.updated_at = now;
+            linkedCaseApproved.activity.push({
+              id: 'act-' + crypto.randomUUID().slice(0, 8),
+              activity_type: 'payment_confirmed',
+              message: `Payment approved for ${invoice.invoice_number} (${payment.reference}) — case unlocked for staff processing.`,
+              visibility: 'customer',
+              created_at: now,
+            });
+            pushCustomerEvent(linkedCaseApproved.customer_email, {
+              type: 'case:updated',
+              case: sanitizeCaseForCustomer(linkedCaseApproved),
+            });
+          }
+        }
       }
 
       const orgName = getCustomerWorkspaceName(store, payment.customer_email);
@@ -5286,6 +5555,43 @@ async function startServer() {
       );
       saveStore(store);
       res.json({ ok: true, payment });
+      return;
+    }
+
+    if (action === 'wallet_update') {
+      if (!canManageClinicWallets(user.role)) {
+        res.status(403).json({
+          error: 'Only core administrators (Owner or Admin) may update ZainCash, QiCard, and FIB wallets.',
+        });
+        return;
+      }
+      const validated = sanitizeWalletConfigInput(req.body || {});
+      if (!validated.ok) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+      const nextWallets: ClinicWalletConfig = {
+        ...validated.config,
+        updated_by: user.email,
+        updated_at: now,
+      };
+      store.clinicWallets = nextWallets;
+      recordAudit(
+        store,
+        user.email,
+        'clinic_wallets_updated',
+        'clinic_wallets',
+        'default',
+        'Full Remove Billing',
+        {
+          has_zaincash: Boolean(nextWallets.zaincash_wallet),
+          has_qicard: Boolean(nextWallets.qicard_wallet),
+          has_fib: Boolean(nextWallets.fib_wallet),
+        },
+        { actorRole: user.role, category: 'payment_billing', severity: 'warning' }
+      );
+      saveStore(store);
+      res.json({ ok: true, wallets: nextWallets });
       return;
     }
 
@@ -5334,6 +5640,21 @@ async function startServer() {
         recordAudit(store, user.email, 'case_customer_reply', 'case', target.case_number, orgName);
       } else {
         const status = String(req.body?.status || 'reviewing') as CaseStatus;
+        const gate = checkStaffProcessingPaymentGate(
+          target,
+          status,
+          store.invoices,
+          store.payments,
+          'status'
+        );
+        if (!gate.allowed) {
+          res.status(409).json({
+            error: gate.error || 'Client invoice payment is required before staff can process this case.',
+            code: gate.code || 'PAYMENT_REQUIRED',
+            invoice_number: gate.invoiceNumber,
+          });
+          return;
+        }
         target.status = status;
         const summary = msg || `Central Admin updated case status to ${status.replaceAll('_', ' ')}.`;
         target.activity.push({
@@ -5729,6 +6050,10 @@ async function startServer() {
 
     if (action === 'suspend_role') {
       const email = String(req.body?.email || '').trim().toLowerCase();
+      if (isCoreAdminEmail(email)) {
+        res.status(400).json({ error: 'Protected Core Admin role cannot be suspended.' });
+        return;
+      }
       const existing = store.platformRoles.find((r) => r.email.toLowerCase() === email);
       if (!existing) {
         res.status(404).json({ error: 'Platform role record not found.' });
@@ -5921,6 +6246,9 @@ async function startServer() {
       res.sendFile(indexHtmlPath);
     });
   } else {
+    app.use('/api/*', (_req, res) => {
+      res.status(404).json({ ok: false, error: 'API endpoint not found.' });
+    });
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -5935,6 +6263,20 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   }
+
+  // Ensure API errors always return structured JSON rather than default HTML error pages
+  app.use((err: unknown, req: Request, res: Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    if (req.path.startsWith('/api/')) {
+      console.error('[API Error]', req.method, req.path, err instanceof Error ? err.message : err);
+      res.status(500).json({ ok: false, error: 'Unexpected server error. Please try again.' });
+      return;
+    }
+    next(err);
+  });
 
   const wss = new WebSocketServer({ noServer: true });
   activityWss = wss;

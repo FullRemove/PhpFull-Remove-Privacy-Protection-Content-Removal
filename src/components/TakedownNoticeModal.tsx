@@ -201,15 +201,15 @@ export function TakedownNoticeModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#07142B]/55 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#081121]/55 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label={t.staff.noticeModal.eyebrow}
     >
-      <div className="max-h-[92vh] w-full max-w-[820px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl shadow-[#07142B]/20 space-y-4">
+      <div className="max-h-[92vh] w-full max-w-[820px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl shadow-[#081121]/20 space-y-4">
         <div className="flex items-start justify-between gap-4 border-b border-slate-200/90 pb-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#0B7285]">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#0E7490]">
               <FileText className="h-3.5 w-3.5 shrink-0" />
               <span>{t.staff.noticeModal.eyebrow}</span>
               <span className="text-slate-300">·</span>
@@ -217,12 +217,12 @@ export function TakedownNoticeModal({
                 {caseItem.case_number}
               </span>
             </div>
-            <h2 className="mt-1 font-display text-lg font-bold text-[#07142B]" dir="ltr">
+            <h2 className="mt-1 font-display text-lg font-bold text-[#081121]" dir="ltr">
               {packet.subject}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
               {t.staff.noticeModal.recipientDesk}{' '}
-              <span className="font-medium text-[#07142B]" dir="ltr">
+              <span className="font-medium text-[#081121]" dir="ltr">
                 {packet.channelHint}
               </span>
             </p>
@@ -231,7 +231,7 @@ export function TakedownNoticeModal({
             type="button"
             onClick={onClose}
             aria-label={t.common.close}
-            className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-[#F1F5F9] hover:text-[#07142B] cursor-pointer"
+            className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-[#F1F5F9] hover:text-[#081121] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -245,8 +245,8 @@ export function TakedownNoticeModal({
               onClick={() => handleChannelChange(ch.id)}
               className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 channel === ch.id
-                  ? 'border-[#07142B] bg-[#07142B] text-white'
-                  : 'border-slate-200/90 bg-[#F8FAFC] text-slate-600 hover:border-slate-300 hover:text-[#07142B]'
+                  ? 'border-[#081121] bg-[#081121] text-white'
+                  : 'border-slate-200/90 bg-[#F7F9FC] text-slate-600 hover:border-slate-300 hover:text-[#081121]'
               }`}
             >
               {ch.label}
@@ -257,11 +257,11 @@ export function TakedownNoticeModal({
         {/* RDAP / DNS & Hosting Abuse Contact Lookup Panel */}
         <section
           aria-label={intelLabels.heading}
-          className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3"
+          className="rounded-xl border border-slate-200/90 bg-[#F7F9FC] p-4 space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#07142B]">
-              <Globe className="h-4 w-4 text-[#0B7285]" />
+            <div className="flex items-center gap-2 text-xs font-bold text-[#081121]">
+              <Globe className="h-4 w-4 text-[#0E7490]" />
               <span>{intelLabels.heading}</span>
             </div>
             {hasManualEdit && domainIntel?.ok && (
@@ -293,12 +293,12 @@ export function TakedownNoticeModal({
               onChange={(e) => setLookupInput(e.target.value)}
               aria-label={intelLabels.lookupPlaceholder}
               placeholder={intelLabels.lookupPlaceholder}
-              className="min-w-[220px] flex-1 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-mono text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+              className="min-w-[220px] flex-1 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 font-mono text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
             />
             <button
               type="submit"
               disabled={intelLoading || !lookupInput.trim()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-[#0B7285] hover:bg-[#F1F5F9] disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-[#0E7490] hover:bg-[#F1F5F9] disabled:opacity-60 cursor-pointer"
             >
               {intelLoading ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -332,7 +332,7 @@ export function TakedownNoticeModal({
                   <p className="text-[11px] font-semibold text-slate-500">
                     {intelLabels.registrarLabel}
                   </p>
-                  <p className="mt-0.5 text-xs font-semibold text-[#07142B]" dir="ltr">
+                  <p className="mt-0.5 text-xs font-semibold text-[#081121]" dir="ltr">
                     {domainIntel.registrarName || intelLabels.unavailable}
                     {domainIntel.registrarIanaId ? (
                       <span className="ml-1.5 font-mono font-normal text-slate-500">
@@ -371,7 +371,7 @@ export function TakedownNoticeModal({
                   <p className="text-[11px] font-semibold text-slate-500">
                     {intelLabels.hostingLabel}
                   </p>
-                  <p className="mt-0.5 text-xs font-semibold text-[#07142B]" dir="ltr">
+                  <p className="mt-0.5 text-xs font-semibold text-[#081121]" dir="ltr">
                     {[domainIntel.ipOrg, domainIntel.ipAsn, domainIntel.ipCountry]
                       .filter(Boolean)
                       .join(' · ') || intelLabels.unavailable}
@@ -412,7 +412,7 @@ export function TakedownNoticeModal({
               {domainIntel.nameservers.length > 0 && (
                 <div className="border-t border-slate-200/80 bg-white px-3.5 py-2 text-[11px] text-slate-600">
                   <span className="font-semibold text-slate-700">{intelLabels.nameserversLabel}: </span>
-                  <span className="font-mono text-[#07142B]" dir="ltr">
+                  <span className="font-mono text-[#081121]" dir="ltr">
                     {domainIntel.nameservers.join(', ')}
                   </span>
                 </div>
@@ -437,7 +437,7 @@ export function TakedownNoticeModal({
               setDraftBody(e.target.value);
               setHasManualEdit(true);
             }}
-            className="mt-2 w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-3.5 font-mono text-xs leading-relaxed text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white text-start"
+            className="mt-2 w-full rounded-xl border border-slate-200/90 bg-[#F7F9FC] p-3.5 font-mono text-xs leading-relaxed text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white text-start"
           />
         </div>
 
@@ -446,7 +446,7 @@ export function TakedownNoticeModal({
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#07142B] hover:bg-[#F1F5F9] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-3.5 py-2 text-xs font-semibold text-[#081121] hover:bg-[#F1F5F9] cursor-pointer"
             >
               {copied ? (
                 <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -460,7 +460,7 @@ export function TakedownNoticeModal({
             <button
               type="button"
               onClick={handleDownloadTxt}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#07142B] hover:bg-[#F1F5F9] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-3.5 py-2 text-xs font-semibold text-[#081121] hover:bg-[#F1F5F9] cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               <span>{t.staff.noticeModal.downloadTxt}</span>
@@ -476,7 +476,7 @@ export function TakedownNoticeModal({
                 onChange={(e) => setExternalRef(e.target.value)}
                 aria-label={t.staff.noticeModal.refPlaceholder}
                 placeholder={t.staff.noticeModal.refPlaceholder}
-                className="w-40 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 font-mono text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white"
+                className="w-40 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-3 py-2 font-mono text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white"
               />
               <button
                 type="button"

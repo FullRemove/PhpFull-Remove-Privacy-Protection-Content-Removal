@@ -49,8 +49,7 @@ return [
     // Optional comma-separated staff emails notified alongside the customer when removed content reappears
     'ALERT_STAFF_EMAILS' => '',
 
-    // Set both to false before launching publicly in production
-    'ALLOW_DEMO_LOGIN' => true,
+    // Set to false before launching publicly in production
     'ALLOW_DEV_LOGIN_CODE' => true,
 
     // Gammal Tech Payment Gateway (my.gammal.tech -> Edit Project)

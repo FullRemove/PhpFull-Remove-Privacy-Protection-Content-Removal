@@ -126,6 +126,15 @@ if ($action === 'reply_customer') {
     json_response(['ok' => true, 'case' => fetch_case_by_id($caseId, false), 'message' => 'Reply sent to customer.']);
 }
 
+$gate = check_staff_processing_payment_gate($pdo, $target, $action, 'action');
+if (empty($gate['allowed'])) {
+    json_response([
+        'error' => $gate['error'] ?? 'Client invoice payment is required before staff can process this case.',
+        'code' => $gate['code'] ?? 'PAYMENT_REQUIRED',
+        'invoice_number' => $gate['invoiceNumber'] ?? null,
+    ], 409);
+}
+
 $nextStatus = apply_case_transition($target['status'], $action);
 if ($nextStatus === null) {
     json_response(['error' => 'Invalid status transition for this case.'], 400);
@@ -134,9 +143,15 @@ if ($nextStatus === null) {
 $upd = $pdo->prepare('UPDATE cases SET status = ?, updated_at = ? WHERE id = ?');
 $upd->execute([$nextStatus, $now, $caseId]);
 
-$summary = ($action === 'request_information' && $message !== '')
-    ? "Staff requested information: {$message}"
-    : 'Case status updated to ' . str_replace('_', ' ', $nextStatus) . '.';
+if ($action === 'request_information' && $message !== '') {
+    $summary = "Staff requested information: {$message}";
+} elseif ($action === 'finish_process') {
+    $summary = $message !== ''
+        ? "Process finished and case resolved: {$message}"
+        : 'Staff finished processing and marked the case resolved.';
+} else {
+    $summary = 'Case status updated to ' . str_replace('_', ' ', $nextStatus) . '.';
+}
 
 $insAct = $pdo->prepare(
     'INSERT INTO case_activity (id, case_id, activity_type, message, visibility, created_at)

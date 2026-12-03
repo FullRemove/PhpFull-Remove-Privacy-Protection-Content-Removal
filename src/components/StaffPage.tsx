@@ -12,6 +12,7 @@ import {
   Inbox,
   LogOut,
   Menu,
+  QrCode,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -31,8 +32,10 @@ import { authFetch, clearAuthToken } from '../lib/authClient';
 import {
   buildSingleCaseCertificateData,
   buildStaffQueueCsv,
+  checkStaffProcessingPaymentGate,
   computeCaseSla,
   computePlatformAnalyticsBreakdown,
+  evaluateCaseWorkflowPipeline,
   filterAndSortCases,
   filterStaffCasesQueue,
   formatFileSizeLabel,
@@ -40,14 +43,21 @@ import {
   normalizeKycStatus,
   type AuditActivitySummaryStats,
   type AuditDailyActivityPoint,
+  type CaseWorkflowSummary,
   type InquiryRecord,
+  type InvoiceRecord,
   type KycVerificationStatus,
+  type PaymentSubmission,
   type ProtectionCase,
   type StaffAuditEntryRecord,
   type StaffQueueStatusFilter,
 } from '../lib/caseLogic';
 import { triggerBlobDownload } from '../lib/downloadFile';
+import { canManageClinicWallets, type ClinicWalletConfig } from '../lib/paymentLinks';
 import { BrandLogoMark } from './BrandLogoMark';
+import { CaseWorkflowPipeline } from './CaseWorkflowPipeline';
+import { ClinicWalletSettingsCard } from './ClinicWalletSettingsCard';
+import { PayLinksPanel } from './PayLinksPanel';
 import { PortalLanguageSwitcher } from './PortalLanguageSwitcher';
 import { PWAInstallButton } from './PWAInstallButton';
 import { QuickJumpModal } from './QuickJumpModal';
@@ -65,7 +75,7 @@ interface StaffPageProps {
   onChangeLang?: (lang: LangCode) => void;
 }
 
-type StaffTab = 'cases' | 'inquiries' | 'team';
+type StaffTab = 'cases' | 'inquiries' | 'billing' | 'team';
 
 interface CustomerKycSummary {
   email: string;
@@ -90,6 +100,8 @@ interface StaffWorkspaceData {
   user: { email: string; name: string };
   totals: { total: number; open: number; needs_information: number; resolved: number };
   cases: ProtectionCase[];
+  invoices?: InvoiceRecord[];
+  payments?: PaymentSubmission[];
   inquiries: InquiryRecord[];
   staff: { id: string; email: string; display_name: string; role: string; status: string }[];
   invitations: { id: string; invited_email: string; role: string; expires_at: string }[];
@@ -169,6 +181,12 @@ export function StaffPage({
   const [auditCategory, setAuditCategory] = useState<string>('all');
   const [auditLoading, setAuditLoading] = useState<boolean>(true);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [staffWallets, setStaffWallets] = useState<ClinicWalletConfig | null>(null);
+  const [staffBillingSummary, setStaffBillingSummary] = useState<{
+    unpaidInvoices: number;
+    pendingLinks: number;
+    paidLinks: number;
+  }>({ unpaidInvoices: 0, pendingLinks: 0, paidLinks: 0 });
 
   const t = PORTAL_TRANSLATIONS[lang];
   const langRef = useRef<LangCode>(lang);
@@ -287,9 +305,29 @@ export function StaffPage({
     return map;
   }, [data]);
 
+  const workflowByCaseId = useMemo(() => {
+    const map: Record<string, CaseWorkflowSummary> = {};
+    const cases = data?.cases || [];
+    const invoices = data?.invoices || [];
+    const payments = data?.payments || [];
+    for (const c of cases) {
+      map[c.id] = evaluateCaseWorkflowPipeline(c, invoices, payments);
+    }
+    return map;
+  }, [data?.cases, data?.invoices, data?.payments]);
+
   const selectedCase = useMemo(
     () => data?.cases.find((c) => c.id === selectedCaseId) || null,
     [data, selectedCaseId]
+  );
+
+  const selectedCaseWorkflow = useMemo(
+    () =>
+      selectedCase
+        ? workflowByCaseId[selectedCase.id] ||
+          evaluateCaseWorkflowPipeline(selectedCase, data?.invoices || [], data?.payments || [])
+        : null,
+    [selectedCase, workflowByCaseId, data?.invoices, data?.payments]
   );
 
   const visibleCaseIds = useMemo(() => visibleCases.map((c) => c.id), [visibleCases]);
@@ -628,10 +666,10 @@ export function StaffPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#07142B] flex">
+    <div className="min-h-screen bg-[#F7F9FC] text-[#081121] flex">
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-20 bg-[#07142B]/45 backdrop-blur-[1px] lg:hidden"
+          className="fixed inset-0 z-20 bg-[#081121]/45 backdrop-blur-[1px] lg:hidden"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -644,7 +682,7 @@ export function StaffPage({
         }`}
       >
         <div>
-          <div className="flex h-14 items-center justify-between border-b border-slate-200/80 px-5">
+          <div className="flex h-16 items-center justify-between border-b border-slate-200/80 px-5">
             <button
               type="button"
               onClick={() => onNavigate('/')}
@@ -656,17 +694,17 @@ export function StaffPage({
               type="button"
               onClick={() => setSidebarOpen(false)}
               aria-label={t.common.close}
-              className="text-slate-500 hover:text-[#07142B] lg:hidden cursor-pointer"
+              className="text-slate-500 hover:text-[#081121] lg:hidden cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="border-b border-slate-100 bg-[#F8FAFC] px-4 py-3.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#0B7285]">
+          <div className="border-b border-slate-100 bg-[#F7F9FC] px-4 py-3.5">
+            <div className="text-[11px] font-semibold text-[#0E7490]">
               {t.staff.consoleLabel} · {translateRole(data?.current_role || 'analyst', lang)}
             </div>
-            <div className="mt-1 truncate text-xs font-semibold text-[#07142B]">
+            <div className="mt-1 truncate text-xs font-semibold text-[#081121]">
               {data?.user.name || t.staff.consoleLabel}
             </div>
             <div className="truncate font-mono text-[11px] text-slate-500" dir="ltr">
@@ -683,6 +721,7 @@ export function StaffPage({
                 icon: Inbox,
                 count: data?.inquiries.filter((i) => !i.status || i.status === 'new').length,
               },
+              { id: 'billing' as const, label: t.staff.nav.billing, icon: QrCode },
               { id: 'team' as const, label: t.staff.nav.team, icon: Users, count: data?.staff.length },
             ].map((item) => {
               const Icon = item.icon;
@@ -697,18 +736,18 @@ export function StaffPage({
                   }}
                   className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition cursor-pointer ${
                     active
-                      ? 'bg-[#07142B] text-white font-semibold shadow-2xs'
-                      : 'text-slate-600 hover:bg-slate-100/75 hover:text-[#07142B]'
+                      ? 'bg-[#081121] text-white font-semibold'
+                      : 'text-slate-600 hover:bg-[#EEF2F7]/80 hover:text-[#081121]'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#22D3EE]' : 'text-slate-400'}`} />
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#7DD3FC]' : 'text-slate-400'}`} />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {typeof item.count === 'number' && (
                     <span
                       className={`font-mono text-[11px] tabular-nums ${
-                        active ? 'text-cyan-200' : 'text-slate-500'
+                        active ? 'text-[#7DD3FC]' : 'text-slate-500'
                       }`}
                     >
                       {item.count}
@@ -724,7 +763,7 @@ export function StaffPage({
           <button
             type="button"
             onClick={() => onNavigate('/platform-ops')}
-            className="flex w-full items-center justify-between rounded-xl border border-[#0B4EA2]/25 bg-[#F1F5F9] px-3 py-2 text-xs font-semibold text-[#0B4EA2] hover:bg-slate-200/70 transition cursor-pointer"
+            className="flex w-full items-center justify-between rounded-xl border border-[#0B4EA2]/20 bg-[#EEF2F7]/80 px-3 py-2 text-xs font-semibold text-[#0B4EA2] hover:bg-[#EEF2F7] transition cursor-pointer"
           >
             <span>{t.staff.openCentralAdmin}</span>
             <ArrowUpRight className="h-3.5 w-3.5 rtl:-scale-x-100" />
@@ -732,14 +771,14 @@ export function StaffPage({
           <button
             type="button"
             onClick={() => onNavigate('/workspace')}
-            className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-start text-xs font-medium text-[#07142B] hover:bg-[#F8FAFC] transition cursor-pointer"
+            className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-start text-xs font-medium text-[#081121] hover:bg-[#F7F9FC] transition cursor-pointer"
           >
             {t.staff.backToWorkspace}
           </button>
           <button
             type="button"
             onClick={handleSignOut}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100/75 hover:text-[#07142B] transition cursor-pointer"
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 hover:bg-[#EEF2F7]/80 hover:text-[#081121] transition cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
             <span>{t.common.signOut}</span>
@@ -749,25 +788,27 @@ export function StaffPage({
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 sm:px-6 backdrop-blur-md">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200/80 bg-white/95 px-4 sm:px-6 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label={t.workspace.openMenu}
-              className="rounded-lg border border-slate-200/90 p-1.5 text-slate-600 hover:text-[#07142B] lg:hidden cursor-pointer"
+              className="rounded-lg border border-slate-200/90 p-1.5 text-slate-600 hover:text-[#081121] lg:hidden cursor-pointer"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex min-w-0 items-center gap-2 text-xs">
               <span className="hidden sm:inline text-slate-400">{t.staff.breadcrumbRoot}</span>
               <span className="hidden sm:inline text-slate-300">/</span>
-              <span className="truncate font-semibold text-[#07142B]">
+              <span className="truncate font-semibold text-[#081121]">
                 {tab === 'cases'
                   ? t.staff.nav.cases
                   : tab === 'inquiries'
                     ? t.staff.nav.inquiries
-                    : t.staff.nav.team}
+                    : tab === 'billing'
+                      ? t.staff.nav.billing
+                      : t.staff.nav.team}
               </span>
             </div>
           </div>
@@ -777,7 +818,7 @@ export function StaffPage({
               type="button"
               data-testid="staff-quick-jump-btn"
               onClick={() => setQuickJumpOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#07142B] transition cursor-pointer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-2.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#081121] transition cursor-pointer"
             >
               <Search className="h-3.5 w-3.5 text-[#0B4EA2]" />
               <span className="hidden md:inline">{t.enhancements.quickJump.buttonLabel}</span>
@@ -793,10 +834,10 @@ export function StaffPage({
             <button
               type="button"
               onClick={() => onNavigate('/platform-ops')}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#07142B] px-3 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer whitespace-nowrap"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#081121] px-3 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer whitespace-nowrap"
             >
               <span>{t.staff.openCentralAdmin}</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-[#22D3EE] rtl:-scale-x-100" />
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#7DD3FC] rtl:-scale-x-100" />
             </button>
           </div>
         </header>
@@ -823,13 +864,13 @@ export function StaffPage({
           )}
 
           {loading && !data ? (
-            <div className="rounded-2xl border border-slate-200/90 bg-white p-8 text-xs text-slate-500 shadow-xs">
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-8 text-xs text-slate-500">
               {t.staff.loadingText}
             </div>
           ) : (
             data && (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-200/80 shadow-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-200/80">
                   {[
                     { label: t.staff.kpis.total, value: data.totals.total },
                     { label: t.staff.kpis.open, value: data.totals.open },
@@ -838,10 +879,10 @@ export function StaffPage({
                   ].map((k) => (
                     <div
                       key={k.label}
-                      className="bg-white p-5 transition-colors duration-150 hover:bg-[#F8FAFC]"
+                      className="bg-white p-5 transition-colors duration-150 hover:bg-[#F7F9FC]"
                     >
                       <div className="text-xs font-medium text-slate-500">{k.label}</div>
-                      <div className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[#07142B]">
+                      <div className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[#081121]">
                         {k.value}
                       </div>
                     </div>
@@ -852,7 +893,7 @@ export function StaffPage({
                   <div className="space-y-6">
                     <Suspense
                       fallback={
-                        <div className="rounded-2xl border border-slate-200/90 bg-white p-6 text-xs text-slate-500 shadow-xs">
+                        <div className="rounded-2xl border border-slate-200/90 bg-white p-6 text-xs text-slate-500">
                           {t.staff.auditActivity.loading}
                         </div>
                       }
@@ -873,7 +914,7 @@ export function StaffPage({
                     </Suspense>
 
                     <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs">
                       <div className="flex flex-wrap items-center gap-4 text-slate-600">
                         <span>
                           {t.enhancements.analytics.slaCompliance}:{' '}
@@ -893,7 +934,7 @@ export function StaffPage({
                           {t.enhancements.analytics.overdueCases}:{' '}
                           <strong
                             className={`font-mono tabular-nums ${
-                              queuePulse.overdueCount > 0 ? 'text-rose-700' : 'text-[#07142B]'
+                              queuePulse.overdueCount > 0 ? 'text-rose-700' : 'text-[#081121]'
                             }`}
                           >
                             {queuePulse.overdueCount}
@@ -940,8 +981,8 @@ export function StaffPage({
                             onClick={() => setStatusFilter(filterKey)}
                             className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                               active
-                                ? 'border-[#07142B] bg-[#07142B] text-white'
-                                : 'border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:text-[#07142B]'
+                                ? 'border-[#081121] bg-[#081121] text-white'
+                                : 'border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:text-[#081121]'
                             }`}
                           >
                             {t.enhancements.queueFilters[filterKey]}
@@ -957,15 +998,15 @@ export function StaffPage({
                           value={query}
                           onChange={(e) => setQuery(e.target.value)}
                           placeholder={t.staff.filters.searchPlaceholder}
-                          className="w-full sm:w-80 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs text-[#07142B] placeholder:text-slate-400 outline-none focus:border-[#0B4EA2]"
+                          className="w-full sm:w-80 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs text-[#081121] placeholder:text-slate-400 outline-none focus:border-[#0B4EA2]"
                         />
                         <button
                           type="button"
                           onClick={() => setOnlyAssignedToMe((v) => !v)}
                           className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
                             onlyAssignedToMe
-                              ? 'border-[#07142B] bg-[#07142B] text-white'
-                              : 'border-slate-200/90 bg-white text-slate-600 hover:text-[#07142B]'
+                              ? 'border-[#081121] bg-[#081121] text-white'
+                              : 'border-slate-200/90 bg-white text-slate-600 hover:text-[#081121]'
                           }`}
                         >
                           {t.staff.filters.assignedToMe}
@@ -998,7 +1039,7 @@ export function StaffPage({
                           data-testid="staff-export-csv-btn"
                           disabled={visibleCases.length === 0}
                           onClick={handleExportStaffCsv}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:text-[#07142B] disabled:opacity-45 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:text-[#081121] disabled:opacity-45 cursor-pointer"
                         >
                           <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
                           <span>{t.enhancements.queueFilters.exportCsv}</span>
@@ -1009,9 +1050,9 @@ export function StaffPage({
                     {selectedCaseIds.length > 0 && !isReadOnly && (
                       <div
                         data-testid="staff-bulk-bar"
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#07142B] bg-[#07142B] px-4 py-3 text-white shadow-sm"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#081121] bg-[#081121] px-4 py-3 text-white shadow-sm"
                       >
-                        <span className="text-xs font-semibold text-cyan-200">
+                        <span className="text-xs font-semibold text-[#7DD3FC]">
                           {t.enhancements.queueFilters.selectedCount(selectedCaseIds.length)}
                         </span>
                         <div className="flex flex-wrap items-center gap-2">
@@ -1020,7 +1061,7 @@ export function StaffPage({
                             disabled={bulkBusy}
                             data-testid="staff-bulk-assign-btn"
                             onClick={() => runBulkAction('assign_self')}
-                            className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#07142B] hover:bg-slate-100 disabled:opacity-50 transition cursor-pointer"
+                            className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-[#081121] hover:bg-[#F7F9FC] disabled:opacity-50 transition cursor-pointer"
                           >
                             {t.enhancements.queueFilters.assignMe}
                           </button>
@@ -1054,10 +1095,10 @@ export function StaffPage({
                       </div>
                     )}
 
-                    <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+                    <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white">
                       <table className="w-full text-start text-xs">
                         <thead>
-                          <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-xs font-semibold text-slate-500">
+                          <tr className="border-b border-slate-200/80 bg-[#F7F9FC] text-xs font-semibold text-slate-600">
                             {!isReadOnly && (
                               <th className="ps-3.5 pe-2 py-3.5 w-8">
                                 <input
@@ -1065,7 +1106,7 @@ export function StaffPage({
                                   aria-label={t.enhancements.queueFilters.selectAll}
                                   checked={allVisibleSelected}
                                   onChange={toggleSelectAllVisible}
-                                  className="h-3.5 w-3.5 accent-[#07142B] cursor-pointer"
+                                  className="h-3.5 w-3.5 accent-[#081121] cursor-pointer"
                                 />
                               </th>
                             )}
@@ -1074,6 +1115,7 @@ export function StaffPage({
                             <th className="px-3.5 py-3.5 text-start">{t.staff.casesTable.title}</th>
                             <th className="px-3.5 py-3.5 text-start whitespace-nowrap">{t.staff.casesTable.platform}</th>
                             <th className="px-3.5 py-3.5 text-start whitespace-nowrap">{t.staff.casesTable.owner}</th>
+                            <th className="px-3.5 py-3.5 text-start whitespace-nowrap">{t.workflowPipeline.staffPaymentCol}</th>
                             <th className="px-3.5 py-3.5 text-start whitespace-nowrap">{t.staff.casesTable.status}</th>
                             <th className="px-3.5 py-3.5 text-end whitespace-nowrap">{t.staff.casesTable.response}</th>
                           </tr>
@@ -1082,6 +1124,7 @@ export function StaffPage({
                           {visibleCases.map((c) => {
                             const sla = computeCaseSla(c);
                             const isChecked = selectedCaseIds.includes(c.id);
+                            const wf = workflowByCaseId[c.id];
                             return (
                               <tr
                                 key={c.id}
@@ -1089,8 +1132,8 @@ export function StaffPage({
                                   setUrlCheckDiagnostic('');
                                   setSelectedCaseId(c.id);
                                 }}
-                                className={`hover:bg-[#F8FAFC] cursor-pointer ${
-                                  isChecked ? 'bg-[#EFF6FF]' : ''
+                                className={`hover:bg-[#F7F9FC] cursor-pointer transition-colors ${
+                                  isChecked ? 'bg-[#EEF2F7]/75' : ''
                                 }`}
                               >
                                 {!isReadOnly && (
@@ -1103,7 +1146,7 @@ export function StaffPage({
                                       aria-label={`${c.case_number}`}
                                       checked={isChecked}
                                       onChange={() => toggleSelectCase(c.id)}
-                                      className="h-3.5 w-3.5 accent-[#07142B] cursor-pointer"
+                                      className="h-3.5 w-3.5 accent-[#081121] cursor-pointer"
                                     />
                                   </td>
                                 )}
@@ -1117,7 +1160,7 @@ export function StaffPage({
                                   {c.customer_name}
                                 </td>
                                 <td
-                                  className="px-3.5 py-3.5 font-semibold text-[#07142B] max-w-[230px] truncate"
+                                  className="px-3.5 py-3.5 font-semibold text-[#081121] max-w-[230px] truncate"
                                   dir="auto"
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
@@ -1137,6 +1180,21 @@ export function StaffPage({
                                   {c.assigned_to || t.common.unassigned}
                                 </td>
                                 <td
+                                  className={`px-3.5 py-3.5 text-xs font-semibold whitespace-nowrap ${
+                                    wf?.paymentCleared
+                                      ? 'text-emerald-700'
+                                      : wf?.paymentPendingReview
+                                        ? 'text-amber-700'
+                                        : 'text-blue-700'
+                                  }`}
+                                >
+                                  {wf?.paymentCleared
+                                    ? t.workflowPipeline.staffPaymentPaid
+                                    : wf?.paymentPendingReview
+                                      ? t.workflowPipeline.staffPaymentReview
+                                      : t.workflowPipeline.staffPaymentDue}
+                                </td>
+                                <td
                                   className={`px-3.5 py-3.5 text-xs font-semibold whitespace-nowrap ${statusColor(c.status)}`}
                                 >
                                   {translateStatus(c.status, lang)}
@@ -1152,7 +1210,7 @@ export function StaffPage({
                           {visibleCases.length === 0 && (
                             <tr>
                               <td
-                                colSpan={isReadOnly ? 7 : 8}
+                                colSpan={isReadOnly ? 8 : 9}
                                 className="px-5 py-8 text-center text-xs text-slate-500"
                               >
                                 {t.common.noResults}
@@ -1167,10 +1225,10 @@ export function StaffPage({
                 )}
 
                 {tab === 'inquiries' && (
-                  <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white">
                     <table className="w-full text-start text-xs">
                       <thead>
-                        <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-xs font-semibold text-slate-500">
+                        <tr className="border-b border-slate-200/80 bg-[#F7F9FC] text-xs font-semibold text-slate-600">
                           <th className="px-5 py-3.5 text-start">{t.staff.inquiriesTable.sender}</th>
                           <th className="px-5 py-3.5 text-start">{t.staff.inquiriesTable.topic}</th>
                           <th className="px-5 py-3.5 text-start">{t.staff.inquiriesTable.message}</th>
@@ -1180,9 +1238,9 @@ export function StaffPage({
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {data.inquiries.map((inq) => (
-                          <tr key={inq.id} className="hover:bg-[#F8FAFC]">
+                          <tr key={inq.id} className="hover:bg-[#F7F9FC]">
                             <td className="px-5 py-3.5">
-                              <div className="font-semibold text-[#07142B]">{inq.name}</div>
+                              <div className="font-semibold text-[#081121]">{inq.name}</div>
                               <div className="font-mono text-[11px] text-slate-500" dir="ltr">
                                 {inq.email} · {inq.language.toUpperCase()}
                               </div>
@@ -1201,7 +1259,7 @@ export function StaffPage({
                                 <button
                                   type="button"
                                   onClick={() => handleInquiryAction(inq.id, 'convert_to_case')}
-                                  className="rounded-lg bg-[#07142B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
+                                  className="rounded-lg bg-[#081121] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
                                 >
                                   {t.staff.inquiriesTable.convertBtn}
                                 </button>
@@ -1214,7 +1272,7 @@ export function StaffPage({
                                 <button
                                   type="button"
                                   onClick={() => handleInquiryAction(inq.id, 'mark_reviewed')}
-                                  className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-[#F8FAFC] cursor-pointer"
+                                  className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-[#F7F9FC] cursor-pointer"
                                 >
                                   {t.staff.inquiriesTable.markReviewed}
                                 </button>
@@ -1227,13 +1285,91 @@ export function StaffPage({
                   </div>
                 )}
 
+                {tab === 'billing' && (
+                  <div className="space-y-6">
+                    {/* Staff Billing & QR Summary Strip */}
+                    <div
+                      data-testid="staff-billing-summary"
+                      className="grid grid-cols-2 lg:grid-cols-4 gap-px rounded-2xl border border-slate-200/90 bg-slate-200/80 overflow-hidden"
+                    >
+                      <div className="bg-white px-5 py-4">
+                        <div className="text-xs font-medium text-slate-500">
+                          {t.staff.billingSummary.unpaidInvoices}
+                        </div>
+                        <div
+                          dir="ltr"
+                          className="mt-1 font-mono text-xl font-bold tabular-nums text-[#081121]"
+                        >
+                          {staffBillingSummary.unpaidInvoices}
+                        </div>
+                      </div>
+                      <div className="bg-white px-5 py-4">
+                        <div className="text-xs font-medium text-slate-500">
+                          {t.staff.billingSummary.pendingQr}
+                        </div>
+                        <div
+                          dir="ltr"
+                          className="mt-1 font-mono text-xl font-bold tabular-nums text-amber-700"
+                        >
+                          {staffBillingSummary.pendingLinks}
+                        </div>
+                      </div>
+                      <div className="bg-white px-5 py-4">
+                        <div className="text-xs font-medium text-slate-500">
+                          {t.staff.billingSummary.settledQr}
+                        </div>
+                        <div
+                          dir="ltr"
+                          className="mt-1 font-mono text-xl font-bold tabular-nums text-emerald-700"
+                        >
+                          {staffBillingSummary.paidLinks}
+                        </div>
+                      </div>
+                      <div className="bg-white px-5 py-4">
+                        <div className="text-xs font-medium text-slate-500">
+                          {t.staff.billingSummary.configuredWallets}
+                        </div>
+                        <div
+                          dir="ltr"
+                          className="mt-1 font-mono text-xl font-bold tabular-nums text-[#0E7490]"
+                        >
+                          {[
+                            staffWallets?.zaincash_wallet,
+                            staffWallets?.qicard_wallet,
+                            staffWallets?.fib_wallet,
+                          ].filter((v) => Boolean(v && v.trim())).length}{' '}
+                          / 3
+                        </div>
+                      </div>
+                    </div>
+
+                    <ClinicWalletSettingsCard
+                      lang={lang}
+                      initialWallets={staffWallets}
+                      canManage={canManageClinicWallets(data.current_role)}
+                      onUpdated={(next) => setStaffWallets(next)}
+                      onNotify={(kind, text) => setBanner({ kind, text })}
+                    />
+                    <PayLinksPanel
+                      mode="staff"
+                      lang={lang}
+                      externalWallets={staffWallets}
+                      readOnly={isReadOnly}
+                      onWalletsLoaded={(next) => setStaffWallets(next)}
+                      onSummaryChange={setStaffBillingSummary}
+                      onLinkActivity={() => void loadData()}
+                      onNotify={(kind, text) => setBanner({ kind, text })}
+                    />
+                  </div>
+                )}
+
                 {tab === 'team' && (
                   <div className="grid gap-6 lg:grid-cols-12">
                     <form
                       onSubmit={handleInviteStaff}
-                      className="rounded-2xl border border-slate-200/90 bg-white p-6 space-y-4 lg:col-span-4 shadow-xs"
+                      className="rounded-2xl border border-slate-200/90 bg-white p-6 space-y-4 lg:col-span-4"
                     >
-                      <h2 className="font-display text-base font-bold text-[#07142B]">
+                      <h2 className="font-display text-base font-bold text-[#081121]">
                         {t.staff.teamTab.inviteTitle}
                       </h2>
                       <input
@@ -1243,12 +1379,12 @@ export function StaffPage({
                         value={invEmail}
                         onChange={(e) => setInvEmail(e.target.value)}
                         placeholder={t.staff.teamTab.emailPlaceholder}
-                        className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white text-start transition"
+                        className="w-full rounded-xl border border-slate-200/90 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white text-start transition"
                       />
                       <select
                         value={invRole}
                         onChange={(e) => setInvRole(e.target.value as 'admin' | 'analyst' | 'viewer')}
-                        className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                        className="w-full rounded-xl border border-slate-200/90 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white"
                       >
                         <option value="analyst">{translateRole('analyst', lang)}</option>
                         <option value="admin">{translateRole('admin', lang)}</option>
@@ -1256,16 +1392,16 @@ export function StaffPage({
                       </select>
                       <button
                         type="submit"
-                        className="w-full rounded-xl bg-[#07142B] py-2.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
+                        className="w-full rounded-xl bg-[#081121] py-2.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
                       >
                         {t.staff.teamTab.sendInviteBtn}
                       </button>
                     </form>
 
-                    <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white lg:col-span-8 shadow-xs">
+                    <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white lg:col-span-8">
                       <table className="w-full text-start text-xs">
                         <thead>
-                          <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-xs font-semibold text-slate-500">
+                          <tr className="border-b border-slate-200/80 bg-[#F7F9FC] text-xs font-semibold text-slate-600">
                             <th className="px-5 py-3.5 text-start">{t.staff.teamTab.member}</th>
                             <th className="px-5 py-3.5 text-start">{t.staff.teamTab.role}</th>
                             <th className="px-5 py-3.5 text-start">{t.staff.teamTab.status}</th>
@@ -1274,9 +1410,9 @@ export function StaffPage({
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {data.staff.map((m) => (
-                            <tr key={m.id} className="hover:bg-[#F8FAFC]">
+                            <tr key={m.id} className="hover:bg-[#F7F9FC]">
                               <td className="px-5 py-3.5">
-                                <div className="font-semibold text-[#07142B]">{m.display_name}</div>
+                                <div className="font-semibold text-[#081121]">{m.display_name}</div>
                                 <div className="font-mono text-[11px] text-slate-500" dir="ltr">
                                   {m.email}
                                 </div>
@@ -1291,7 +1427,7 @@ export function StaffPage({
                                 <button
                                   type="button"
                                   onClick={() => handleRoleUpdate(m.id, { role: 'admin' })}
-                                  className="rounded-lg border border-slate-200/90 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-[#F8FAFC] cursor-pointer"
+                                  className="rounded-lg border border-slate-200/90 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-[#F7F9FC] cursor-pointer"
                                 >
                                   {t.staff.teamTab.makeAdmin}
                                 </button>
@@ -1319,11 +1455,11 @@ export function StaffPage({
       {/* Staff Case Triage & Submission Modal */}
       {selectedCase && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07142B]/55 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081121]/55 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[90vh] w-full max-w-[920px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl shadow-[#07142B]/25 space-y-5">
+          <div className="max-h-[90vh] w-full max-w-[920px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl shadow-[#081121]/20 space-y-5">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200/80 pb-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1339,7 +1475,7 @@ export function StaffPage({
                     {translateStatus(selectedCase.status, lang)}
                   </span>
                 </div>
-                <h2 className="mt-1.5 font-display text-lg font-bold text-[#07142B]">
+                <h2 className="mt-1.5 font-display text-lg font-bold text-[#081121]">
                   {selectedCase.title}
                 </h2>
                 <div className="mt-1 font-mono text-[11px] text-slate-500 break-all" dir="ltr">
@@ -1350,16 +1486,42 @@ export function StaffPage({
                 type="button"
                 aria-label={t.common.close}
                 onClick={() => setSelectedCaseId(null)}
-                className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-[#F8FAFC] hover:text-[#07142B] cursor-pointer"
+                className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-[#F7F9FC] hover:text-[#081121] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
+            {selectedCaseWorkflow && (
+              <CaseWorkflowPipeline
+                summary={selectedCaseWorkflow}
+                lang={lang}
+                variant="detail"
+              />
+            )}
+
             {/* Workflow transitions & Analyst Assignment */}
-            <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3">
+            <div className="rounded-xl border border-slate-200/90 bg-[#F7F9FC] p-4 space-y-3">
+              {selectedCaseWorkflow && !selectedCaseWorkflow.paymentCleared && (
+                <div
+                  data-testid="staff-payment-lock-notice"
+                  className="rounded-lg border border-amber-200/90 bg-amber-50/75 px-3.5 py-2.5 text-xs text-amber-900"
+                >
+                  <div className="font-semibold">
+                    {t.workflowPipeline.staffGateBlockedTitle}
+                  </div>
+                  <p className="mt-0.5 text-amber-800">
+                    {selectedCaseWorkflow.paymentPendingReview
+                      ? t.workflowPipeline.staffGateBlockedPending
+                      : t.workflowPipeline.staffGateBlockedUnpaid(
+                          selectedCaseWorkflow.invoiceNumber || selectedCase.case_number
+                        )}
+                  </p>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs font-semibold text-[#07142B]">
+                <div className="text-xs font-semibold text-[#081121]">
                   {t.staff.caseModal.actionsTitle}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1370,7 +1532,7 @@ export function StaffPage({
                     id="staff-assignee"
                     value={selectedCase.assigned_to || ''}
                     onChange={(e) => runCaseAction('assign', undefined, { assignee: e.target.value })}
-                    className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                    className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                   >
                     <option value="">{t.staff.caseModal.unassignedPool}</option>
                     {data?.staff
@@ -1411,7 +1573,7 @@ export function StaffPage({
                   <button
                     type="button"
                     onClick={() => setNoticeModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B4EA2]/25 bg-white px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:bg-[#F1F5F9] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B4EA2]/25 bg-white px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:bg-[#EEF2F7]/75 cursor-pointer"
                   >
                     <FileText className="h-3.5 w-3.5" />
                     <span>{t.staff.caseModal.draftNoticeBtn}</span>
@@ -1423,29 +1585,53 @@ export function StaffPage({
                 value={actionNote}
                 onChange={(e) => setActionNote(e.target.value)}
                 placeholder={t.staff.caseModal.actionNotePlaceholder}
-                className="w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                className="w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
               />
               <div className="flex flex-wrap gap-2">
-                {getNextCaseActions(selectedCase.status).map((act) => (
-                  <button
-                    key={act.action}
-                    type="button"
-                    onClick={() => runCaseAction(act.action, actionNote)}
-                    className="rounded-lg bg-[#07142B] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
-                  >
-                    {translateActionLabel(act.action, act.label, lang)}
-                  </button>
-                ))}
+                {getNextCaseActions(selectedCase.status).map((act) => {
+                  const gate = checkStaffProcessingPaymentGate(
+                    selectedCase,
+                    act.action,
+                    data?.invoices || [],
+                    data?.payments || [],
+                    'action'
+                  );
+                  const isFinish = act.action === 'finish_process';
+                  const disabled = isReadOnly || !gate.allowed;
+                  return (
+                    <button
+                      key={act.action}
+                      type="button"
+                      disabled={disabled}
+                      title={!gate.allowed ? gate.error : undefined}
+                      data-testid={`staff-action-${act.action}`}
+                      onClick={() => runCaseAction(act.action, actionNote)}
+                      className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                        isFinish
+                          ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                          : 'bg-[#081121] text-white hover:bg-[#0B4EA2]'
+                      }`}
+                    >
+                      {translateActionLabel(act.action, act.label, lang)}
+                    </button>
+                  );
+                })}
               </div>
+              {selectedCaseWorkflow?.paymentCleared &&
+                getNextCaseActions(selectedCase.status).some((a) => a.action === 'finish_process') && (
+                  <p className="text-[11px] text-emerald-700 font-medium">
+                    {t.workflowPipeline.finishProcessHint}
+                  </p>
+                )}
             </div>
 
             {/* Two-column Workbench: Platform Submissions + Verification & Evidence */}
             <div className="grid gap-5 lg:grid-cols-2">
               <form
                 onSubmit={handleAddSubmission}
-                className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3"
+                className="rounded-xl border border-slate-200/90 bg-[#F7F9FC] p-4 space-y-3"
               >
-                <div className="text-xs font-semibold text-[#07142B]">
+                <div className="text-xs font-semibold text-[#081121]">
                   {t.staff.caseModal.logSubmissionTitle}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -1454,12 +1640,12 @@ export function StaffPage({
                     value={subPlatform}
                     onChange={(e) => setSubPlatform(e.target.value)}
                     placeholder={selectedCase.platform}
-                    className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                    className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                   />
                   <select
                     value={subChannel}
                     onChange={(e) => setSubChannel(e.target.value)}
-                    className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                    className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                   >
                     <option value="platform_portal">
                       {t.staff.caseModal.channels.platform_portal}
@@ -1473,18 +1659,18 @@ export function StaffPage({
                   value={subRef}
                   onChange={(e) => setSubRef(e.target.value)}
                   placeholder={t.staff.caseModal.extRefPlaceholder}
-                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                 />
                 <input
                   type="text"
                   value={subSummary}
                   onChange={(e) => setSubSummary(e.target.value)}
                   placeholder={t.staff.caseModal.subSummaryPlaceholder}
-                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                 />
                 <button
                   type="submit"
-                  className="rounded-lg bg-[#07142B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
+                  className="rounded-lg bg-[#081121] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
                 >
                   {t.staff.caseModal.saveSubmissionBtn}
                 </button>
@@ -1492,7 +1678,7 @@ export function StaffPage({
 
               <form
                 onSubmit={handleAddVerification}
-                className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3"
+                className="rounded-xl border border-slate-200/90 bg-[#F7F9FC] p-4 space-y-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-emerald-700">
@@ -1521,7 +1707,7 @@ export function StaffPage({
                 <select
                   value={verResult}
                   onChange={(e) => setVerResult(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                 >
                   <option value="confirmed_removed">{translateStatus('confirmed_removed', lang)}</option>
                   <option value="still_accessible">{translateStatus('still_accessible', lang)}</option>
@@ -1534,14 +1720,14 @@ export function StaffPage({
                   value={verUrl}
                   onChange={(e) => setVerUrl(e.target.value)}
                   placeholder={selectedCase.source_url}
-                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] text-start"
+                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] text-start"
                 />
                 <input
                   type="text"
                   value={verNotes}
                   onChange={(e) => setVerNotes(e.target.value)}
                   placeholder={t.staff.caseModal.verNotesPlaceholder}
-                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                  className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                 />
                 <button
                   type="submit"
@@ -1554,8 +1740,8 @@ export function StaffPage({
             </div>
 
             {/* Evidence Vault preview */}
-            <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-2.5">
-              <div className="text-xs font-semibold text-[#07142B]">
+            <div className="rounded-xl border border-slate-200/90 bg-[#F7F9FC] p-4 space-y-2.5">
+              <div className="text-xs font-semibold text-[#081121]">
                 {t.staff.caseModal.evidenceTitle(selectedCase.evidence?.length || 0)}
               </div>
               {(selectedCase.evidence || []).map((ev) => (
@@ -1563,7 +1749,7 @@ export function StaffPage({
                   key={ev.id}
                   className="flex items-center justify-between gap-3 text-xs border-b border-slate-200/80 pb-2 last:border-b-0"
                 >
-                  <span className="flex items-center gap-2 font-medium text-[#07142B]">
+                  <span className="flex items-center gap-2 font-medium text-[#081121]">
                     <FileCheck2 className="h-3.5 w-3.5 text-[#0B4EA2]" />
                     <span>{ev.title}</span>
                   </span>
@@ -1581,7 +1767,7 @@ export function StaffPage({
                             ev.file_name || `${ev.id}.bin`
                           )
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B4EA2] hover:bg-[#F8FAFC] cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B4EA2] hover:bg-[#F7F9FC] cursor-pointer"
                       >
                         <Download className="h-3 w-3" />
                         <span>{t.common.download}</span>
@@ -1600,24 +1786,24 @@ export function StaffPage({
               const customerEmailKey = String(selectedCase.customer_email || '').trim().toLowerCase();
               const kyc = data?.customer_kyc?.[customerEmailKey];
               const kycStatus = normalizeKycStatus(kyc?.kyc_status);
-              const kycBadgeTone =
+              const kycStatusTone =
                 kycStatus === 'verified'
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  ? 'text-emerald-700'
                   : kycStatus === 'rejected'
-                    ? 'border-rose-200 bg-rose-50 text-rose-700'
-                    : 'border-amber-200 bg-amber-50 text-amber-800';
+                    ? 'text-rose-700'
+                    : 'text-amber-700';
               return (
                 <div
                   data-testid="staff-case-kyc-section"
-                  className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3"
+                  className="rounded-xl border border-slate-200/90 bg-[#F7F9FC] p-4 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-semibold text-[#07142B]">
+                    <div className="text-xs font-semibold text-[#081121]">
                       {t.staff.caseModal.kycSectionTitle}
                     </div>
                     <span
                       data-testid="staff-kyc-status-badge"
-                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[11px] font-semibold ${kycBadgeTone}`}
+                      className={`inline-flex items-center gap-1.5 text-xs font-semibold ${kycStatusTone}`}
                     >
                       {kycStatus === 'verified' ? (
                         <ShieldCheck className="h-3.5 w-3.5" />
@@ -1628,13 +1814,13 @@ export function StaffPage({
                     </span>
                   </div>
 
-                  <div className="grid sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200/90 bg-white text-xs">
+                  <div className="grid sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x rtl:divide-x-reverse divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200/90 bg-white text-xs">
                     <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
                       <div className="min-w-0">
                         <div className="text-[11px] text-slate-500">
                           {t.staff.caseModal.kycIdDocLabel}
                         </div>
-                        <div className="truncate font-mono text-xs font-medium text-[#07142B]" dir="ltr">
+                        <div className="truncate font-mono text-xs font-medium text-[#081121]" dir="ltr">
                           {kyc?.id_document_name || t.staff.caseModal.kycNoFile}
                         </div>
                         {typeof kyc?.id_document_size_bytes === 'number' &&
@@ -1655,7 +1841,7 @@ export function StaffPage({
                               kyc.id_document_name || 'kyc-id-document'
                             )
                           }
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-white cursor-pointer"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-white cursor-pointer"
                         >
                           <Download className="h-3 w-3" />
                           <span>{t.common.download}</span>
@@ -1668,7 +1854,7 @@ export function StaffPage({
                         <div className="text-[11px] text-slate-500">
                           {t.staff.caseModal.kycFacePhotoLabel}
                         </div>
-                        <div className="truncate font-mono text-xs font-medium text-[#07142B]" dir="ltr">
+                        <div className="truncate font-mono text-xs font-medium text-[#081121]" dir="ltr">
                           {kyc?.face_photo_name || t.staff.caseModal.kycNoFile}
                         </div>
                         {typeof kyc?.face_photo_size_bytes === 'number' &&
@@ -1689,7 +1875,7 @@ export function StaffPage({
                               kyc.face_photo_name || 'kyc-face-photo'
                             )
                           }
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-white cursor-pointer"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-white cursor-pointer"
                         >
                           <Download className="h-3 w-3" />
                           <span>{t.common.download}</span>
@@ -1700,7 +1886,7 @@ export function StaffPage({
 
                   {kyc?.kyc_note && (
                     <div className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-[11px] text-slate-600">
-                      <span className="font-semibold text-[#07142B]">
+                      <span className="font-semibold text-[#081121]">
                         {t.workspace.accountTab.kycReviewedNoteLabel}:{' '}
                       </span>
                       <span>{kyc.kyc_note}</span>
@@ -1715,7 +1901,7 @@ export function StaffPage({
                         value={kycNote}
                         onChange={(e) => setKycNote(e.target.value)}
                         placeholder={t.staff.caseModal.kycNotePlaceholder}
-                        className="flex-1 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                        className="flex-1 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                       />
                       <div className="flex flex-wrap gap-1.5 shrink-0">
                         <button
@@ -1747,7 +1933,7 @@ export function StaffPage({
                           onClick={() =>
                             handleReviewCustomerKyc(selectedCase.customer_email, 'pending')
                           }
-                          className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-[#F8FAFC] disabled:opacity-50 cursor-pointer"
+                          className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-[#F7F9FC] disabled:opacity-50 cursor-pointer"
                         >
                           {t.staff.caseModal.kycResetPendingBtn}
                         </button>
@@ -1761,7 +1947,7 @@ export function StaffPage({
             {/* Messages & Internal Notes */}
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-[#07142B]">
+                <div className="text-xs font-semibold text-[#081121]">
                   {t.staff.caseModal.replyClientTitle}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1774,7 +1960,7 @@ export function StaffPage({
                       type="button"
                       data-testid={`staff-quick-reply-${preset.id}`}
                       onClick={() => setReplyText(preset.text)}
-                      className="rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0B4EA2] hover:text-[#0B4EA2] cursor-pointer"
+                      className="rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0B4EA2] hover:text-[#0B4EA2] cursor-pointer"
                     >
                       {preset.label}
                     </button>
@@ -1786,12 +1972,12 @@ export function StaffPage({
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     placeholder={t.staff.caseModal.replyClientPlaceholder}
-                    className="flex-1 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                    className="flex-1 rounded-xl border border-slate-200/90 bg-[#F7F9FC] px-3.5 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                   />
                   <button
                     type="button"
                     onClick={() => runCaseAction('reply_customer', replyText)}
-                    className="rounded-lg bg-[#07142B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
+                    className="rounded-lg bg-[#081121] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
                   >
                     {t.common.send}
                   </button>
@@ -1808,7 +1994,7 @@ export function StaffPage({
                     value={internalNote}
                     onChange={(e) => setInternalNote(e.target.value)}
                     placeholder={t.staff.caseModal.teamNotePlaceholder}
-                    className="flex-1 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#07142B] outline-none focus:border-amber-500 focus:bg-white transition"
+                    className="flex-1 rounded-xl border border-slate-200/90 bg-[#F7F9FC] px-3.5 py-2 text-xs text-[#081121] outline-none focus:border-amber-500 focus:bg-white transition"
                   />
                   <button
                     type="button"
@@ -1865,6 +2051,7 @@ export function StaffPage({
         sections={[
           { id: 'cases', label: t.staff.nav.cases, onSelect: () => setTab('cases') },
           { id: 'inquiries', label: t.staff.nav.inquiries, onSelect: () => setTab('inquiries') },
+          { id: 'billing', label: t.staff.nav.billing, onSelect: () => setTab('billing') },
           { id: 'team', label: t.staff.nav.team, onSelect: () => setTab('team') },
           {
             id: 'central-admin',

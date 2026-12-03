@@ -40,6 +40,7 @@ $viewPermMap = [
 $actionPermMap = [
     'payment_review' => 'write_payments',
     'payment_whatsapp_status' => 'write_payments',
+    'wallet_update' => 'write_payments',
     'case_note' => 'write_cases',
     'case_reply' => 'write_cases',
     'case_status' => 'write_cases',
@@ -183,6 +184,7 @@ if ($method === 'GET') {
     }
 
     if ($view === 'payments') {
+        ensure_payment_links_schema($pdo);
         $payRows = $pdo->query('SELECT * FROM payments ORDER BY submitted_at DESC')->fetchAll();
         $invMap = [];
         foreach ($pdo->query('SELECT * FROM invoices')->fetchAll() as $inv) {
@@ -207,6 +209,7 @@ if ($method === 'GET') {
                 'amount' => (float) $p['amount_usd'],
                 'currency' => 'USD',
                 'method' => $p['method'],
+                'payment_type' => $p['payment_type'] ?? 'full',
                 'status' => $p['status'],
                 'invoice_status' => $inv['status'] ?? 'unpaid',
                 'whatsapp_status' => $p['whatsapp_status'] ?? 'none',
@@ -216,6 +219,9 @@ if ($method === 'GET') {
         }
         json_response([
             'current_role' => $currentRole,
+            'account_role' => $user['role'],
+            'can_manage_wallets' => can_manage_clinic_wallets((string) ($user['role'] ?? 'customer')),
+            'wallets' => fetch_clinic_wallets($pdo),
             'actor' => $actor,
             'sections' => $sections,
             'payments' => $payments,
@@ -286,10 +292,16 @@ if ($method === 'GET') {
                     }
                 }
             }
+            $wf = evaluate_case_workflow_pipeline($pdo, $c);
             $u = $userMap[strtolower($c['customer_email'])] ?? null;
             $c['organization_name'] = $u ? ($u['workspace_name'] ?: $u['name'] ?: $c['customer_email']) : $c['customer_email'];
+            $c['invoice_id'] = $inv['id'] ?? null;
             $c['invoice_number'] = $inv['invoice_number'] ?? null;
             $c['invoice_status'] = $inv['status'] ?? null;
+            $c['invoice_amount_usd'] = isset($inv['amount_usd']) ? (float) $inv['amount_usd'] : 0;
+            $c['approved_paid_usd'] = $wf['approvedPaidUsd'];
+            $c['payment_cleared'] = $wf['paymentCleared'];
+            $c['payment_pending_review'] = $wf['paymentPendingReview'];
             $c['payment_id'] = $pay['id'] ?? null;
             $c['payment_status'] = $pay['status'] ?? null;
             $c['last_activity_at'] = $c['updated_at'];
@@ -305,11 +317,27 @@ if ($method === 'GET') {
             json_response(['error' => 'Case not found.'], 404);
         }
         $c['organization_name'] = get_customer_workspace_name($c['customer_email']);
+        $invStmt = $pdo->prepare('SELECT * FROM invoices WHERE case_id = ? ORDER BY created_at DESC');
+        $invStmt->execute([$c['id']]);
+        $caseInvoices = array_map('format_invoice_row', $invStmt->fetchAll());
+        $casePayments = [];
+        if (!empty($caseInvoices)) {
+            $invIds = array_map(static fn($i) => $i['id'], $caseInvoices);
+            $placeholders = implode(',', array_fill(0, count($invIds), '?'));
+            $payStmt = $pdo->prepare("SELECT * FROM payments WHERE invoice_id IN ({$placeholders}) ORDER BY submitted_at DESC");
+            $payStmt->execute($invIds);
+            $casePayments = array_map('format_payment_row', $payStmt->fetchAll());
+        }
+        $wf = evaluate_case_workflow_pipeline($pdo, $c);
         json_response([
             'current_role' => $currentRole,
             'actor' => $actor,
             'sections' => $sections,
             'case' => $c,
+            'invoice' => $caseInvoices[0] ?? null,
+            'invoices' => $caseInvoices,
+            'payments' => $casePayments,
+            'workflow' => $wf,
             'evidence' => $c['evidence'] ?? [],
             'activity' => $c['activity'],
             'messages' => $c['messages'],
@@ -611,6 +639,20 @@ if ($action === 'payment_review') {
     $updInv = $pdo->prepare('UPDATE invoices SET status = ? WHERE id = ?');
     $updInv->execute([$invStatus, $payment['invoice_id']]);
 
+    if ($decision === 'approved') {
+        $invRowStmt = $pdo->prepare('SELECT case_id FROM invoices WHERE id = ? LIMIT 1');
+        $invRowStmt->execute([$payment['invoice_id']]);
+        $invCaseRow = $invRowStmt->fetch();
+        if (!empty($invCaseRow['case_id'])) {
+            record_case_payment_unlock_activity(
+                $pdo,
+                (string) $invCaseRow['case_id'],
+                "Payment approved for {$payment['invoice_number']} ({$payment['reference']}) — case unlocked for staff processing.",
+                $now
+            );
+        }
+    }
+
     add_notification(
         $payment['customer_email'],
         "Payment {$decision} for {$payment['invoice_number']}",
@@ -666,6 +708,63 @@ if ($action === 'payment_whatsapp_status') {
     json_response(['ok' => true, 'payment' => format_payment_row($stmt->fetch())]);
 }
 
+if ($action === 'wallet_update') {
+    $accRole = (string) ($user['role'] ?? 'customer');
+    if (!can_manage_clinic_wallets($accRole)) {
+        json_response([
+            'error' => 'Only core administrators (Owner or Admin) may update ZainCash, QiCard, and FIB wallets.',
+        ], 403);
+    }
+    ensure_payment_links_schema($pdo);
+    $validated = sanitize_wallet_config_input($body);
+    if (empty($validated['ok'])) {
+        json_response(['error' => (string) ($validated['error'] ?? 'Invalid wallet configuration.')], 400);
+    }
+    $cfg = $validated['config'];
+    $upsert = $pdo->prepare(
+        'INSERT INTO `clinic_wallets`
+         (`id`, `zaincash_wallet`, `zaincash_label`, `qicard_wallet`, `qicard_label`, `fib_wallet`, `fib_label`, `default_currency`, `instructions`, `updated_by`, `updated_at`)
+         VALUES ("default", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           zaincash_wallet = VALUES(zaincash_wallet),
+           zaincash_label = VALUES(zaincash_label),
+           qicard_wallet = VALUES(qicard_wallet),
+           qicard_label = VALUES(qicard_label),
+           fib_wallet = VALUES(fib_wallet),
+           fib_label = VALUES(fib_label),
+           default_currency = VALUES(default_currency),
+           instructions = VALUES(instructions),
+           updated_by = VALUES(updated_by),
+           updated_at = VALUES(updated_at)'
+    );
+    $upsert->execute([
+        $cfg['zaincash_wallet'],
+        $cfg['zaincash_label'],
+        $cfg['qicard_wallet'],
+        $cfg['qicard_label'],
+        $cfg['fib_wallet'],
+        $cfg['fib_label'],
+        $cfg['default_currency'],
+        $cfg['instructions'],
+        $actor,
+        $now,
+    ]);
+    write_audit_log(
+        $actor,
+        'clinic_wallets_updated',
+        'clinic_wallets',
+        'default',
+        'Full Remove Billing',
+        [
+            'has_zaincash' => $cfg['zaincash_wallet'] !== '',
+            'has_qicard' => $cfg['qicard_wallet'] !== '',
+            'has_fib' => $cfg['fib_wallet'] !== '',
+        ],
+        ['actor_role' => $accRole, 'category' => 'payment_billing', 'severity' => 'warning']
+    );
+    json_response(['ok' => true, 'wallets' => fetch_clinic_wallets($pdo)]);
+}
+
 if (in_array($action, ['case_note', 'case_reply', 'case_status'], true)) {
     $target = fetch_case_by_id($id, false);
     if (!$target) {
@@ -692,6 +791,14 @@ if (in_array($action, ['case_note', 'case_reply', 'case_status'], true)) {
     } else {
         $prevStatus = (string) $target['status'];
         $status = trim((string) ($body['status'] ?? 'reviewing')) ?: 'reviewing';
+        $gate = check_staff_processing_payment_gate($pdo, $target, $status, 'status');
+        if (empty($gate['allowed'])) {
+            json_response([
+                'error' => $gate['error'] ?? 'Client invoice payment is required before staff can process this case.',
+                'code' => $gate['code'] ?? 'PAYMENT_REQUIRED',
+                'invoice_number' => $gate['invoiceNumber'] ?? null,
+            ], 409);
+        }
         $updCase = $pdo->prepare('UPDATE cases SET status = ? WHERE id = ?');
         $updCase->execute([$status, $id]);
         $summary = $msg !== '' ? $msg : 'Central Admin updated case status to ' . str_replace('_', ' ', $status) . '.';
@@ -1120,6 +1227,9 @@ if ($action === 'set_role') {
 
 if ($action === 'suspend_role') {
     $email = strtolower(trim((string) ($body['email'] ?? '')));
+    if (function_exists('is_core_admin_email') && is_core_admin_email($email)) {
+        json_response(['error' => 'Protected Core Admin role cannot be suspended.'], 400);
+    }
     $stmt = $pdo->prepare('SELECT id, role, status FROM platform_roles WHERE LOWER(email) = ? LIMIT 1');
     $stmt->execute([$email]);
     $existing = $stmt->fetch();

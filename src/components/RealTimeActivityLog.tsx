@@ -46,8 +46,8 @@ const CATEGORY_TEXT_CLASS: Record<ActivityCategory, string> = {
   case_workflow: 'text-[#0B4EA2]',
   payment_billing: 'text-emerald-700',
   security_role: 'text-amber-700',
-  support_privacy: 'text-[#0B7285]',
-  system_modification: 'text-[#07142B]',
+  support_privacy: 'text-[#0E7490]',
+  system_modification: 'text-[#081121]',
 };
 
 function formatRelativeTime(iso: string, lang: LangCode): string {
@@ -260,14 +260,14 @@ export function RealTimeActivityLog({
     <section
       data-testid="realtime-activity-log"
       aria-label={logCopy.title}
-      className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden"
+      className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden"
     >
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-[#0B4EA2]" />
-            <h2 className="font-display text-base font-bold text-[#07142B]">{logCopy.title}</h2>
+            <h2 className="font-display text-base font-bold text-[#081121]">{logCopy.title}</h2>
           </div>
 
           <div
@@ -313,7 +313,7 @@ export function RealTimeActivityLog({
             className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
               paused
                 ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                : 'border-slate-200/90 bg-[#F8FAFC] text-[#07142B] hover:border-slate-300 hover:bg-[#F1F5F9]'
+                : 'border-slate-200/90 bg-[#F7F9FC] text-[#081121] hover:border-slate-300 hover:bg-[#F1F5F9]'
             }`}
           >
             {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
@@ -331,7 +331,7 @@ export function RealTimeActivityLog({
               type="button"
               onClick={exportCsv}
               disabled={filteredEvents.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#07142B] hover:border-slate-300 hover:bg-[#F1F5F9] disabled:opacity-40 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-3 py-1.5 text-xs font-medium text-[#081121] hover:border-slate-300 hover:bg-[#F1F5F9] disabled:opacity-40 cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               <span>{t.common.exportCsv}</span>
@@ -352,7 +352,7 @@ export function RealTimeActivityLog({
       </div>
 
       {/* Category Filters & Search */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-[#F8FAFC] px-5 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-[#F7F9FC] px-5 py-3">
         <div
           className="flex flex-wrap items-center gap-1.5"
           role="tablist"
@@ -371,8 +371,8 @@ export function RealTimeActivityLog({
                 onClick={() => setCategory(catId)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
                   active
-                    ? 'bg-[#07142B] text-white font-semibold shadow-2xs'
-                    : 'border border-transparent text-slate-600 hover:bg-white hover:text-[#07142B]'
+                    ? 'bg-[#081121] text-white font-semibold shadow-2xs'
+                    : 'border border-transparent text-slate-600 hover:bg-white hover:text-[#081121]'
                 }`}
               >
                 <span>{t.activityCategories[catId]}</span>
@@ -396,7 +396,7 @@ export function RealTimeActivityLog({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={logCopy.searchPlaceholder}
-            className="w-full rounded-lg border border-slate-200/90 bg-white py-1.5 ps-9 pe-3 text-xs text-[#07142B] placeholder:text-slate-400 outline-none focus:border-[#0B4EA2]"
+            className="w-full rounded-lg border border-slate-200/90 bg-white py-1.5 ps-9 pe-3 text-xs text-[#081121] placeholder:text-slate-400 outline-none focus:border-[#0B4EA2]"
           />
         </div>
       </div>
@@ -405,7 +405,7 @@ export function RealTimeActivityLog({
       <div className="overflow-x-auto">
         <table className="w-full text-start text-xs">
           <thead>
-            <tr className="border-b border-slate-200/90 bg-[#F8FAFC] text-xs font-semibold text-slate-500">
+            <tr className="border-b border-slate-200/90 bg-[#F7F9FC] text-xs font-semibold text-slate-500">
               <th className="w-8 px-3 py-3" aria-label={t.common.search} />
               <th className="px-4 py-3 text-start">{logCopy.cols.time}</th>
               <th className="px-4 py-3 text-start">{logCopy.cols.area}</th>
@@ -489,7 +489,7 @@ function FragmentRow({ ev, tone, lang, isExpanded, isFresh, onToggle }: Fragment
         data-action={ev.action}
         onClick={onToggle}
         className={`transition-colors cursor-pointer ${
-          isFresh ? 'bg-[#EFF6FF]' : 'hover:bg-[#F8FAFC]'
+          isFresh ? 'bg-[#EFF6FF]' : 'hover:bg-[#F7F9FC]'
         }`}
       >
         <td className="px-3 py-3 text-slate-400">
@@ -510,7 +510,7 @@ function FragmentRow({ ev, tone, lang, isExpanded, isFresh, onToggle }: Fragment
           {tone.label}
         </td>
         <td className="px-4 py-3 max-w-[260px]">
-          <div className="font-medium text-[#07142B] truncate">{summaryLabel}</div>
+          <div className="font-medium text-[#081121] truncate">{summaryLabel}</div>
           <div
             className="font-mono text-[10px] text-slate-500 truncate"
             dir="ltr"
@@ -541,24 +541,24 @@ function FragmentRow({ ev, tone, lang, isExpanded, isFresh, onToggle }: Fragment
         </td>
       </tr>
       {isExpanded && (
-        <tr data-testid={`activity-detail-${ev.id}`} className="bg-[#F8FAFC]">
+        <tr data-testid={`activity-detail-${ev.id}`} className="bg-[#F7F9FC]">
           <td colSpan={7} className="px-6 py-4">
             <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 text-xs text-slate-700 pb-3 border-b border-slate-200/80">
               <div>
                 <div className="text-[11px] font-medium text-slate-500">{detailsCopy.eventId}</div>
-                <div className="mt-0.5 font-mono text-[11px] text-[#07142B] break-all" dir="ltr">
+                <div className="mt-0.5 font-mono text-[11px] text-[#081121] break-all" dir="ltr">
                   {ev.id}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] font-medium text-slate-500">{detailsCopy.timestamp}</div>
-                <div className="mt-0.5 font-mono text-[11px] text-[#07142B] tabular-nums" dir="ltr">
+                <div className="mt-0.5 font-mono text-[11px] text-[#081121] tabular-nums" dir="ltr">
                   {ev.created_at}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] font-medium text-slate-500">{detailsCopy.actor}</div>
-                <div className="mt-0.5 font-mono text-[11px] text-[#07142B] break-all" dir="ltr">
+                <div className="mt-0.5 font-mono text-[11px] text-[#081121] break-all" dir="ltr">
                   {ev.actor}{ev.actor_role ? ` (${ev.actor_role})` : ''}
                 </div>
               </div>
@@ -587,7 +587,7 @@ function FragmentRow({ ev, tone, lang, isExpanded, isFresh, onToggle }: Fragment
                   </div>
                   <div>
                     <div className="text-[11px] font-medium text-slate-500">Source IP</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-[#07142B]" dir="ltr">
+                    <div className="mt-0.5 font-mono text-[11px] text-[#081121]" dir="ltr">
                       {ev.ip_address || '—'}
                     </div>
                   </div>

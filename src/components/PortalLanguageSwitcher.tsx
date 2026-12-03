@@ -26,10 +26,10 @@ export function PortalLanguageSwitcher({
 
   return (
     <div
-      className={`inline-flex h-9 items-center rounded-lg border p-0.5 shrink-0 ${
+      className={`inline-flex h-8.5 items-center rounded-lg border p-0.5 shrink-0 ${
         isDark
           ? 'border-white/15 bg-white/[0.06]'
-          : 'border-slate-200/90 bg-slate-100/80'
+          : 'border-slate-200/90 bg-[#EEF2F7]/85'
       }`}
       role="group"
       aria-label={ariaLabel}
@@ -45,14 +45,14 @@ export function PortalLanguageSwitcher({
             aria-pressed={active}
             data-testid={`lang-btn-${item.code}`}
             onClick={() => handleSelect?.(item.code)}
-            className={`inline-flex h-full items-center justify-center rounded-md px-2.5 text-[11px] font-semibold transition whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0B4EA2] ${
+            className={`inline-flex h-full items-center justify-center rounded-md px-2.5 text-xs font-semibold transition whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0B4EA2] ${
               active
                 ? isDark
-                  ? 'bg-white text-[#07142B] shadow-xs'
-                  : 'bg-white text-[#07142B] shadow-xs ring-1 ring-slate-200/90'
+                  ? 'bg-white text-[#081121] shadow-xs'
+                  : 'bg-white text-[#081121] shadow-xs ring-1 ring-slate-200/80'
                 : isDark
                   ? 'text-slate-300 hover:text-white'
-                  : 'text-slate-500 hover:text-[#07142B]'
+                  : 'text-slate-600 hover:text-[#081121]'
             }`}
           >
             {item.label}

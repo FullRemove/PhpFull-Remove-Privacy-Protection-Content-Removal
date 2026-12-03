@@ -53,11 +53,22 @@ $up = $pdo->prepare(
 $up->execute([$email, $code, $expiresAt]);
 
 $smtpActive = is_smtp_configured();
+$smtpSent = false;
 if ($smtpActive) {
     try {
         send_otp_email_if_configured($email, $code);
+        $smtpSent = true;
     } catch (Throwable $e) {
         error_log('SMTP email send failed: ' . $e->getMessage());
+    }
+}
+
+$allowDevLoginCode = (bool) cfg('ALLOW_DEV_LOGIN_CODE', true);
+$isProdEnv = is_production_host();
+
+if ($smtpActive && !$smtpSent) {
+    $canFallbackToPreview = $allowDevLoginCode && !$isProdEnv;
+    if (!$canFallbackToPreview) {
         write_audit_log(
             $email,
             'otp_delivery_failed',
@@ -70,11 +81,28 @@ if ($smtpActive) {
         json_response([
             'ok' => false,
             'error' => 'Unable to send verification email. Please verify your SMTP configuration.',
-        ], 502);
+        ], 503);
     }
+
+    write_audit_log(
+        $email,
+        'otp_delivery_fallback',
+        'auth',
+        $email,
+        get_customer_workspace_name($email),
+        ['delivery' => 'preview', 'fallback_used' => true],
+        ['outcome' => 'success', 'severity' => 'warning']
+    );
+    json_response([
+        'ok' => true,
+        'email' => $email,
+        'delivery' => 'preview',
+        'email_fallback' => true,
+        'dev_code' => $code,
+    ]);
 }
 
-$allowDevCode = !$smtpActive && (bool) cfg('ALLOW_DEV_LOGIN_CODE', true);
+$allowDevCode = !$smtpActive && $allowDevLoginCode;
 write_audit_log(
     $email,
     'otp_login_requested',
@@ -93,3 +121,4 @@ if ($allowDevCode) {
     $response['dev_code'] = $code;
 }
 json_response($response);
+

@@ -48,10 +48,17 @@ $ins->execute([
 $upd = $pdo->prepare('UPDATE invoices SET status = "paid" WHERE id = ?');
 $upd->execute([$invoice['id']]);
 
+record_case_payment_unlock_activity(
+    $pdo,
+    (string) ($invoice['case_id'] ?? ''),
+    "Invoice {$invoice['invoice_number']} paid by card ({$txRef}) — case unlocked for staff processing.",
+    $now
+);
+
 add_notification(
     $user['email'],
     'Instant payment settled for ' . $invoice['invoice_number'],
-    "Online card payment ({$txRef}) approved for \${$invoice['amount_usd']}. Your case is prioritized for platform submission."
+    "Online card payment ({$txRef}) approved for \${$invoice['amount_usd']}. Your case is unlocked for staff processing."
 );
 record_audit(
     $user['email'],

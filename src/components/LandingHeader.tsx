@@ -22,7 +22,7 @@ export function LandingHeader({
   const copy = SITE_TRANSLATIONS[lang];
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12);
+    const onScroll = () => setScrolled(window.scrollY > 10);
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -44,12 +44,12 @@ export function LandingHeader({
 
   return (
     <header
-      className={`sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md transition-shadow duration-200 ${
-        scrolled ? 'shadow-[0_10px_30px_-20px_rgba(7,20,43,0.22)]' : ''
+      className={`sticky top-0 z-40 border-b border-slate-200/80 bg-white/92 backdrop-blur-md transition-shadow duration-200 ${
+        scrolled ? 'shadow-[0_12px_28px_-22px_rgba(8,17,33,0.22)]' : ''
       }`}
     >
-      <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-6 px-5 py-2.5 sm:px-8">
-        {/* Zone 1: Official Full Remove Brand Lockup */}
+      <div className="mx-auto flex h-16 max-w-[1260px] items-center justify-between gap-5 px-5 sm:px-8">
+        {/* Zone 1: Brand Lockup */}
         <a
           href="/"
           onClick={(e) => {
@@ -62,7 +62,7 @@ export function LandingHeader({
           <BrandLogoMark size="md" tone="light" />
         </a>
 
-        {/* Zone 2: Clean Single-Line Typography Nav Links */}
+        {/* Zone 2: Clean Single-Line Navigation */}
         <nav className="hidden items-center gap-7 lg:flex" aria-label="Primary navigation">
           {[
             { href: '#services', label: copy.nav.services },
@@ -74,7 +74,7 @@ export function LandingHeader({
               key={item.href}
               type="button"
               onClick={() => handleAnchor(item.href)}
-              className="shrink-0 whitespace-nowrap text-sm font-medium text-slate-600 underline-offset-8 decoration-[#0B7285] transition-colors duration-150 hover:text-[#07142B] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B4EA2] cursor-pointer"
+              className="shrink-0 whitespace-nowrap text-sm font-medium text-slate-600 transition-colors duration-150 hover:text-[#081121] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B4EA2] cursor-pointer"
             >
               {item.label}
             </button>
@@ -82,16 +82,16 @@ export function LandingHeader({
           <button
             type="button"
             onClick={() => onNavigate('/verify')}
-            className="shrink-0 whitespace-nowrap text-sm font-medium text-slate-600 underline-offset-8 decoration-[#0B7285] transition-colors duration-150 hover:text-[#07142B] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B4EA2] cursor-pointer"
+            className="shrink-0 whitespace-nowrap text-sm font-medium text-slate-600 transition-colors duration-150 hover:text-[#0B4EA2] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0B4EA2] cursor-pointer"
           >
             {copy.footer.verifyLink}
           </button>
         </nav>
 
-        {/* Zone 3: Language Links + Primary CTA */}
-        <div className="flex shrink-0 items-center gap-3.5">
+        {/* Zone 3: Language Selector + Action */}
+        <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
           <div
-            className="hidden sm:inline-flex h-9 items-center gap-0.5 rounded-lg border border-slate-200/90 bg-slate-100/80 p-0.5"
+            className="hidden sm:inline-flex h-8.5 items-center gap-0.5 rounded-lg border border-slate-200/90 bg-[#EEF2F7]/85 p-0.5"
             role="group"
             aria-label="Language switcher"
           >
@@ -101,10 +101,10 @@ export function LandingHeader({
                 type="button"
                 data-testid={`header-lang-${code}`}
                 onClick={() => onChangeLang(code)}
-                className={`inline-flex h-full items-center justify-center px-2.5 text-[11px] font-semibold uppercase tracking-wide transition-colors rounded-md cursor-pointer ${
+                className={`inline-flex h-full items-center justify-center px-2.5 text-xs font-semibold transition-colors rounded-md cursor-pointer ${
                   lang === code
-                    ? 'bg-[#07142B] text-white shadow-xs'
-                    : 'text-slate-500 hover:text-[#07142B]'
+                    ? 'bg-white text-[#081121] shadow-xs ring-1 ring-slate-200/80'
+                    : 'text-slate-600 hover:text-[#081121]'
                 }`}
               >
                 {code.toUpperCase()}
@@ -117,7 +117,7 @@ export function LandingHeader({
           <button
             type="button"
             onClick={() => onNavigate('/login')}
-            className="hidden sm:inline-flex h-9 shrink-0 whitespace-nowrap items-center justify-center rounded-lg bg-[#07142B] px-4 text-sm font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[#0E2448] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B4EA2] cursor-pointer"
+            className="hidden sm:inline-flex h-9 shrink-0 whitespace-nowrap items-center justify-center rounded-lg bg-[#081121] px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#0B4EA2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B4EA2] cursor-pointer"
           >
             {copy.nav.getStarted}
           </button>
@@ -125,7 +125,7 @@ export function LandingHeader({
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200/90 text-[#07142B] hover:bg-slate-100 lg:hidden cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200/90 text-[#081121] hover:bg-slate-100 lg:hidden cursor-pointer"
             aria-label="Toggle navigation menu"
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
@@ -146,7 +146,7 @@ export function LandingHeader({
                 key={item.href}
                 type="button"
                 onClick={() => handleAnchor(item.href)}
-                className="rounded-lg px-3 py-2.5 text-start text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-[#07142B] cursor-pointer"
+                className="rounded-lg px-3 py-2.5 text-start text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-[#081121] cursor-pointer"
               >
                 {item.label}
               </button>
@@ -157,20 +157,21 @@ export function LandingHeader({
                 setMobileOpen(false);
                 onNavigate('/verify');
               }}
-              className="rounded-lg px-3 py-2.5 text-start text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-[#07142B] cursor-pointer"
+              className="rounded-lg px-3 py-2.5 text-start text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-[#081121] cursor-pointer"
             >
               {copy.footer.verifyLink}
             </button>
 
             <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-200 pt-3">
-              <div className="inline-flex items-center gap-1">
+              <div className="inline-flex items-center gap-1 rounded-lg bg-[#EEF2F7] p-0.5">
                 {(['en', 'ar', 'ku'] as LangCode[]).map((code) => (
                   <button
                     key={code}
                     type="button"
+                    data-testid={`mobile-header-lang-${code}`}
                     onClick={() => onChangeLang(code)}
-                    className={`px-2.5 py-1 text-xs font-semibold uppercase rounded-md cursor-pointer ${
-                      lang === code ? 'bg-[#07142B] text-white' : 'text-slate-500'
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                      lang === code ? 'bg-white text-[#081121] shadow-xs' : 'text-slate-600'
                     }`}
                   >
                     {code.toUpperCase()}
@@ -185,7 +186,7 @@ export function LandingHeader({
                     setMobileOpen(false);
                     onNavigate('/login');
                   }}
-                  className="rounded-lg bg-[#07142B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0E2448] cursor-pointer"
+                  className="rounded-lg bg-[#081121] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4EA2] cursor-pointer"
                 >
                   {copy.nav.getStarted}
                 </button>

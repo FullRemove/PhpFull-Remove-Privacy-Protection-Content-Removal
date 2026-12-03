@@ -688,7 +688,7 @@ export const SITE_TRANSLATIONS: Record<LangCode, SiteCopy> = {
       },
       tracker: {
         heading: 'Check an earlier inquiry',
-        placeholder: 'Tracking code (e.g. INQ-SEED-1)',
+        placeholder: 'Tracking code (e.g. INQ-A1B2C3D4)',
         button: 'Check status',
         checking: 'Checking…',
         notFound: 'No inquiry found with that tracking code.',
@@ -1214,7 +1214,7 @@ export const SITE_TRANSLATIONS: Record<LangCode, SiteCopy> = {
       },
       tracker: {
         heading: 'متابعة رسالة سابقة',
-        placeholder: 'رمز المتابعة (مثال: INQ-SEED-1)',
+        placeholder: 'رمز المتابعة (مثال: INQ-A1B2C3D4)',
         button: 'تحقق من الحالة',
         checking: 'جارٍ التحقق…',
         notFound: 'لم نعثر على رسالة بهذا الرمز.',
@@ -1740,7 +1740,7 @@ export const SITE_TRANSLATIONS: Record<LangCode, SiteCopy> = {
       },
       tracker: {
         heading: 'پشکنینی نامەیەکی پێشوو',
-        placeholder: 'کۆدی بەدواداچوون (وەک: INQ-SEED-1)',
+        placeholder: 'کۆدی بەدواداچوون (وەک: INQ-A1B2C3D4)',
         button: 'پشکنین',
         checking: 'دەپشکنرێت…',
         notFound: 'هیچ نامەیەک بەم کۆدە نەدۆزرایەوە.',

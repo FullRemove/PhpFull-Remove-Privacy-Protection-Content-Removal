@@ -76,18 +76,27 @@ test('php-backend files and built dist/ satisfy Hostinger MySQL utf8mb4, PHP 8.0
     true,
     'api/system/health.php must emit non-cacheable status, time, and session checks'
   );
+  assert.equal(
+    fs.existsSync(path.join(phpBackendDir, 'api/auth/demo.php')),
+    false,
+    'api/auth/demo.php must be deleted completely'
+  );
   const phpConfigLocalExample = fs.readFileSync(
     path.join(phpBackendDir, 'config.local.php.example'),
     'utf8'
   );
   assert.equal(
-    phpConfigLocalExample.includes("'ALLOW_DEMO_LOGIN' => false") &&
+    !phpConfigLocalExample.includes('ALLOW_DEMO_LOGIN') &&
+      !phpConfig.includes('ALLOW_DEMO_LOGIN') &&
+      !phpSchemaSql.includes('sara@example.com') &&
+      !phpSchemaSql.includes('ops@fremove.com') &&
+      phpSchemaSql.includes('fullremove2026@gmail.com') &&
       phpConfigLocalExample.includes("'ALLOW_DEV_LOGIN_CODE' => false") &&
       phpConfigLocalExample.includes("'SMTP_HOST' => 'smtp.hostinger.com'") &&
       phpConfigLocalExample.includes("'SMTP_PORT' => 465") &&
       phpConfigLocalExample.includes("'CRON_SECRET' => ''"),
     true,
-    'config.local.php.example must disable demo/dev login shortcuts and preconfigure Hostinger SMTP'
+    'php-backend must exclude demo shortcuts/seed accounts, keep fullremove2026@gmail.com Core Admin, and preconfigure Hostinger SMTP'
   );
   const phpAuthVerify = fs.readFileSync(path.join(phpBackendDir, 'api/auth/verify.php'), 'utf8');
   assert.equal(

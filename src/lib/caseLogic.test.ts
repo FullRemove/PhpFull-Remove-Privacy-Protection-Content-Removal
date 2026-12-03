@@ -16,6 +16,7 @@ import {
   buildThirtyDayAuditSeries,
   canCustomerRequestRecheck,
   CASE_SCENARIO_TEMPLATES,
+  checkStaffProcessingPaymentGate,
   classifyAuditCategory,
   classifyCaseTransitionAlert,
   classifyHttpCheckResult,
@@ -36,6 +37,7 @@ import {
   DEFAULT_PENDING_THRESHOLDS,
   deriveDefaultEvidenceTitle,
   evaluateCaseReadiness,
+  evaluateCaseWorkflowPipeline,
   filterActivityEvents,
   filterAndSortCases,
   filterAndSortInvoices,
@@ -56,6 +58,7 @@ import {
   isCaseRemovedTransition,
   isPublicHttpUrlSafe,
   isReappearedSweepFinding,
+  resolveServicePackageForCase,
   MAX_EVIDENCE_FILE_BYTES,
   MAX_KYC_FILE_BYTES,
   mergeActivityEventsIdempotent,
@@ -76,6 +79,15 @@ import {
   validateInquiryInput,
   validateKycUploadFile,
   validateRecheckRequestInput,
+  CORE_ADMIN_EMAILS,
+  evaluateOtpStartDelivery,
+  isCoreAdminEmail,
+  isPlaceholderConfigValue,
+  parseApiJsonResponse,
+  resolveDefaultAccountRoleForEmail,
+  resolvePostLoginRoute,
+  resolveSmtpTransportPlan,
+  sanitizeConfigValue,
   type AuditEventRecord,
   type InvoiceRecord,
   type ProtectionCase,
@@ -2109,11 +2121,10 @@ test('evaluateOtpVerificationAttempt tracks failed attempts and invalidates OTP 
   );
 });
 
-test('evaluateSecurityPosture flags active demo login in production and clears when hardened', () => {
+test('evaluateSecurityPosture flags dev code preview in production and clears when hardened', () => {
   const unhardenedProd = evaluateSecurityPosture({
     runtime: 'php-mysql',
     isProductionEnv: true,
-    demoLoginEnabled: true,
     devLoginCodeEnabled: true,
     smtpConfigured: false,
     cronSecretConfigured: false,
@@ -2122,7 +2133,6 @@ test('evaluateSecurityPosture flags active demo login in production and clears w
   assert.equal(unhardenedProd.needs_attention, true);
   assert.equal(unhardenedProd.critical_production_warning, true);
   assert.deepEqual(unhardenedProd.alerts, [
-    'demo_login_active',
     'dev_login_code_active',
     'smtp_unconfigured',
     'cron_secret_missing',
@@ -2131,7 +2141,6 @@ test('evaluateSecurityPosture flags active demo login in production and clears w
   const hardenedProd = evaluateSecurityPosture({
     runtime: 'php-mysql',
     isProductionEnv: true,
-    demoLoginEnabled: false,
     devLoginCodeEnabled: false,
     smtpConfigured: true,
     cronSecretConfigured: true,
@@ -2249,4 +2258,180 @@ test('isProtectedPortalPath and evaluateHealthPollResult accurately detect conne
     }
   );
 });
+
+test('resolveServicePackageForCase, evaluateCaseWorkflowPipeline, checkStaffProcessingPaymentGate, and finish_process enforce submit -> pay -> process -> finish workflow', () => {
+  // 1. Auto-resolving package from complaint type or explicit selection
+  assert.equal(resolveServicePackageForCase(undefined, 'deepfake').code, 'deepfake_video');
+  assert.equal(resolveServicePackageForCase(undefined, 'impersonation').code, 'impostor_account');
+  assert.equal(resolveServicePackageForCase('fake_website', 'impersonation').code, 'fake_website');
+
+  // 2. Unpaid submitted case -> step 2 active, step 3 locked, staff processing blocked
+  const unpaidCase = {
+    id: 'case-wf-1',
+    case_number: 'FR-2026-2001',
+    status: 'submitted' as const,
+    service_code: 'fake_website',
+  };
+  const unpaidInvoice = [
+    {
+      id: 'inv-wf-1',
+      invoice_number: 'INV-2026-2001',
+      case_id: 'case-wf-1',
+      service_code: 'fake_website',
+      service_name: 'Fake Website & Brand Impersonation Removal',
+      amount_usd: 1500,
+      status: 'unpaid' as const,
+      created_at: '2026-12-01T00:00:00.000Z',
+    },
+  ];
+  const unpaidPipeline = evaluateCaseWorkflowPipeline(unpaidCase, unpaidInvoice, []);
+  assert.equal(unpaidPipeline.paymentCleared, false);
+  assert.equal(unpaidPipeline.activeStep, 2);
+  assert.equal(unpaidPipeline.stages[0].state, 'completed');
+  assert.equal(unpaidPipeline.stages[1].state, 'current');
+  assert.equal(unpaidPipeline.stages[2].state, 'locked');
+  assert.equal(unpaidPipeline.stages[3].state, 'upcoming');
+
+  const gateBlocked = checkStaffProcessingPaymentGate(unpaidCase, 'start_review', unpaidInvoice, [], 'action');
+  assert.equal(gateBlocked.allowed, false);
+  assert.equal(gateBlocked.code, 'PAYMENT_REQUIRED');
+  assert.match(gateBlocked.error || '', /INV-2026-2001/);
+
+  // Non-processing actions (assign, request_information, reject) stay permitted while unpaid
+  assert.equal(checkStaffProcessingPaymentGate(unpaidCase, 'assign', unpaidInvoice, [], 'action').allowed, true);
+  assert.equal(checkStaffProcessingPaymentGate(unpaidCase, 'reject', unpaidInvoice, [], 'action').allowed, true);
+
+  // 3. Paid / approved deposit unlocks staff processing
+  const paidInvoice = [{ ...unpaidInvoice[0], status: 'paid' as const }];
+  const paidPayments = [{ invoice_id: 'inv-wf-1', amount_usd: 1500, status: 'approved' as const }];
+  const readyPipeline = evaluateCaseWorkflowPipeline(unpaidCase, paidInvoice, paidPayments);
+  assert.equal(readyPipeline.paymentCleared, true);
+  assert.equal(readyPipeline.activeStep, 3);
+  assert.equal(readyPipeline.stages[1].state, 'completed');
+  assert.equal(readyPipeline.stages[2].state, 'ready');
+  assert.equal(checkStaffProcessingPaymentGate(unpaidCase, 'start_review', paidInvoice, paidPayments, 'action').allowed, true);
+
+  // 4. Processing -> finish_process transitions cleanly to resolved (step 4)
+  assert.equal(applyCaseTransition('reviewing', 'finish_process'), 'resolved');
+  assert.equal(applyCaseTransition('approved', 'finish_process'), 'resolved');
+  assert.equal(applyCaseTransition('submitted_to_platform', 'finish_process'), 'resolved');
+  assert.equal(applyCaseTransition('action_taken', 'finish_process'), 'resolved');
+  assert.equal(applyCaseTransition('submitted', 'finish_process'), null);
+
+  const finishedPipeline = evaluateCaseWorkflowPipeline(
+    { ...unpaidCase, status: 'resolved' },
+    paidInvoice,
+    paidPayments
+  );
+  assert.equal(finishedPipeline.isFinished, true);
+  assert.equal(finishedPipeline.activeStep, 4);
+  assert.equal(finishedPipeline.stages[2].state, 'completed');
+  assert.equal(finishedPipeline.stages[3].state, 'completed');
+});
+
+test('sanitizeConfigValue, resolveSmtpTransportPlan, evaluateOtpStartDelivery, and parseApiJsonResponse handle SMTP/proxy failures safely', () => {
+  // 1. Placeholder config sanitization
+  assert.equal(isPlaceholderConfigValue(''), true);
+  assert.equal(isPlaceholderConfigValue('Secret value'), true);
+  assert.equal(isPlaceholderConfigValue('my_smtp_host'), true);
+  assert.equal(isPlaceholderConfigValue('<SMTP_HOST>'), true);
+  assert.equal(isPlaceholderConfigValue('smtp.example.com'), true);
+  assert.equal(isPlaceholderConfigValue('smtp.gmail.com'), false);
+  assert.equal(sanitizeConfigValue('Secret value'), '');
+  assert.equal(sanitizeConfigValue('  smtp.gmail.com  '), 'smtp.gmail.com');
+
+  // 2. SMTP transport plan handles 465->587 fallback and forces STARTTLS (secure:false) on 587
+  assert.deepEqual(resolveSmtpTransportPlan({ port: 465, secure: 'true' }), [
+    { port: 465, secure: true },
+    { port: 587, secure: false },
+  ]);
+  assert.deepEqual(resolveSmtpTransportPlan({ port: 587, secure: 'true' }), [
+    { port: 587, secure: false },
+  ]);
+
+  // 3. OTP delivery evaluation respects strict production lockdown vs local preview fallback
+  assert.deepEqual(
+    evaluateOtpStartDelivery({
+      smtpConfigured: true,
+      smtpSent: true,
+      allowDevLoginCode: false,
+      isProductionEnv: true,
+    }),
+    {
+      httpStatus: 200,
+      ok: true,
+      delivery: 'email',
+      exposeDevCode: false,
+      fallbackUsed: false,
+      auditAction: 'otp_login_requested',
+    }
+  );
+
+  // Non-production dev mode falls back to on-screen one-time code when SMTP fails
+  const previewFallback = evaluateOtpStartDelivery({
+    smtpConfigured: true,
+    smtpSent: false,
+    allowDevLoginCode: true,
+    isProductionEnv: false,
+  });
+  assert.equal(previewFallback.httpStatus, 200);
+  assert.equal(previewFallback.ok, true);
+  assert.equal(previewFallback.delivery, 'preview');
+  assert.equal(previewFallback.exposeDevCode, true);
+  assert.equal(previewFallback.fallbackUsed, true);
+  assert.equal(previewFallback.auditAction, 'otp_delivery_fallback');
+
+  // Production with ALLOW_DEV_LOGIN_CODE=false never exposes dev_code and returns 503 (never 502)
+  const lockedFailure = evaluateOtpStartDelivery({
+    smtpConfigured: true,
+    smtpSent: false,
+    allowDevLoginCode: false,
+    isProductionEnv: true,
+  });
+  assert.equal(lockedFailure.httpStatus, 503);
+  assert.equal(lockedFailure.ok, false);
+  assert.equal(lockedFailure.exposeDevCode, false);
+  assert.equal(lockedFailure.auditAction, 'otp_delivery_failed');
+
+  // 4. Safe JSON response parsing handles proxy HTML pages cleanly
+  const htmlProxyRes = parseApiJsonResponse(
+    '<html><body>502 Bad Gateway</body></html>',
+    502,
+    'Could not send login code.'
+  );
+  assert.equal(htmlProxyRes.parsed, false);
+  assert.equal(htmlProxyRes.data, null);
+  assert.equal(htmlProxyRes.errorMessage, 'Could not send login code. (HTTP 502)');
+
+  const jsonErrorRes = parseApiJsonResponse<{ ok: boolean; error: string }>(
+    '{"ok":false,"error":"Account suspended."}',
+    403,
+    'Could not send login code.'
+  );
+  assert.equal(jsonErrorRes.parsed, true);
+  assert.equal(jsonErrorRes.data?.error, 'Account suspended.');
+  assert.equal(jsonErrorRes.errorMessage, 'Account suspended.');
+});
+
+test('isCoreAdminEmail, resolveDefaultAccountRoleForEmail, and resolvePostLoginRoute grant Core Admin access exclusively to fullremove2026@gmail.com', () => {
+  assert.equal(isCoreAdminEmail('fullremove2026@gmail.com'), true);
+  assert.equal(isCoreAdminEmail('  FullRemove2026@Gmail.com '), true);
+  assert.equal(isCoreAdminEmail('ops@fremove.com'), false);
+  assert.equal(isCoreAdminEmail('sara@example.com'), false);
+  assert.ok(CORE_ADMIN_EMAILS.includes('fullremove2026@gmail.com'));
+
+  assert.equal(resolveDefaultAccountRoleForEmail('fullremove2026@gmail.com'), 'owner');
+  assert.equal(resolveDefaultAccountRoleForEmail('fullremove2026@gmail.com', 'customer'), 'owner');
+  assert.equal(resolveDefaultAccountRoleForEmail('new.analyst@fremove.com'), 'admin');
+  assert.equal(resolveDefaultAccountRoleForEmail('amina@fremove.com', 'analyst'), 'analyst');
+  assert.equal(resolveDefaultAccountRoleForEmail('client@example.com'), 'customer');
+
+  assert.equal(resolvePostLoginRoute('owner'), '/platform-ops');
+  assert.equal(resolvePostLoginRoute('owner', '/staff'), '/staff');
+  assert.equal(resolvePostLoginRoute('analyst'), '/staff');
+  assert.equal(resolvePostLoginRoute('customer'), '/workspace');
+});
+
+
+
 

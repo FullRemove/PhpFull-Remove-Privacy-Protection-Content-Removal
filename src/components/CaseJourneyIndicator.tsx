@@ -92,7 +92,7 @@ export function CaseJourneyIndicator({
                 : step.state === 'attention'
                   ? 'text-amber-700 font-semibold'
                   : step.state === 'current'
-                    ? 'text-[#07142B] font-semibold'
+                    ? 'text-[#081121] font-semibold'
                     : 'text-slate-400';
             const milestoneCopy = t.journeyMilestones[step.id];
             return (
@@ -109,16 +109,16 @@ export function CaseJourneyIndicator({
   return (
     <div
       data-testid={`case-journey-timeline-${caseItem.case_number}`}
-      className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 sm:p-5 space-y-3.5"
+      className="rounded-xl border border-slate-200/90 bg-[#F7F9FC] p-4 sm:p-5 space-y-3.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-semibold text-[#07142B]">
+        <div className="text-xs font-semibold text-[#081121]">
           {t.workspace.tracker.journeyHeading}
         </div>
         <div className="flex items-center gap-2 text-xs">
           <span className={`font-semibold ${textClass}`}>{stageLabel}</span>
           <span className="text-slate-300">·</span>
-          <span className="font-mono tabular-nums font-semibold text-[#07142B]">
+          <span className="font-mono tabular-nums font-semibold text-[#081121]">
             {journey.progressPercent}%
           </span>
         </div>
@@ -186,7 +186,7 @@ export function CaseJourneyIndicator({
               <div className="min-w-0">
                 <div
                   className={`text-xs font-semibold truncate ${
-                    isCompleted || isCurrent || isAttention ? 'text-[#07142B]' : 'text-slate-400'
+                    isCompleted || isCurrent || isAttention ? 'text-[#081121]' : 'text-slate-400'
                   }`}
                 >
                   {milestoneCopy?.label || step.label}

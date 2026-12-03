@@ -408,10 +408,17 @@ function gammal_settle_invoice(
     $upd = $pdo->prepare('UPDATE invoices SET status = "paid" WHERE id = ?');
     $upd->execute([$invoiceRow['id']]);
 
+    record_case_payment_unlock_activity(
+        $pdo,
+        (string) ($invoiceRow['case_id'] ?? ''),
+        "Gammal Tech payment confirmed ({$txn}) for {$invoiceRow['invoice_number']} — case unlocked for staff processing.",
+        $now
+    );
+
     add_notification(
         (string) $invoiceRow['customer_email'],
         'Gammal Tech payment settled for ' . $invoiceRow['invoice_number'],
-        "Online payment ({$txn}) verified via Gammal Tech for \${$invoiceUsd}. Your case is prioritized for removal submission."
+        "Online payment ({$txn}) verified via Gammal Tech for \${$invoiceUsd}. Your case is unlocked for staff processing."
     );
 
     record_audit(

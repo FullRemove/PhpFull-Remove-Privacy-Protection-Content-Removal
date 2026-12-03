@@ -69,11 +69,11 @@ export function PWAInstallPrompt({ lang = 'en' }: PWAInstallPromptProps) {
       data-testid="pwa-custom-install-prompt"
       role="region"
       aria-label={copy.regionAria}
-      className="relative z-50 border-b border-[#0B4EA2]/35 bg-[#07142B] text-white no-print animate-[frFadeUp_180ms_cubic-bezier(0.16,1,0.3,1)]"
+      className="relative z-50 border-b border-white/10 bg-[#081121] text-white no-print animate-[frFadeUp_180ms_cubic-bezier(0.16,1,0.3,1)]"
     >
       <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-8">
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/15 bg-[#0C1F3D] shadow-xs">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/15 bg-[#0D192D]">
             <img
               src="/pwa-192x192.png"
               alt="Full Remove"
@@ -84,12 +84,12 @@ export function PWAInstallPrompt({ lang = 'en' }: PWAInstallPromptProps) {
           </div>
 
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
               <span className="font-display text-sm font-bold tracking-tight text-white">
                 {copy.title}
               </span>
-              <span className="inline-flex items-center gap-1 rounded-md border border-[#22D3EE]/30 bg-[#0B4EA2]/30 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#22D3EE]">
-                <ShieldCheck className="h-3 w-3" />
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#7DD3FC]">
+                <ShieldCheck className="h-3.5 w-3.5" />
                 <span>{copy.eyebrow}</span>
               </span>
             </div>
@@ -114,9 +114,9 @@ export function PWAInstallPrompt({ lang = 'en' }: PWAInstallPromptProps) {
             data-testid="pwa-custom-install-confirm"
             onClick={install}
             disabled={isInstalling}
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-[#0B4EA2] px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer"
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-[#0B4EA2] px-3.5 text-xs font-semibold text-white transition hover:bg-[#0E7490] disabled:opacity-60 cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5 text-[#22D3EE]" />
+            <Download className="h-3.5 w-3.5 text-[#7DD3FC]" />
             <span>{isInstalling ? copy.installingCta : copy.installCta}</span>
           </button>
 

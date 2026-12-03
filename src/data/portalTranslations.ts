@@ -66,6 +66,46 @@ export interface PortalCopy {
   };
   activityCategories: Record<ActivityCategory | 'all', string>;
   activityShortTone: Record<ActivityCategory, string>;
+  workflowPipeline: {
+    heading: string;
+    stages: {
+      submitted: string;
+      payment: string;
+      processing: string;
+      finished: string;
+    };
+    stageStates: {
+      submittedDone: string;
+      paymentPaid: string;
+      paymentDue: (amount: string) => string;
+      paymentPendingReview: string;
+      processingLocked: string;
+      processingReady: string;
+      processingActive: string;
+      processingDone: string;
+      processingRejected: string;
+      finishedDone: string;
+      finishedUpcoming: string;
+      finishedRejected: string;
+    };
+    packageFieldLabel: string;
+    packageFieldHint: string;
+    submitNextStepNote: string;
+    createdPayRedirect: (caseNum: string, invNum: string, amount: string) => string;
+    payInvoiceCta: (amount: string) => string;
+    payStepBannerTitle: (caseNum: string, invNum: string) => string;
+    payStepBannerBody: string;
+    staffPaymentCol: string;
+    staffPaymentPaid: string;
+    staffPaymentDue: string;
+    staffPaymentReview: string;
+    staffGateBlockedTitle: string;
+    staffGateBlockedPending: string;
+    staffGateBlockedUnpaid: (invNum: string) => string;
+    finishProcessBtn: string;
+    finishProcessHint: string;
+    adminStatusLockedNote: string;
+  };
   login: {
     backHome: string;
     portalTag: string;
@@ -86,17 +126,6 @@ export interface PortalCopy {
     networkErrorVerify: string;
     codeSendFailed: string;
     codeInvalid: string;
-    demoFailed: string;
-    demoNetworkError: string;
-    demoEyebrow: string;
-    demoTitle: string;
-    demoSubtitle: string;
-    demoCustomerTitle: string;
-    demoCustomerDesc: string;
-    demoStaffTitle: string;
-    demoStaffDesc: string;
-    demoAdminTitle: string;
-    demoAdminDesc: string;
     securityNote: string;
   };
   workspace: {
@@ -252,11 +281,16 @@ export interface PortalCopy {
       sortAmountHigh: string;
       sortAmountLow: string;
       sortStatus: string;
+      summaryTotalBilled: string;
+      summaryPaid: string;
+      summaryRemaining: string;
+      summaryPending: string;
       cols: {
         invoice: string;
         caseNum: string;
         service: string;
         amount: string;
+        balance: string;
         status: string;
         receipt: string;
       };
@@ -412,6 +446,7 @@ export interface PortalCopy {
     nav: {
       cases: string;
       inquiries: string;
+      billing: string;
       team: string;
     };
     kpis: {
@@ -419,6 +454,12 @@ export interface PortalCopy {
       open: string;
       waitingClient: string;
       resolved: string;
+    };
+    billingSummary: {
+      unpaidInvoices: string;
+      pendingQr: string;
+      settledQr: string;
+      configuredWallets: string;
     };
     filters: {
       searchPlaceholder: string;
@@ -572,13 +613,11 @@ export interface PortalCopy {
       advisorySubtitle: string;
       configHint: string;
       alerts: {
-        demo_login_active: string;
         dev_login_code_active: string;
         smtp_unconfigured: string;
         cron_secret_missing: string;
       };
       chips: {
-        demoActive: string;
         devCodeActive: string;
         smtpMissing: string;
         cronMissing: string;
@@ -598,6 +637,8 @@ export interface PortalCopy {
       webhookLabel: string;
       copyBtn: string;
       copiedBtn: string;
+      showDetailsBtn: string;
+      hideDetailsBtn: string;
       uploadHint: string;
       envHint: string;
     };
@@ -634,6 +675,14 @@ export interface PortalCopy {
       suspendBtn: string;
     };
     paymentsView: {
+      summaryCollected: string;
+      summaryPending: string;
+      summaryApprovedCount: string;
+      ledgerTitle: string;
+      searchPlaceholder: string;
+      allStatuses: string;
+      allMethods: string;
+      reviewedByPrefix: string;
       cols: {
         invoiceRef: string;
         client: string;
@@ -984,6 +1033,144 @@ export interface PortalCopy {
       stagedReady: string;
     };
   };
+  paymentsModule: {
+    paymentHistory: {
+      title: string;
+      subtitle: string;
+      refreshBtn: string;
+      searchPlaceholder: string;
+      allMethods: string;
+      allStatuses: string;
+      totalApproved: string;
+      totalPending: string;
+      countLabel: string;
+      emptyTitle: string;
+      emptySubtitle: string;
+      loadingError: string;
+      cols: {
+        date: string;
+        invoice: string;
+        method: string;
+        type: string;
+        reference: string;
+        amount: string;
+        status: string;
+      };
+      methodLabels: Record<string, string>;
+      typeLabels: Record<string, string>;
+      viewReceiptBtn: string;
+    };
+    payLinks: {
+      titleCustomer: string;
+      titleStaff: string;
+      subtitleCustomer: string;
+      subtitleStaff: string;
+      activeWalletsLabel: string;
+      zaincashTitle: string;
+      qicardTitle: string;
+      fibTitle: string;
+      copyWalletBtn: string;
+      copiedBtn: string;
+      createTitle: string;
+      invoiceLabel: string;
+      noUnpaidInvoices: string;
+      providerLabel: string;
+      typeLabel: string;
+      typeFull: string;
+      typeDeposit: string;
+      typeInstallment: string;
+      depositPercentLabel: string;
+      installmentNumberLabel: string;
+      installmentTotalLabel: string;
+      amountLabel: string;
+      remainingLabel: (amt: string) => string;
+      whatsappPhoneLabel: string;
+      whatsappPhonePlaceholder: string;
+      noteLabel: string;
+      notePlaceholder: string;
+      generateBtn: string;
+      generatingBtn: string;
+      generatedSuccess: (invNum: string) => string;
+      activeLinksTitle: string;
+      emptyLinks: string;
+      statusLabels: Record<string, string>;
+      copyPayLinkBtn: string;
+      openPayPageBtn: string;
+      sendWhatsAppBtn: string;
+      sendReminderBtn: string;
+      remindedCount: (n: number) => string;
+      cancelLinkBtn: string;
+      settledRefLabel: string;
+      cancelledToast: string;
+      missingWalletHint: string;
+      customerNotice: string;
+      submitTransferTitle: string;
+      txRefPlaceholder: string;
+      payerNamePlaceholder: string;
+      submitTransferBtn: string;
+      submittingTransferBtn: string;
+      settledSuccess: (invNum: string) => string;
+    };
+    walletSettings: {
+      title: string;
+      subtitle: string;
+      roleBadgeAdmin: string;
+      roleBadgeLocked: string;
+      lockedNotice: string;
+      zaincashWalletLabel: string;
+      zaincashWalletPlaceholder: string;
+      zaincashTitleLabel: string;
+      qicardWalletLabel: string;
+      qicardWalletPlaceholder: string;
+      qicardTitleLabel: string;
+      fibWalletLabel: string;
+      fibWalletPlaceholder: string;
+      fibTitleLabel: string;
+      currencyLabel: string;
+      instructionsLabel: string;
+      instructionsPlaceholder: string;
+      lastUpdatedLabel: (by: string) => string;
+      saveBtn: string;
+      savingBtn: string;
+      savedSuccess: string;
+    };
+    publicPayPage: {
+      eyebrow: string;
+      loadingText: string;
+      notFoundTitle: string;
+      notFoundSubtitle: string;
+      backHomeBtn: string;
+      portalBtn: string;
+      billSummaryTitle: string;
+      invoiceLabel: string;
+      caseLabel: string;
+      serviceLabel: string;
+      clientLabel: string;
+      totalBillLabel: string;
+      alreadyPaidLabel: string;
+      remainingLabel: string;
+      amountDueNowLabel: string;
+      destinationTitle: string;
+      scanQrHint: string;
+      copyWalletBtn: string;
+      confirmTitle: string;
+      confirmSubtitle: string;
+      txRefLabel: string;
+      txRefPlaceholder: string;
+      payerNameLabel: string;
+      payerNamePlaceholder: string;
+      submitBtn: string;
+      submittingBtn: string;
+      settledTitle: string;
+      settledSubtitle: string;
+      alreadySettledNote: string;
+      receiptIdLabel: string;
+      postedStatusLabel: string;
+      autoApprovedTag: string;
+      cancelledBanner: string;
+      expiredBanner: string;
+    };
+  };
 }
 
 export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
@@ -1061,6 +1248,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       mark_action: 'Platform took action',
       mark_action_taken: 'Platform took action',
       resolve: 'Mark as done',
+      finish_process: 'Finish process',
       reject: 'Close without approval',
       reopen: 'Reopen review',
       reopen_dispute: 'Reopen review',
@@ -1158,18 +1346,6 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       networkErrorVerify: 'Could not verify the code right now. Please try again.',
       codeSendFailed: 'Could not send login code.',
       codeInvalid: 'That code is invalid or expired.',
-      demoFailed: 'Unable to open demo workspace.',
-      demoNetworkError: 'Network error starting demo session.',
-      demoEyebrow: 'Quick demo access',
-      demoTitle: 'Try a sample workspace',
-      demoSubtitle:
-        'Open a ready-made demo account to explore client tracking, staff reviews, or Central Admin.',
-      demoCustomerTitle: 'Customer Demo (sara@example.com)',
-      demoCustomerDesc: 'My cases, file uploads, payments & messages',
-      demoStaffTitle: 'Staff Console Demo (ops@fremove.com)',
-      demoStaffDesc: 'Case queue, website messages & reports',
-      demoAdminTitle: 'Central Admin Demo',
-      demoAdminDesc: 'Full overview, live activity & team roles',
       securityNote: 'Your session stays private using signed tokens and secure cookies.',
     },
     workspace: {
@@ -1323,7 +1499,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         manualTitle: 'Bank or office transfer',
         selectInvoice: 'Choose invoice',
         methods: {
-          bank_transfer: 'Bank transfer / FIB',
+          bank_transfer: 'Bank transfer / Wire',
           cash: 'Office cash receipt',
           manual: 'Other receipt code',
         },
@@ -1334,11 +1510,16 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         sortAmountHigh: 'Highest amount',
         sortAmountLow: 'Lowest amount',
         sortStatus: 'Status',
+        summaryTotalBilled: 'Total billed',
+        summaryPaid: 'Approved paid',
+        summaryRemaining: 'Remaining due',
+        summaryPending: 'Under review',
         cols: {
           invoice: 'Invoice',
           caseNum: 'Case #',
           service: 'Service',
           amount: 'Amount',
+          balance: 'Remaining',
           status: 'Status',
           receipt: 'Receipt',
         },
@@ -1505,6 +1686,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       nav: {
         cases: 'Case queue',
         inquiries: 'Website messages',
+        billing: 'Pay links & QR',
         team: 'Team',
       },
       kpis: {
@@ -1512,6 +1694,12 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         open: 'Open cases',
         waitingClient: 'Waiting on client',
         resolved: 'Done',
+      },
+      billingSummary: {
+        unpaidInvoices: 'Unpaid invoices',
+        pendingQr: 'Pending QR bills',
+        settledQr: 'Settled QR receipts',
+        configuredWallets: 'Active wallets',
       },
       filters: {
         searchPlaceholder: 'Search by case #, client, platform, or status...',
@@ -1715,16 +1903,15 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       securityPosture: {
         criticalBadge: 'Action Required · Production Host',
         advisoryBadge: 'Launch Hardening Checklist',
-        criticalTitle: 'Demo or preview login shortcuts are still active in production',
+        criticalTitle: 'Preview login code shortcut is still active in production',
         advisoryTitle: 'Production configuration hardening pending before go-live',
         criticalSubtitle:
-          'Disable demo login and in-browser code previews in config.local.php (or environment variables) immediately so unauthenticated visitors cannot sign into demo accounts.',
+          'Disable in-browser code previews (ALLOW_DEV_LOGIN_CODE = false) in config.local.php or environment variables immediately so OTP codes are only delivered by email.',
         advisorySubtitle:
-          'Demo and preview helpers are convenient locally, but must be turned off before deploying to Hostinger alongside Hostinger SMTP and a strong CRON_SECRET.',
+          'In-response code previews are helpful during local setup, but must be turned off before deploying to Hostinger alongside Hostinger SMTP and a strong CRON_SECRET.',
         configHint:
-          'Copy php-backend/config.local.php.example to config.local.php on Hostinger with ALLOW_DEMO_LOGIN = false, ALLOW_DEV_LOGIN_CODE = false, smtp.hostinger.com:465, and a random CRON_SECRET.',
+          'Copy php-backend/config.local.php.example to config.local.php on Hostinger with ALLOW_DEV_LOGIN_CODE = false, smtp.hostinger.com:465, and a random CRON_SECRET.',
         alerts: {
-          demo_login_active: 'One-click Demo Sign-In buttons (ALLOW_DEMO_LOGIN) are currently enabled.',
           dev_login_code_active:
             'In-response verification code preview (ALLOW_DEV_LOGIN_CODE) is currently enabled.',
           smtp_unconfigured: 'Outbound SMTP mail credentials are not configured yet.',
@@ -1732,7 +1919,6 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
             'CRON_SECRET is empty — automated watchlist sweep HTTP cron triggers remain locked.',
         },
         chips: {
-          demoActive: 'Demo Login: ON',
           devCodeActive: 'Dev Code Preview: ON',
           smtpMissing: 'SMTP: Not Configured',
           cronMissing: 'CRON_SECRET: Missing',
@@ -1753,6 +1939,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         webhookLabel: 'Webhook URL (RS256 Signed JWT)',
         copyBtn: 'Copy',
         copiedBtn: 'Copied',
+        showDetailsBtn: 'Show setup values',
+        hideDetailsBtn: 'Hide setup values',
         uploadHint:
           'Upload the downloaded gammal-tech.html directly into public_html/ before clicking "Save & Verify" on Gammal Tech.',
         envHint:
@@ -1791,6 +1979,14 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         suspendBtn: 'Pause',
       },
       paymentsView: {
+        summaryCollected: 'Approved collected',
+        summaryPending: 'Pending review',
+        summaryApprovedCount: 'Verified receipts',
+        ledgerTitle: 'Payment Review Ledger',
+        searchPlaceholder: 'Search invoice, client, reference, or method...',
+        allStatuses: 'All statuses',
+        allMethods: 'All methods',
+        reviewedByPrefix: 'Reviewed by',
         cols: {
           invoiceRef: 'Invoice & receipt',
           client: 'Client',
@@ -2213,6 +2409,216 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         stagedReady: 'Ready for encrypted upload',
       },
     },
+    paymentsModule: {
+      paymentHistory: {
+        title: 'Transaction & Payment History',
+        subtitle:
+          'Complete ledger of your ZainCash, QiCard, FIB, Gammal Tech, card, and manual payment receipts.',
+        refreshBtn: 'Refresh',
+        searchPlaceholder: 'Search by invoice #, reference, or note...',
+        allMethods: 'All methods',
+        allStatuses: 'All statuses',
+        totalApproved: 'Approved receipts',
+        totalPending: 'Pending confirmation',
+        countLabel: 'Transactions',
+        emptyTitle: 'No transactions recorded yet',
+        emptySubtitle:
+          'Completed deposits, installments, and invoice payments will appear here with automatic receipts.',
+        loadingError: 'Unable to load payment history.',
+        cols: {
+          date: 'Date',
+          invoice: 'Invoice',
+          method: 'Method',
+          type: 'Type',
+          reference: 'Reference',
+          amount: 'Amount',
+          status: 'Status',
+        },
+        methodLabels: {
+          zaincash: 'ZainCash',
+          qicard: 'QiCard',
+          fib: 'FIB (First Iraqi Bank)',
+          gammal_pay: 'Gammal Tech',
+          card_gateway: 'Instant Card',
+          bank_transfer: 'Bank transfer / Wire',
+          cash: 'Office Cash',
+          manual: 'Manual Receipt',
+        },
+        typeLabels: {
+          full: 'Full bill',
+          deposit: 'Deposit',
+          installment: 'Installment',
+        },
+        viewReceiptBtn: 'Receipt',
+      },
+      payLinks: {
+        titleCustomer: 'ZainCash, QiCard & FIB QR Payment Bills',
+        titleStaff: 'Client Bill QR Links & WhatsApp Reminders',
+        subtitleCustomer:
+          'Scan any issued ZainCash, QiCard, or FIB QR code below to send your booking deposit or installment, then submit your transfer reference.',
+        subtitleStaff:
+          'Generate payable QR checkout links for client deposits or installments across ZainCash, QiCard, or FIB and dispatch bills on WhatsApp.',
+        activeWalletsLabel: 'Clinic Settlement Wallets',
+        zaincashTitle: 'ZainCash',
+        qicardTitle: 'QiCard',
+        fibTitle: 'FIB',
+        copyWalletBtn: 'Copy wallet',
+        copiedBtn: 'Copied',
+        createTitle: 'Generate payable QR link',
+        invoiceLabel: 'Invoice',
+        noUnpaidInvoices: 'All invoices are settled',
+        providerLabel: 'Wallet network',
+        typeLabel: 'Payment schedule',
+        typeFull: 'Full balance',
+        typeDeposit: 'Booking deposit',
+        typeInstallment: 'Installment',
+        depositPercentLabel: 'Deposit %',
+        installmentNumberLabel: 'Installment #',
+        installmentTotalLabel: 'Total parts',
+        amountLabel: 'Amount (USD)',
+        remainingLabel: (amt) => `Remaining: ${amt}`,
+        whatsappPhoneLabel: 'WhatsApp number',
+        whatsappPhonePlaceholder: '+964 780 ...',
+        noteLabel: 'Payment note (optional)',
+        notePlaceholder: 'e.g. Booking deposit · Phase 1',
+        generateBtn: 'Generate QR pay link',
+        generatingBtn: 'Creating link...',
+        generatedSuccess: (invNum) => `Pay link & QR code ready for ${invNum}.`,
+        activeLinksTitle: 'Issued Payment Links & QR Bills',
+        emptyLinks:
+          'No ZainCash, QiCard, or FIB QR bills have been issued for your account yet. Our billing staff or Central Admin will issue one when a deposit or installment is scheduled.',
+        statusLabels: {
+          pending: 'Awaiting payment',
+          paid: 'Paid · Receipt posted',
+          cancelled: 'Cancelled',
+          expired: 'Expired',
+        },
+        copyPayLinkBtn: 'Copy link',
+        openPayPageBtn: 'Open pay page',
+        sendWhatsAppBtn: 'Send bill on WhatsApp',
+        sendReminderBtn: 'Send WhatsApp reminder',
+        remindedCount: (n) => `${n} sent`,
+        cancelLinkBtn: 'Cancel',
+        settledRefLabel: 'Settled ref',
+        cancelledToast: 'Payment link cancelled.',
+        missingWalletHint: 'Wallet address not configured yet by a core administrator.',
+        customerNotice:
+          'Only Central Admin and Staff Console operators generate official ZainCash, QiCard, and FIB QR bills. Scan the QR code, transfer the exact amount to the wallet shown, and submit your transaction reference below.',
+        submitTransferTitle: 'Submit payment via scanned QR',
+        txRefPlaceholder: 'Ref # (e.g. ZC-884210)',
+        payerNamePlaceholder: 'Sender name (optional)',
+        submitTransferBtn: 'Submit & confirm payment',
+        submittingTransferBtn: 'Confirming...',
+        settledSuccess: (invNum) =>
+          `Transfer submitted and receipt auto-posted for ${invNum}.`,
+      },
+      walletSettings: {
+        title: 'Clinic ZainCash, QiCard & FIB Wallets',
+        subtitle:
+          'Configure the official clinic wallet destinations shown on client QR links and remote deposit checkout pages.',
+        roleBadgeAdmin: 'Core Admin · Editable',
+        roleBadgeLocked: 'Core Admins Only',
+        lockedNotice:
+          'Only core administrators (Owner or Admin role) may modify clinic ZainCash, QiCard, and FIB wallet addresses.',
+        zaincashWalletLabel: 'ZainCash Wallet Number / Merchant ID',
+        zaincashWalletPlaceholder: '0780 558 6584',
+        zaincashTitleLabel: 'ZainCash Display Label',
+        qicardWalletLabel: 'QiCard Card / Wallet Account',
+        qicardWalletPlaceholder: '6218 0041 9204 8812',
+        qicardTitleLabel: 'QiCard Display Label',
+        fibWalletLabel: 'FIB Account / IBAN / Card ID',
+        fibWalletPlaceholder: '4490 1280 0031 7742',
+        fibTitleLabel: 'FIB Display Label',
+        currencyLabel: 'Currency',
+        instructionsLabel: 'Payer Settlement Instructions',
+        instructionsPlaceholder: 'Instructions shown on the remote QR pay page...',
+        lastUpdatedLabel: (by) => `Last updated by ${by}`,
+        saveBtn: 'Save Clinic Wallets',
+        savingBtn: 'Saving wallets...',
+        savedSuccess: 'Clinic ZainCash, QiCard & FIB wallet addresses updated.',
+      },
+      publicPayPage: {
+        eyebrow: 'Full Remove Remote Settlement',
+        loadingText: 'Loading payment details...',
+        notFoundTitle: 'Payment link unavailable',
+        notFoundSubtitle:
+          'This payment link does not exist or may have been revoked. Please contact billing for a fresh QR link.',
+        backHomeBtn: 'Return home',
+        portalBtn: 'Client portal',
+        billSummaryTitle: 'Invoice & Balance Summary',
+        invoiceLabel: 'Invoice',
+        caseLabel: 'Case',
+        serviceLabel: 'Service',
+        clientLabel: 'Account',
+        totalBillLabel: 'Invoice total',
+        alreadyPaidLabel: 'Already paid',
+        remainingLabel: 'Remaining balance',
+        amountDueNowLabel: 'Due on this link',
+        destinationTitle: 'Transfer Destination & QR',
+        scanQrHint: 'Scan QR or copy the wallet number below to transfer the exact USD amount.',
+        copyWalletBtn: 'Copy wallet',
+        confirmTitle: 'Confirm Transfer & Auto-Post Receipt',
+        confirmSubtitle:
+          'After completing your ZainCash, QiCard, or FIB transfer, enter your transaction reference ID to automatically post your receipt.',
+        txRefLabel: 'ZainCash / QiCard / FIB transaction reference',
+        txRefPlaceholder: 'e.g. ZC-984122, QI-774011, or FIB-440291',
+        payerNameLabel: 'Sender name (optional)',
+        payerNamePlaceholder: 'Name on wallet transfer',
+        submitBtn: 'Confirm payment & post receipt',
+        submittingBtn: 'Posting receipt...',
+        settledTitle: 'Payment Confirmed & Receipt Posted',
+        settledSubtitle:
+          'Your receipt has been automatically approved and credited to the invoice balance.',
+        alreadySettledNote: 'This payment link was already settled and receipted.',
+        receiptIdLabel: 'Receipt ID',
+        postedStatusLabel: 'Receipt status',
+        autoApprovedTag: 'Auto-Approved',
+        cancelledBanner: 'This payment link has been cancelled and can no longer accept payments.',
+        expiredBanner: 'This payment link has expired. Please request an updated WhatsApp bill link.',
+      },
+    },
+    workflowPipeline: {
+      heading: '4-Step Case Workflow',
+      stages: {
+        submitted: '1. Case submitted',
+        payment: '2. Pay invoice',
+        processing: '3. Staff processing',
+        finished: '4. Finish process',
+      },
+      stageStates: {
+        submittedDone: 'Submitted by client',
+        paymentPaid: 'Invoice paid',
+        paymentDue: (amount) => `Pay ${amount} due`,
+        paymentPendingReview: 'Payment awaiting review',
+        processingLocked: 'Locked until paid',
+        processingReady: 'Unlocked · ready for staff',
+        processingActive: 'Staff processing',
+        processingDone: 'Processed by staff',
+        processingRejected: 'Closed without approval',
+        finishedDone: 'Process finished',
+        finishedUpcoming: 'Awaiting completion',
+        finishedRejected: 'Closed',
+      },
+      packageFieldLabel: 'Service plan & invoice amount',
+      packageFieldHint: 'An invoice for this service is generated automatically when you submit so you can proceed directly to payment.',
+      submitNextStepNote: 'Next step after submitting: pay the generated invoice to unlock staff processing.',
+      createdPayRedirect: (caseNum, invNum, amount) =>
+        `Case ${caseNum} submitted. Invoice ${invNum} (${amount}) is ready — pay below to unlock staff processing.`,
+      payInvoiceCta: (amount) => `Pay invoice (${amount})`,
+      payStepBannerTitle: (caseNum, invNum) => `Step 2 of 4 · Pay ${invNum} for ${caseNum}`,
+      payStepBannerBody: 'Complete payment below using Card, Gammal Tech, or ZainCash / QiCard / FIB to unlock staff case processing.',
+      staffPaymentCol: 'Payment',
+      staffPaymentPaid: 'Paid',
+      staffPaymentDue: 'Awaiting payment',
+      staffPaymentReview: 'Pending review',
+      staffGateBlockedTitle: 'Waiting for Step 2 (Client Invoice Payment)',
+      staffGateBlockedPending: 'Client submitted payment proof and is awaiting Core Admin approval before processing actions unlock.',
+      staffGateBlockedUnpaid: (invNum) =>
+        `Staff processing is locked until the client pays invoice ${invNum}.`,
+      finishProcessBtn: 'Finish process',
+      finishProcessHint: 'Completes Step 4 and marks the case resolved with final confirmation.',
+      adminStatusLockedNote: 'Processing statuses remain locked until the client invoice is paid or approved.',
+    },
   },
 
   ar: {
@@ -2289,6 +2695,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       mark_action: 'تم اتخاذ إجراء من المنصة',
       mark_action_taken: 'تم اتخاذ إجراء من المنصة',
       resolve: 'تحديد كمكتمل',
+      finish_process: 'إنهاء المعالجة',
       reject: 'إغلاق بدون موافقة',
       reopen: 'إعادة فتح المراجعة',
       reopen_dispute: 'إعادة فتح المراجعة',
@@ -2386,18 +2793,6 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       networkErrorVerify: 'تعذر التحقق من الرمز الآن. حاول مرة أخرى.',
       codeSendFailed: 'تعذر إرسال رمز الدخول.',
       codeInvalid: 'الرمز غير صحيح أو منتهي الصلاحية.',
-      demoFailed: 'تعذر فتح الحساب التجريبي.',
-      demoNetworkError: 'حدث خطأ أثناء بدء الجلسة التجريبية.',
-      demoEyebrow: 'دخول تجريبي سريع',
-      demoTitle: 'جرّب مساحة جاهزة',
-      demoSubtitle:
-        'افتح حساباً تجريبياً لاستعراض بوابة العميل أو لوحة الفريق أو الإدارة المركزية.',
-      demoCustomerTitle: 'تجربة العميل (sara@example.com)',
-      demoCustomerDesc: 'متابعة الحالات والملفات والمدفوعات والرسائل',
-      demoStaffTitle: 'تجربة لوحة الفريق (ops@fremove.com)',
-      demoStaffDesc: 'قائمة الحالات ورسائل الموقع والتقارير',
-      demoAdminTitle: 'تجربة الإدارة المركزية',
-      demoAdminDesc: 'نظرة شاملة والنشاط المباشر وصلاحيات الفريق',
       securityNote: 'تبقى جلستك محمية باستخدام رموز موقّعة وملفات تعريف ارتباط آمنة.',
     },
     workspace: {
@@ -2551,7 +2946,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         manualTitle: 'تحويل بنكي أو دفع في المكتب',
         selectInvoice: 'اختر الفاتورة',
         methods: {
-          bank_transfer: 'تحويل بنكي / FIB',
+          bank_transfer: 'حوالة بنكية',
           cash: 'إيصال دفع نقدي',
           manual: 'رقم إيصال آخر',
         },
@@ -2562,11 +2957,16 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         sortAmountHigh: 'الأعلى مبلغاً',
         sortAmountLow: 'الأقل مبلغاً',
         sortStatus: 'الحالة',
+        summaryTotalBilled: 'إجمالي الفواتير',
+        summaryPaid: 'المدفوع المعتمد',
+        summaryRemaining: 'المتبقي للسداد',
+        summaryPending: 'قيد المراجعة',
         cols: {
           invoice: 'الفاتورة',
           caseNum: 'رقم الحالة',
           service: 'الخدمة',
           amount: 'المبلغ',
+          balance: 'المتبقي',
           status: 'الحالة',
           receipt: 'الإيصال',
         },
@@ -2733,6 +3133,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       nav: {
         cases: 'قائمة الحالات',
         inquiries: 'رسائل الموقع',
+        billing: 'روابط الدفع و QR',
         team: 'أعضاء الفريق',
       },
       kpis: {
@@ -2740,6 +3141,12 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         open: 'الحالات المفتوحة',
         waitingClient: 'بانتظار العميل',
         resolved: 'مكتمل',
+      },
+      billingSummary: {
+        unpaidInvoices: 'فواتير غير مسددة',
+        pendingQr: 'روابط QR معلقة',
+        settledQr: 'روابط QR مكتملة',
+        configuredWallets: 'المحافظ المفعّلة',
       },
       filters: {
         searchPlaceholder: 'ابحث برقم الحالة أو العميل أو المنصة...',
@@ -2943,16 +3350,15 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       securityPosture: {
         criticalBadge: 'إجراء عاجل · بيئة الإنتاج',
         advisoryBadge: 'قائمة تأمين ما قبل الإطلاق',
-        criticalTitle: 'تسجيل الدخول التجريبي أو كود المعاينة لا يزال مفعلاً في الإنتاج',
+        criticalTitle: 'معاينة كود الدخول المباشر لا تزال مفعّلة في الإنتاج',
         advisoryTitle: 'إعدادات الأمان مطلوبة قبل النشر الفعلي على الاستضافة',
         criticalSubtitle:
-          'قم بتعطيل الدخول التجريبي ومعاينة الرمز في ملف config.local.php (أو متغيرات البيئة) فوراً لمنع الوصول غير المصرح به لحسابات التجربة.',
+          'قم بتعطيل معاينة الرمز في ملف config.local.php (ALLOW_DEV_LOGIN_CODE = false) فوراً لضمان إرسال رموز التحقق عبر البريد فقط.',
         advisorySubtitle:
-          'خيارات التجربة مفيدة محلياً، لكن يجب تعطيلها قبل الرفع على Hostinger مع ضبط بريد SMTP ومفتاح CRON_SECRET قوي.',
+          'معاينة الرمز مفيدة محلياً فقط، لكن يجب تعطيلها قبل الرفع على Hostinger مع ضبط بريد SMTP ومفتاح CRON_SECRET قوي.',
         configHint:
-          'انسخ php-backend/config.local.php.example إلى config.local.php على Hostinger مع تعيين ALLOW_DEMO_LOGIN = false و ALLOW_DEV_LOGIN_CODE = false وإعداد smtp.hostinger.com:465 ومفتاح CRON_SECRET.',
+          'انسخ php-backend/config.local.php.example إلى config.local.php على Hostinger مع تعيين ALLOW_DEV_LOGIN_CODE = false وإعداد smtp.hostinger.com:465 ومفتاح CRON_SECRET.',
         alerts: {
-          demo_login_active: 'تسجيل الدخول التجريبي بنقرة واحدة (ALLOW_DEMO_LOGIN) مفعّل حالياً.',
           dev_login_code_active:
             'عرض رمز التحقق مباشرة في الاستجابة (ALLOW_DEV_LOGIN_CODE) مفعّل حالياً.',
           smtp_unconfigured: 'بيانات خادم البريد SMTP غير مكتملة بعد.',
@@ -2960,7 +3366,6 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
             'مفتاح CRON_SECRET فارغ — تشغيل فحص المراقبة التلقائي عبر HTTP مقفول حالياً.',
         },
         chips: {
-          demoActive: 'الدخول التجريبي: مفعّل',
           devCodeActive: 'معاينة الرمز: مفعّل',
           smtpMissing: 'البريد SMTP: غير مضبوط',
           cronMissing: 'CRON_SECRET: مفقود',
@@ -2981,6 +3386,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         webhookLabel: 'Webhook URL (توقيع RS256)',
         copyBtn: 'نسخ',
         copiedBtn: 'تم النسخ',
+        showDetailsBtn: 'عرض بيانات الربط',
+        hideDetailsBtn: 'إخفاء بيانات الربط',
         uploadHint:
           'ارفع ملف gammal-tech.html مباشرة داخل مجلد public_html قبل الضغط على "Save & Verify".',
         envHint:
@@ -3019,6 +3426,14 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         suspendBtn: 'إيقاف مؤقت',
       },
       paymentsView: {
+        summaryCollected: 'المحصّل المعتمد',
+        summaryPending: 'بانتظار المراجعة',
+        summaryApprovedCount: 'إيصالات موثقة',
+        ledgerTitle: 'سجل مراجعة المدفوعات',
+        searchPlaceholder: 'ابحث برقم الفاتورة أو العميل أو المرجع...',
+        allStatuses: 'كل الحالات',
+        allMethods: 'كل الوسائل',
+        reviewedByPrefix: 'روجع بواسطة',
         cols: {
           invoiceRef: 'الفاتورة والمرجع',
           client: 'العميل',
@@ -3441,6 +3856,215 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         stagedReady: 'جاهز للرفع المشفّر',
       },
     },
+    paymentsModule: {
+      paymentHistory: {
+        title: 'سجل المعاملات والمدفوعات',
+        subtitle:
+          'السجل الكامل لإيصالات زين كاش وكي كارد و FIB و Gammal Tech والبطاقة والتحويلات المعتمدة.',
+        refreshBtn: 'تحديث',
+        searchPlaceholder: 'ابحث برقم الفاتورة أو المرجع أو الملاحظة...',
+        allMethods: 'كل الوسائل',
+        allStatuses: 'كل الحالات',
+        totalApproved: 'المدفوعات المعتمدة',
+        totalPending: 'قيد المراجعة',
+        countLabel: 'المعاملات',
+        emptyTitle: 'لا توجد معاملات مسجلة بعد',
+        emptySubtitle:
+          'ستظهر العربون والأقساط وسداد الفواتير المكتملة هنا مع الإيصالات الفورية.',
+        loadingError: 'تعذر تحميل سجل المدفوعات.',
+        cols: {
+          date: 'التاريخ',
+          invoice: 'الفاتورة',
+          method: 'الوسيلة',
+          type: 'النوع',
+          reference: 'المرجع',
+          amount: 'المبلغ',
+          status: 'الحالة',
+        },
+        methodLabels: {
+          zaincash: 'زين كاش (ZainCash)',
+          qicard: 'كي كارد (QiCard)',
+          fib: 'مصرف العراق الأول (FIB)',
+          gammal_pay: 'Gammal Tech',
+          card_gateway: 'دفع فوري بالبطاقة',
+          bank_transfer: 'حوالة بنكية',
+          cash: 'نقداً في المكتب',
+          manual: 'إيصال يدوي',
+        },
+        typeLabels: {
+          full: 'فاتورة كاملة',
+          deposit: 'عربون حجز',
+          installment: 'قسط',
+        },
+        viewReceiptBtn: 'الإيصال',
+      },
+      payLinks: {
+        titleCustomer: 'فواتير الدفع QR عبر زين كاش وكي كارد و FIB',
+        titleStaff: 'روابط الفواتير QR وتذكيرات واتساب للعملاء',
+        subtitleCustomer:
+          'امسح رمز QR الصادر لك لإرسال مبلغ العربون أو القسط عبر زين كاش أو كي كارد أو FIB، ثم أدخل مرجع التحويل لتأكيد السداد.',
+        subtitleStaff:
+          'أنشئ روابط دفع QR للعربون والأقساط عبر زين كاش أو كي كارد أو FIB وأرسل الفاتورة مع رسائل وتذكيرات واتساب جاهزة.',
+        activeWalletsLabel: 'محافظ التحصيل المعتمدة',
+        zaincashTitle: 'زين كاش (ZainCash)',
+        qicardTitle: 'كي كارد (QiCard)',
+        fibTitle: 'FIB (First Iraqi Bank)',
+        copyWalletBtn: 'نسخ المحفظة',
+        copiedBtn: 'تم النسخ',
+        createTitle: 'إنشاء رابط دفع ورمز QR',
+        invoiceLabel: 'الفاتورة',
+        noUnpaidInvoices: 'جميع الفواتير مسددة بالكامل',
+        providerLabel: 'شبكة المحفظة',
+        typeLabel: 'نوع الدفعة',
+        typeFull: 'الرصيد الكامل',
+        typeDeposit: 'عربون حجز',
+        typeInstallment: 'قسط دوري',
+        depositPercentLabel: 'نسبة العربون %',
+        installmentNumberLabel: 'رقم القسط',
+        installmentTotalLabel: 'إجمالي الأقساط',
+        amountLabel: 'المبلغ (USD)',
+        remainingLabel: (amt) => `المتبقي: ${amt}`,
+        whatsappPhoneLabel: 'رقم واتساب',
+        whatsappPhonePlaceholder: '+964 780 ...',
+        noteLabel: 'ملاحظة الدفع (اختياري)',
+        notePlaceholder: 'مثال: عربون المرحلة الأولى',
+        generateBtn: 'إنشاء رابط دفع QR',
+        generatingBtn: 'جارٍ الإنشاء...',
+        generatedSuccess: (invNum) => `تم تجهيز رابط الدفع ورمز QR للفاتورة ${invNum}.`,
+        activeLinksTitle: 'فواتير QR وروابط الدفع الصادرة',
+        emptyLinks:
+          'لا توجد فواتير QR صادرة لحسابك حالياً. يقوم فريق الفوترة أو الإدارة المركزية بإصدار رمز QR عند جدولة العربون أو الأقساط.',
+        statusLabels: {
+          pending: 'بانتظار الدفع',
+          paid: 'مدفوع · تم ترحيل الإيصال',
+          cancelled: 'ملغي',
+          expired: 'منتهي الصلاحية',
+        },
+        copyPayLinkBtn: 'نسخ الرابط',
+        openPayPageBtn: 'فتح صفحة الدفع',
+        sendWhatsAppBtn: 'إرسال الفاتورة واتساب',
+        sendReminderBtn: 'تذكير واتساب',
+        remindedCount: (n) => `أُرسل ${n}`,
+        cancelLinkBtn: 'إلغاء',
+        settledRefLabel: 'مرجع السداد',
+        cancelledToast: 'تم إلغاء رابط الدفع.',
+        missingWalletHint: 'لم يتم ضبط عنوان المحفظة بعد من قبل المشرف الأساسي.',
+        customerNotice:
+          'يقتصر إنشاء رموز QR الرسمية على الإدارة المركزية وفريق الفوترة فقط. امسح رمز QR وأرسل المبلغ إلى محفظة زين كاش أو كي كارد أو FIB الموضحة ثم أرسل رقم المرجع أدناه.',
+        submitTransferTitle: 'إرسال وتأكيد الدفع عبر رمز QR',
+        txRefPlaceholder: 'رقم المرجع (مثال: ZC-884210)',
+        payerNamePlaceholder: 'اسم المرسل (اختياري)',
+        submitTransferBtn: 'إرسال وتأكيد الدفع',
+        submittingTransferBtn: 'جارٍ التأكيد...',
+        settledSuccess: (invNum) =>
+          `تم تأكيد التحويل وترحيل الإيصال تلقائياً للفاتورة ${invNum}.`,
+      },
+      walletSettings: {
+        title: 'محافظ زين كاش وكي كارد و FIB للمؤسسة',
+        subtitle:
+          'إدارة عناوين محافظ زين كاش وكي كارد و FIB الرسمية الظاهرة للعملاء في روابط الدفع وصفحات QR.',
+        roleBadgeAdmin: 'مشرف أساسي · قابل للتعديل',
+        roleBadgeLocked: 'للمشرفين الأساسيين فقط',
+        lockedNotice:
+          'فقط المشرفون الأساسيون (Owner أو Admin) لديهم صلاحية تعديل وتحديث عناوين محافظ زين كاش وكي كارد و FIB.',
+        zaincashWalletLabel: 'رقم محفظة زين كاش / معرّف التاجر',
+        zaincashWalletPlaceholder: '0780 558 6584',
+        zaincashTitleLabel: 'اسم العرض لزين كاش',
+        qicardWalletLabel: 'رقم بطاقة / حساب كي كارد',
+        qicardWalletPlaceholder: '6218 0041 9204 8812',
+        qicardTitleLabel: 'اسم العرض لكي كارد',
+        fibWalletLabel: 'رقم حساب / بطاقة / IBAN لـ FIB',
+        fibWalletPlaceholder: '4490 1280 0031 7742',
+        fibTitleLabel: 'اسم العرض لـ FIB',
+        currencyLabel: 'العملة',
+        instructionsLabel: 'تعليمات التحويل للعملاء',
+        instructionsPlaceholder: 'التعليمات الظاهرة في صفحة الدفع عن بُعد...',
+        lastUpdatedLabel: (by) => `آخر تحديث بواسطة ${by}`,
+        saveBtn: 'حفظ إعدادات المحافظ',
+        savingBtn: 'جارٍ الحفظ...',
+        savedSuccess: 'تم تحديث عناوين محافظ زين كاش وكي كارد و FIB بنجاح.',
+      },
+      publicPayPage: {
+        eyebrow: 'بوابة السداد عن بُعد · Full Remove',
+        loadingText: 'جارٍ تحميل تفاصيل الفاتورة...',
+        notFoundTitle: 'رابط الدفع غير متاح',
+        notFoundSubtitle:
+          'هذا الرابط غير موجود أو تم إلغاؤه. يرجى طلب رابط QR جديد من فريق الفوترة.',
+        backHomeBtn: 'العودة للرئيسية',
+        portalBtn: 'بوابة العميل',
+        billSummaryTitle: 'ملخص الفاتورة والرصيد',
+        invoiceLabel: 'الفاتورة',
+        caseLabel: 'الحالة',
+        serviceLabel: 'الخدمة',
+        clientLabel: 'الحساب',
+        totalBillLabel: 'إجمالي الفاتورة',
+        alreadyPaidLabel: 'المدفوع مسبقاً',
+        remainingLabel: 'المتبقي للسداد',
+        amountDueNowLabel: 'المطلوب بهذا الرابط',
+        destinationTitle: 'عنوان التحويل ورمز QR',
+        scanQrHint: 'امسح رمز QR أو انسخ رقم المحفظة أدناه لتحويل المبلغ المطلوب بالدولار.',
+        copyWalletBtn: 'نسخ المحفظة',
+        confirmTitle: 'تأكيد التحويل وترحيل الإيصال تلقائياً',
+        confirmSubtitle:
+          'بعد إتمام التحويل عبر زين كاش أو كي كارد أو FIB، أدخل رقم مرجع العملية ليتم اعتماد الإيصال وتحديث رصيدك فوراً.',
+        txRefLabel: 'رقم مرجع عملية زين كاش / كي كارد / FIB',
+        txRefPlaceholder: 'مثال: ZC-984122 أو QI-774011 أو FIB-440291',
+        payerNameLabel: 'اسم المُحوّل (اختياري)',
+        payerNamePlaceholder: 'الاسم على المحفظة',
+        submitBtn: 'تأكيد الدفع وترحيل الإيصال',
+        submittingBtn: 'جارٍ ترحيل الإيصال...',
+        settledTitle: 'تم تأكيد الدفع وترحيل الإيصال تلقائياً',
+        settledSubtitle: 'تم اعتماد الإيصال تلقائياً وخصم المبلغ من رصيد الفاتورة.',
+        alreadySettledNote: 'تم سداد هذا الرابط وتوثيق إيصاله مسبقاً.',
+        receiptIdLabel: 'رقم الإيصال',
+        postedStatusLabel: 'حالة الإيصال',
+        autoApprovedTag: 'اعتماد تلقائي',
+        cancelledBanner: 'تم إلغاء رابط الدفع هذا ولا يمكن استخدامه بعد الآن.',
+        expiredBanner: 'انتهت صلاحية رابط الدفع. يرجى طلب رابط واتساب محدث.',
+      },
+    },
+    workflowPipeline: {
+      heading: 'مسار معالجة الحالة (4 مراحل)',
+      stages: {
+        submitted: '1. تقديم الحالة',
+        payment: '2. دفع الفاتورة',
+        processing: '3. معالجة الفريق',
+        finished: '4. إنهاء المعالجة',
+      },
+      stageStates: {
+        submittedDone: 'تم الإرسال من العميل',
+        paymentPaid: 'تم سداد الفاتورة',
+        paymentDue: (amount) => `مطلوب دفع ${amount}`,
+        paymentPendingReview: 'بانتظار مراجعة الدفع',
+        processingLocked: 'مقفل لحين السداد',
+        processingReady: 'مفتوح · جاهز للفريق',
+        processingActive: 'قيد المعالجة لدى الفريق',
+        processingDone: 'تمت المعالجة',
+        processingRejected: 'مغلق بدون اعتماد',
+        finishedDone: 'تم إنهاء المعالجة',
+        finishedUpcoming: 'بانتظار الإكمال',
+        finishedRejected: 'مغلق',
+      },
+      packageFieldLabel: 'باقة الخدمة ومبلغ الفاتورة',
+      packageFieldHint: 'يتم إصدار فاتورة لهذه الخدمة تلقائياً عند التقديم للانتقال مباشرة إلى خطوة الدفع.',
+      submitNextStepNote: 'الخطوة التالية بعد الإرسال: سداد الفاتورة الصادرة لبدء معالجة الفريق.',
+      createdPayRedirect: (caseNum, invNum, amount) =>
+        `تم تقديم الحالة ${caseNum}. الفاتورة ${invNum} (${amount}) جاهزة — يرجى السداد أدناه لبدء معالجة الفريق.`,
+      payInvoiceCta: (amount) => `ادفع الفاتورة (${amount})`,
+      payStepBannerTitle: (caseNum, invNum) => `المرحلة 2 من 4 · دفع الفاتورة ${invNum} للحالة ${caseNum}`,
+      payStepBannerBody: 'أكمل الدفع أدناه بالبطاقة أو Gammal Tech أو زين كاش / كي كارد / FIB لبدء معالجة فريقنا للحالة.',
+      staffPaymentCol: 'الدفع',
+      staffPaymentPaid: 'مدفوعة',
+      staffPaymentDue: 'بانتظار الدفع',
+      staffPaymentReview: 'قيد المراجعة',
+      staffGateBlockedTitle: 'بانتظار المرحلة 2 (سداد الفاتورة من العميل)',
+      staffGateBlockedPending: 'أرسل العميل إثبات الدفع وبانتظار اعتماد الإدارة المركزية قبل بدء المعالجة.',
+      staffGateBlockedUnpaid: (invNum) =>
+        `تظل معالجة الحالة مقفلة حتى يسدد العميل الفاتورة ${invNum}.`,
+      finishProcessBtn: 'إنهاء المعالجة',
+      finishProcessHint: 'يُكمل المرحلة 4 ويُغلق المعالجة بتأكيد الحل النهائي.',
+      adminStatusLockedNote: 'حالات المعالجة مقفلة لحين سداد أو اعتماد فاتورة العميل.',
+    },
   },
 
   ku: {
@@ -3517,6 +4141,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       mark_action: 'پلاتفۆرم هەنگاوی نا',
       mark_action_taken: 'پلاتفۆرم هەنگاوی نا',
       resolve: 'تەواوکردنی کەیس',
+      finish_process: 'تەواوکردنی پڕۆسە',
       reject: 'داخستن بەبێ پەسەندکردن',
       reopen: 'کردنەوەی دووبارە',
       reopen_dispute: 'کردنەوەی دووبارە',
@@ -3614,18 +4239,6 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       networkErrorVerify: 'پشکنینی کۆد سەرکەوتوو نەبوو. دووبارە هەوڵبدە.',
       codeSendFailed: 'ناردنی کۆد سەرکەوتوو نەبوو.',
       codeInvalid: 'ئەم کۆدە هەڵەیە یان بەسەرچووە.',
-      demoFailed: 'کردنەوەی هەژماری نموونەیی سەرکەوتوو نەبوو.',
-      demoNetworkError: 'هەڵەی پەیوەندی لە کردنەوەی نموونە.',
-      demoEyebrow: 'تاقیکردنەوەی خێرا',
-      demoTitle: 'شوێنکارێکی نموونەیی تاقیبکەرەوە',
-      demoSubtitle:
-        'هەژمارێکی ئامادە بکەرەوە بۆ بینینی شوێنکاری بەکارهێنەر، پانێڵی تیم، یان بەڕێوەبردنی ناوەندی.',
-      demoCustomerTitle: 'نموونەی بەکارهێنەر (sara@example.com)',
-      demoCustomerDesc: 'کەیسەکان، فایلەکان، پارەدان و نامەکان',
-      demoStaffTitle: 'نموونەی پانێڵی تیم (ops@fremove.com)',
-      demoStaffDesc: 'کەیسەکان، نامەکانی ماڵپەڕ و ڕاپۆرتەکان',
-      demoAdminTitle: 'نموونەی بەڕێوەبردنی ناوەندی',
-      demoAdminDesc: 'پوختەی گشتی، چالاکی ڕاستەوخۆ و ڕۆڵەکان',
       securityNote: 'چوونەژوورەوەکەت بە تۆکنی واژۆکراو و کوکی پارێزراو پارێزگاری لێدەکرێت.',
     },
     workspace: {
@@ -3779,7 +4392,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         manualTitle: 'حەواڵەی بانکی یان پارەدانی دەستی',
         selectInvoice: 'پسوڵە هەڵبژێرە',
         methods: {
-          bank_transfer: 'حەواڵەی بانکی / FIB',
+          bank_transfer: 'حەواڵەی بانکی',
           cash: 'پسوڵەی کاش لە نووسینگە',
           manual: 'کۆدی پسوڵەی تر',
         },
@@ -3790,11 +4403,16 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         sortAmountHigh: 'بەرزترین بڕ',
         sortAmountLow: 'نزمترین بڕ',
         sortStatus: 'دۆخ',
+        summaryTotalBilled: 'کۆی گشتی پسوڵەکان',
+        summaryPaid: 'دراوی پەسەندکراو',
+        summaryRemaining: 'ماوەی باڵانس',
+        summaryPending: 'لە پێداچوونەوەدایە',
         cols: {
           invoice: 'پسوڵە',
           caseNum: 'کەیس #',
           service: 'خزمەتگوزاری',
           amount: 'بڕ',
+          balance: 'ماوە',
           status: 'دۆخ',
           receipt: 'پسوڵە',
         },
@@ -3961,6 +4579,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       nav: {
         cases: 'لیستی کەیسەکان',
         inquiries: 'نامەکانی ماڵپەڕ',
+        billing: 'لینکی پارەدان و QR',
         team: 'ئەندامانی تیم',
       },
       kpis: {
@@ -3968,6 +4587,12 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         open: 'کەیسە کراوەکان',
         waitingClient: 'چاوەڕوانی بەکارهێنەر',
         resolved: 'تەواوبوو',
+      },
+      billingSummary: {
+        unpaidInvoices: 'پسوڵە نەدراوەکان',
+        pendingQr: 'لینکی QR چاوەڕوان',
+        settledQr: 'لینکی QR دراو',
+        configuredWallets: 'جزدانە چالاکەکان',
       },
       filters: {
         searchPlaceholder: 'گەڕان بە ژمارەی کەیس، بەکارهێنەر، یان پلاتفۆرم...',
@@ -4171,22 +4796,20 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       securityPosture: {
         criticalBadge: 'کرداری خێرا پێویستە · ژینگەی فەرمی',
         advisoryBadge: 'پشکنینی ئاسایشی پێش بڵاوکردنەوە',
-        criticalTitle: 'چوونەژوورەوەی تاقیکاری یان کۆدی پێشبینین هێشتا لە ژینگەی فەرمیدا چالاکە',
+        criticalTitle: 'کۆدی پێشبینین هێشتا لە ژینگەی فەرمیدا چالاکە',
         advisoryTitle: 'پێش بڵاوکردنەوە لە Hostinger ڕێکخستنەکانی ئاسایش توند بکە',
         criticalSubtitle:
-          'دەستبەجێ ALLOW_DEMO_LOGIN و ALLOW_DEV_LOGIN_CODE لە config.local.php ناچالاک بکە بۆ ڕێگری لە چوونەژوورەوەی بێ مۆڵەت.',
+          'دەستبەجێ ALLOW_DEV_LOGIN_CODE = false لە config.local.php ناچالاک بکە بۆ دڵنیابوون لە ناردنی کۆد تەنها بە ئیمەیڵ.',
         advisorySubtitle:
-          'دۆخی تاقیکاری بۆ پەرەپێدان گونجاوە، بەڵام پێش بڵاوکردنەوە لە Hostinger دەبێت لەگەڵ SMTP و CRON_SECRET ناچالاک بکرێن.',
+          'پێشبینینی کۆد تەنها بۆ پەرەپێدانە، و پێش بڵاوکردنەوە لە Hostinger دەبێت لەگەڵ SMTP و CRON_SECRET ناچالاک بکرێت.',
         configHint:
-          'پەڕگەی php-backend/config.local.php.example کۆپی بکە بۆ config.local.php لە Hostinger بە ALLOW_DEMO_LOGIN = false و ALLOW_DEV_LOGIN_CODE = false و smtp.hostinger.com:465 و CRON_SECRET.',
+          'پەڕگەی php-backend/config.local.php.example کۆپی بکە بۆ config.local.php لە Hostinger بە ALLOW_DEV_LOGIN_CODE = false و smtp.hostinger.com:465 و CRON_SECRET.',
         alerts: {
-          demo_login_active: 'چوونەژوورەوەی تاقیکاری (ALLOW_DEMO_LOGIN) ئێستا چالاکە.',
           dev_login_code_active: 'پیشاندانی کۆدی پشکنین لە وەڵامدا (ALLOW_DEV_LOGIN_CODE) ئێستا چالاکە.',
           smtp_unconfigured: 'ڕێکخستنی ئیمەیڵی SMTP هێشتا دانەنراوە.',
           cron_secret_missing: 'کلیلی CRON_SECRET بەتاڵە — کارپێکردنی خۆکاری چاودێری ڕاگیراوە.',
         },
         chips: {
-          demoActive: 'چوونەژوورەوەی تاقیکاری: چالاکە',
           devCodeActive: 'کۆدی پێشبینین: چالاکە',
           smtpMissing: 'SMTP: دانەنراوە',
           cronMissing: 'CRON_SECRET: نییە',
@@ -4207,6 +4830,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         webhookLabel: 'Webhook URL (واژۆی RS256)',
         copyBtn: 'کۆپی',
         copiedBtn: 'کۆپی کرا',
+        showDetailsBtn: 'پیشاندانی زانیاری بەستنەوە',
+        hideDetailsBtn: 'شاردنەوەی زانیاری بەستنەوە',
         uploadHint:
           'پەڕگەی gammal-tech.html ڕاستەوخۆ باربکە ناو public_html پێش ئەوەی کلیک لە "Save & Verify" بکەیت.',
         envHint:
@@ -4245,6 +4870,14 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         suspendBtn: 'ڕاگرتن',
       },
       paymentsView: {
+        summaryCollected: 'کۆکراوەی پەسەندکراو',
+        summaryPending: 'چاوەڕوانی پشکنین',
+        summaryApprovedCount: 'پسوڵەی پەسەندکراو',
+        ledgerTitle: 'تۆماری پشکنینی پارەدانەکان',
+        searchPlaceholder: 'گەڕان بە پسوڵە، بەکارهێنەر، ژمارەی مامەڵە...',
+        allStatuses: 'هەموو دۆخەکان',
+        allMethods: 'هەموو شێوازەکان',
+        reviewedByPrefix: 'پشکنرا لەلایەن',
         cols: {
           invoiceRef: 'پسوڵە و ژمارە',
           client: 'بەکارهێنەر',
@@ -4667,6 +5300,215 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         stagedReady: 'ئامادەیە بۆ بارکردنی کۆدکراو',
       },
     },
+    paymentsModule: {
+      paymentHistory: {
+        title: 'مێژووی مامەڵە و پارەدانەکان',
+        subtitle:
+          'تۆماری تەواوی پسوڵەکانی ZainCash، QiCard، FIB، Gammal Tech، کارت و حەواڵە پەسەندکراوەکان.',
+        refreshBtn: 'نوێکردنەوە',
+        searchPlaceholder: 'گەڕان بە ژمارەی پسوڵە، سەرچاوە یان تێبینی...',
+        allMethods: 'هەموو شێوازەکان',
+        allStatuses: 'هەموو دۆخەکان',
+        totalApproved: 'پەسەندکراو',
+        totalPending: 'چاوەڕوانی پێداچوونەوە',
+        countLabel: 'مامەڵەکان',
+        emptyTitle: 'هێشتا هیچ مامەڵەیەک تۆمار نەکراوە',
+        emptySubtitle:
+          'پێشەکی، قیست و پارەدانی پسوڵەکان لێرەدا لەگەڵ پسوڵەی خۆکار پیشان دەدرێن.',
+        loadingError: 'کردنەوەی مێژووی پارەدان سەرکەوتوو نەبوو.',
+        cols: {
+          date: 'بەروار',
+          invoice: 'پسوڵە',
+          method: 'شێواز',
+          type: 'جۆر',
+          reference: 'سەرچاوە',
+          amount: 'بڕ',
+          status: 'دۆخ',
+        },
+        methodLabels: {
+          zaincash: 'ZainCash',
+          qicard: 'QiCard',
+          fib: 'بانکی عێراقی یەکەم (FIB)',
+          gammal_pay: 'Gammal Tech',
+          card_gateway: 'کارتی خێرا',
+          bank_transfer: 'حەواڵەی بانکی',
+          cash: 'کاش لە نووسینگە',
+          manual: 'پسوڵەی دەستی',
+        },
+        typeLabels: {
+          full: 'تەواوی پسوڵە',
+          deposit: 'پێشەکی',
+          installment: 'قیست',
+        },
+        viewReceiptBtn: 'پسوڵە',
+      },
+      payLinks: {
+        titleCustomer: 'پسوولەی پارەدانی QRـی ZainCash و QiCard و FIB',
+        titleStaff: 'لینکی QRـی پسوڵە و بیرهێنانەوەی واتساپ',
+        subtitleCustomer:
+          'کۆدی QRـی نێردراو سکان بکە بۆ ناردنی پێشەکی یان قیست لە ڕێگەی ZainCash، QiCard یان FIB، پاشان ژمارەی مامەڵەکە بنێرە.',
+        subtitleStaff:
+          'لینکی QR بۆ پێشەکی و قیست دروست بکە لە ڕێگەی ZainCash، QiCard یان FIB و پسوڵە بە واتساپ بنێرە.',
+        activeWalletsLabel: 'جزدانە چالاکەکانی وەرگرتن',
+        zaincashTitle: 'ZainCash',
+        qicardTitle: 'QiCard',
+        fibTitle: 'FIB',
+        copyWalletBtn: 'کۆپی جزدان',
+        copiedBtn: 'کۆپی کرا',
+        createTitle: 'دروستکردنی لینکی QRـی پارەدان',
+        invoiceLabel: 'پسوڵە',
+        noUnpaidInvoices: 'هەموو پسوڵەکان دراون',
+        providerLabel: 'تۆڕی جزدان',
+        typeLabel: 'جۆری پارەدان',
+        typeFull: 'تەواوی باڵانس',
+        typeDeposit: 'پێشەکی حجز',
+        typeInstallment: 'قیست',
+        depositPercentLabel: 'ڕێژەی پێشەکی %',
+        installmentNumberLabel: 'ژمارەی قیست',
+        installmentTotalLabel: 'کۆی قیستەکان',
+        amountLabel: 'بڕ (USD)',
+        remainingLabel: (amt) => `ماوە: ${amt}`,
+        whatsappPhoneLabel: 'ژمارەی واتساپ',
+        whatsappPhonePlaceholder: '+964 780 ...',
+        noteLabel: 'تێبینی پارەدان (دڵخوازانە)',
+        notePlaceholder: 'نموونە: پێشەکی قۆناغی یەکەم',
+        generateBtn: 'دروستکردنی لینکی QR',
+        generatingBtn: 'لینک دروست دەکرێت...',
+        generatedSuccess: (invNum) => `لینکی پارەدان و QR بۆ ${invNum} ئامادەیە.`,
+        activeLinksTitle: 'پسوولە QRـە نێردراوەکان',
+        emptyLinks:
+          'هێشتا هیچ پسوولەیەکی QRـی ZainCash، QiCard یان FIB بۆ هەژمارەکەت دەرنەکراوە. لەلایەن تیمی دارایی یان بەڕێوەبەری ناوەندی دروست دەکرێت.',
+        statusLabels: {
+          pending: 'چاوەڕوانی پارەدان',
+          paid: 'درا · پسوڵە تۆمارکرا',
+          cancelled: 'هەڵوەشاوەتەوە',
+          expired: 'بەسەرچووە',
+        },
+        copyPayLinkBtn: 'کۆپی لینک',
+        openPayPageBtn: 'کردنەوەی پەڕەی پارەدان',
+        sendWhatsAppBtn: 'ناردن بە واتساپ',
+        sendReminderBtn: 'بیرهێنانەوەی واتساپ',
+        remindedCount: (n) => `${n} نێردرا`,
+        cancelLinkBtn: 'هەڵوەشاندنەوە',
+        settledRefLabel: 'ژمارەی مامەڵە',
+        cancelledToast: 'لینکی پارەدان هەڵوەشێنرایەوە.',
+        missingWalletHint: 'جزدان هێشتا لەلایەن بەڕێوەبەری سەرەکییەوە دانەنراوە.',
+        customerNotice:
+          'تەنها بەڕێوەبەری ناوەندی و ستافی دارایی دەتوانن کۆدی QRـی فەرمی ZainCash و QiCard و FIB دروست بکەن. کۆدی QR سکان بکە و پارە بنێرە، پاشان ژمارەی مامەڵەکە لە خوارەوە بنێرە.',
+        submitTransferTitle: 'ناردن و پشتڕاستکردنەوەی پارەدان لە ڕێگەی QR',
+        txRefPlaceholder: 'ژمارەی مامەڵە (ZC-884210)',
+        payerNamePlaceholder: 'ناوی نێرەر (دڵخوازانە)',
+        submitTransferBtn: 'ناردن و پشتڕاستکردنەوەی پارەدان',
+        submittingTransferBtn: 'پشتڕاست دەکرێتەوە...',
+        settledSuccess: (invNum) =>
+          `پارەدان پشتڕاستکرایەوە و پسوڵە بۆ ${invNum} تۆمارکرا.`,
+      },
+      walletSettings: {
+        title: 'جزدانەکانی ZainCash و QiCard و FIBـی ناوەند',
+        subtitle:
+          'بەڕێوەبردنی ناونیشانی فەرمی جزدانەکانی ZainCash و QiCard و FIB کە لە لینک و پەڕەکانی QRـدا پیشان دەدرێن.',
+        roleBadgeAdmin: 'بەڕێوەبەری سەرەکی · دەستکاری دەکرێت',
+        roleBadgeLocked: 'تەنها بەڕێوەبەرە سەرەکییەکان',
+        lockedNotice:
+          'تەنها بەڕێوەبەرە سەرەکییەکان (Owner یان Admin) دەتوانن ناونیشانی جزدانەکانی ZainCash و QiCard و FIB بگۆڕن.',
+        zaincashWalletLabel: 'ژمارەی جزدان / ناسنامەی بازرگانی ZainCash',
+        zaincashWalletPlaceholder: '0780 558 6584',
+        zaincashTitleLabel: 'ناوی پیشاندانی ZainCash',
+        qicardWalletLabel: 'هەژمار / کارتی QiCard',
+        qicardWalletPlaceholder: '6218 0041 9204 8812',
+        qicardTitleLabel: 'ناوی پیشاندانی QiCard',
+        fibWalletLabel: 'هەژمار / کارتی / IBANـی FIB',
+        fibWalletPlaceholder: '4490 1280 0031 7742',
+        fibTitleLabel: 'ناوی پیشاندانی FIB',
+        currencyLabel: 'دراو',
+        instructionsLabel: 'ڕێنمایی پارەدان بۆ کڕیار',
+        instructionsPlaceholder: 'ڕێنماییەکان لەسەر پەڕەی پارەدانی ئۆنلاین...',
+        lastUpdatedLabel: (by) => `دوایین نوێکردنەوە لەلایەن ${by}`,
+        saveBtn: 'پاشەکەوتکردنی جزدانەکان',
+        savingBtn: 'پاشەکەوت دەکرێت...',
+        savedSuccess: 'ناونیشانی جزدانەکانی ZainCash و QiCard و FIB نوێکرانەوە.',
+      },
+      publicPayPage: {
+        eyebrow: 'دەروازەی پارەدانی دوور · Full Remove',
+        loadingText: 'زانیاری پارەدان دەکرێتەوە...',
+        notFoundTitle: 'لینکی پارەدان بەردەست نییە',
+        notFoundSubtitle:
+          'ئەم لینکە بوونی نییە یان هەڵوەشێنراوەتەوە. تکایە داوای لینکی نوێ بکە.',
+        backHomeBtn: 'گەڕانەوە بۆ سەرەتا',
+        portalBtn: 'پۆرتاڵی بەکارهێنەر',
+        billSummaryTitle: 'پوختەی پسوڵە و باڵانس',
+        invoiceLabel: 'پسوڵە',
+        caseLabel: 'کەیس',
+        serviceLabel: 'خزمەتگوزاری',
+        clientLabel: 'هەژمار',
+        totalBillLabel: 'کۆی پسوڵە',
+        alreadyPaidLabel: 'پێشتر دراوە',
+        remainingLabel: 'ماوەی باڵانس',
+        amountDueNowLabel: 'بڕی ئەم لینکە',
+        destinationTitle: 'ناونیشانی ناردن و کۆدی QR',
+        scanQrHint: 'کۆدی QR سکان بکە یان ژمارەی جزدانەکە کۆپی بکە بۆ ناردنی بڕی دیاریکراو.',
+        copyWalletBtn: 'کۆپی جزدان',
+        confirmTitle: 'پشتڕاستکردنەوەی ناردن و تۆمارکردنی خۆکاری پسوڵە',
+        confirmSubtitle:
+          'دوای تەواوکردنی حەواڵەکە لە ZainCash، QiCard، یان FIB، ژمارەی مامەڵە بنووسە بۆ تۆمارکردنی پسوڵە بە شێوەی خۆکار.',
+        txRefLabel: 'ژمارەی مامەڵەی ZainCash / QiCard / FIB',
+        txRefPlaceholder: 'نموونە: ZC-984122، QI-774011، یان FIB-440291',
+        payerNameLabel: 'ناوی نێردەر (دڵخوازانە)',
+        payerNamePlaceholder: 'ناوی سەر جزدان',
+        submitBtn: 'پشتڕاستکردنەوە و تۆمارکردنی پسوڵە',
+        submittingBtn: 'تۆمار دەکرێت...',
+        settledTitle: 'پارەدان پشتڕاستکرایەوە و پسوڵە تۆمارکرا',
+        settledSubtitle: 'پسوڵەکەت بە شێوەی خۆکار پەسەندکرا و لە باڵانسی پسوڵە کەم کرایەوە.',
+        alreadySettledNote: 'ئەم لینکە پێشتر دراوە و پسوڵەی بۆ کراوە.',
+        receiptIdLabel: 'ژمارەی پسوڵەی تۆمارکراو',
+        postedStatusLabel: 'دۆخی پسوڵە',
+        autoApprovedTag: 'پەسەندکراوی خۆکار',
+        cancelledBanner: 'ئەم لینکە هەڵوەشێنراوەتەوە و چیتر پارەدانی پێ ناکرێت.',
+        expiredBanner: 'ئەم لینکە بەسەرچووە. تکایە داوای لینکی نوێی واتساپ بکە.',
+      },
+    },
+    workflowPipeline: {
+      heading: 'ڕێڕەوی کارکردنی کەیس (٤ قۆناغ)',
+      stages: {
+        submitted: '١. ناردنی کەیس',
+        payment: '٢. پارەدانی پسوڵە',
+        processing: '٣. چارەسەری تیم',
+        finished: '٤. تەواوکردنی پڕۆسە',
+      },
+      stageStates: {
+        submittedDone: 'لەلایەن کڕیارەوە نێردرا',
+        paymentPaid: 'پسوڵە دراوە',
+        paymentDue: (amount) => `پارەدان ${amount}`,
+        paymentPendingReview: 'چاوەڕوانی پەسەندکردنی پارەدانە',
+        processingLocked: 'قفڵە تا پارە دەدرێت',
+        processingReady: 'کرایەوە · ئامادەیە بۆ تیم',
+        processingActive: 'لەلایەن تیمەوە کاری لەسەر دەکرێت',
+        processingDone: 'تەواوبووە لەلایەن تیمەوە',
+        processingRejected: 'داخراوە بەبێ پەسەندکردن',
+        finishedDone: 'پڕۆسە تەواوبوو',
+        finishedUpcoming: 'چاوەڕوانی تەواوبوونە',
+        finishedRejected: 'داخراو',
+      },
+      packageFieldLabel: 'پاکێجی خزمەتگوزاری و بڕی پسوڵە',
+      packageFieldHint: 'دوای ناردن پسوڵە بۆ ئەم خزمەتگوزارییە بە خۆکار دروست دەکرێت بۆ ئەوەی ڕاستەوخۆ بچیتە قۆناغی پارەدان.',
+      submitNextStepNote: 'هەنگاوی داهاتوو دوای ناردن: پارەدانی پسوڵەکە بۆ کردنەوەی چارەسەری تیم.',
+      createdPayRedirect: (caseNum, invNum, amount) =>
+        `کەیسی ${caseNum} نێردرا. پسوڵەی ${invNum} (${amount}) ئامادەیە — تکایە لێرە پارە بدە بۆ دەستپێکردنی تیم.`,
+      payInvoiceCta: (amount) => `پارەدانی پسوڵە (${amount})`,
+      payStepBannerTitle: (caseNum, invNum) => `قۆناغی ٢ لە ٤ · پارەدانی ${invNum} بۆ ${caseNum}`,
+      payStepBannerBody: 'پارەدان لێرە تەواوبکە بە کارت، Gammal Tech، یان ZainCash / QiCard / FIB بۆ دەستپێکردنی تیم.',
+      staffPaymentCol: 'پارەدان',
+      staffPaymentPaid: 'دراوە',
+      staffPaymentDue: 'چاوەڕوانی پارەدانە',
+      staffPaymentReview: 'لە پشکنیندایە',
+      staffGateBlockedTitle: 'چاوەڕوانی قۆناغی ٢ (پارەدانی پسوڵەی کڕیار)',
+      staffGateBlockedPending: 'کڕیار بەڵگەی پارەدانی ناردووە و چاوەڕوانی پەسەندکردنی بەڕێوەبەرایەتی ناوەندییە.',
+      staffGateBlockedUnpaid: (invNum) =>
+        `چارەسەری تیم قفڵ کراوە تا کڕیار پسوڵەی ${invNum} نەدات.`,
+      finishProcessBtn: 'تەواوکردنی پڕۆسە',
+      finishProcessHint: 'قۆناغی ٤ تەواو دەکات و کەیسەکە بە چارەسەرکراو دادەنێت.',
+      adminStatusLockedNote: 'دۆخەکانی چارەسەرکردن قفڵن تا پسوڵەی کڕیار دەدرێت یان پەسەند دەکرێت.',
+    },
   },
 };
 
@@ -4761,6 +5603,8 @@ export function translateActivitySummary(action: string, fallback: string, lang:
   if (lang === 'en') return fallback;
   const mapAr: Record<string, string> = {
     case_created: 'تم إنشاء حالة جديدة',
+    invoice_generated: 'تم إصدار فاتورة الحالة',
+    payment_confirmed: 'تم تأكيد الدفع وتفعيل المعالجة',
     evidence_uploaded: 'تم رفع ملف إثبات',
     case_status_changed: 'تم تحديث وضع الحالة',
     case_assigned: 'تم تعيين مسؤول للحالة',
@@ -4790,6 +5634,8 @@ export function translateActivitySummary(action: string, fallback: string, lang:
   };
   const mapKu: Record<string, string> = {
     case_created: 'کەیسی نوێ دروستکرا',
+    invoice_generated: 'پسوڵەی کەیس دروستکرا',
+    payment_confirmed: 'پارەدان پشتڕاستکرایەوە و کەیس کرایەوە',
     evidence_uploaded: 'فایلی بەڵگە بارکرا',
     case_status_changed: 'دۆخی کەیس نوێکرایەوە',
     case_assigned: 'بەرپرس بۆ کەیس دیاریکرا',

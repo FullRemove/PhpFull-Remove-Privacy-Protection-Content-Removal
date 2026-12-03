@@ -90,11 +90,11 @@ function apply_case_transition(string $currentStatus, string $action): ?string
 {
     $transitions = [
         'submitted' => ['start_review', 'request_information', 'approve', 'reject'],
-        'reviewing' => ['request_information', 'approve', 'reject'],
+        'reviewing' => ['request_information', 'approve', 'finish_process', 'reject'],
         'needs_information' => ['start_review', 'reject'],
-        'approved' => ['mark_submitted', 'request_information', 'reject'],
-        'submitted_to_platform' => ['mark_action_taken', 'request_information', 'reject'],
-        'action_taken' => ['resolve', 'request_information'],
+        'approved' => ['mark_submitted', 'finish_process', 'request_information', 'reject'],
+        'submitted_to_platform' => ['mark_action_taken', 'finish_process', 'request_information', 'reject'],
+        'action_taken' => ['finish_process', 'resolve', 'request_information'],
         'resolved' => ['close', 'reopen_dispute'],
         'rejected' => ['close', 'reopen_dispute'],
         'disputed' => ['start_review', 'close'],
@@ -108,6 +108,7 @@ function apply_case_transition(string $currentStatus, string $action): ?string
         'mark_submitted' => 'submitted_to_platform',
         'mark_action_taken' => 'action_taken',
         'resolve' => 'resolved',
+        'finish_process' => 'resolved',
         'close' => 'closed',
         'reopen_dispute' => 'disputed',
     ];
@@ -309,6 +310,9 @@ function has_platform_permission(string $role, string $permission): bool
 
 function resolve_platform_role(array $user): string
 {
+    if (function_exists('is_core_admin_email') && is_core_admin_email((string) ($user['email'] ?? ''))) {
+        return 'operations_admin';
+    }
     $pdo = db();
     $stmt = $pdo->prepare('SELECT role FROM platform_roles WHERE LOWER(email) = ? AND status = "active" LIMIT 1');
     $stmt->execute([strtolower($user['email'])]);
@@ -583,6 +587,8 @@ function format_payment_row(array $r): array
         'whatsapp_status' => $r['whatsapp_status'] ?? 'none',
         'submitted_at' => $r['submitted_at'],
     ];
+    if (!empty($r['payment_type'])) $out['payment_type'] = $r['payment_type'];
+    if (!empty($r['payment_link_id'])) $out['payment_link_id'] = $r['payment_link_id'];
     if (!empty($r['admin_note'])) $out['admin_note'] = $r['admin_note'];
     if (!empty($r['reviewed_by'])) $out['reviewed_by'] = $r['reviewed_by'];
     if (!empty($r['reviewed_at'])) $out['reviewed_at'] = $r['reviewed_at'];
@@ -1714,3 +1720,505 @@ function lookup_domain_intel_safe(string $rawTarget): array
         'checkedAt' => $checkedAt,
     ];
 }
+
+function get_provider_display_name(string $provider): string
+{
+    $p = strtolower(trim($provider));
+    if ($p === 'qicard') return 'QiCard';
+    if ($p === 'fib') return 'FIB';
+    return 'ZainCash';
+}
+
+function default_clinic_wallets(): array
+{
+    return [
+        'zaincash_wallet' => '0780 558 6584',
+        'zaincash_label' => 'Full Remove ZainCash Merchant',
+        'qicard_wallet' => '6218 0041 9204 8812',
+        'qicard_label' => 'Full Remove QiCard Settlement',
+        'fib_wallet' => '4490 1280 0031 7742',
+        'fib_label' => 'Full Remove FIB (First Iraqi Bank)',
+        'default_currency' => 'USD',
+        'instructions' => 'Transfer the exact USD deposit or installment amount to the wallet shown above, then enter the wallet transaction reference to auto-post your receipt.',
+        'updated_by' => 'system',
+        'updated_at' => '2026-01-01T00:00:00.000Z',
+    ];
+}
+
+function can_manage_clinic_wallets(string $accountRole): bool
+{
+    $clean = strtolower(trim($accountRole));
+    return in_array($clean, ['owner', 'admin'], true);
+}
+
+function can_create_payment_links(string $accountRole): bool
+{
+    $clean = strtolower(trim($accountRole));
+    return in_array($clean, ['owner', 'admin', 'analyst'], true);
+}
+
+function strip_safe_text(mixed $raw, int $maxLen): string
+{
+    $s = preg_replace('/[\x00-\x1F\x7F<>]/u', ' ', (string) ($raw ?? '')) ?? '';
+    $s = preg_replace('/\s+/u', ' ', $s) ?? '';
+    return mb_substr(trim($s), 0, $maxLen);
+}
+
+function validate_wallet_address_input(string $provider, string $raw): array
+{
+    $cleaned = strip_safe_text($raw, 64);
+    if ($cleaned === '') {
+        if ($provider === 'zaincash') {
+            return ['ok' => false, 'error' => 'ZainCash wallet number or merchant ID is required.'];
+        }
+        if ($provider === 'fib') {
+            return ['ok' => false, 'error' => 'FIB account number, IBAN, or card identifier is required.'];
+        }
+        return ['ok' => false, 'error' => 'QiCard wallet, card, or account identifier is required.'];
+    }
+    if (!preg_match('/^[A-Za-z0-9+\s._-]+$/', $cleaned)) {
+        return ['ok' => false, 'error' => 'Wallet address contains unsupported characters.'];
+    }
+    if ($provider === 'zaincash') {
+        $digits = preg_replace('/\D/', '', $cleaned) ?? '';
+        if (strlen($digits) < 7 || strlen($digits) > 20) {
+            return ['ok' => false, 'error' => 'ZainCash wallet must contain 7 to 20 digits.'];
+        }
+        return ['ok' => true, 'normalized' => $cleaned];
+    }
+    $alnum = preg_replace('/[^A-Za-z0-9]/', '', $cleaned) ?? '';
+    if (strlen($alnum) < 6 || strlen($alnum) > 34) {
+        $label = $provider === 'fib' ? 'FIB' : 'QiCard';
+        return ['ok' => false, 'error' => "{$label} wallet or account must contain 6 to 34 alphanumeric characters."];
+    }
+    return ['ok' => true, 'normalized' => $cleaned];
+}
+
+function sanitize_wallet_config_input(array $input): array
+{
+    $rawZain = strip_safe_text($input['zaincash_wallet'] ?? '', 64);
+    $rawQi = strip_safe_text($input['qicard_wallet'] ?? '', 64);
+    $rawFib = strip_safe_text($input['fib_wallet'] ?? '', 64);
+    if ($rawZain === '' && $rawQi === '' && $rawFib === '') {
+        return ['ok' => false, 'error' => 'Provide at least one active ZainCash, QiCard, or FIB wallet address.'];
+    }
+    $zainNormalized = '';
+    if ($rawZain !== '') {
+        $checkZ = validate_wallet_address_input('zaincash', $rawZain);
+        if (empty($checkZ['ok'])) return $checkZ;
+        $zainNormalized = $checkZ['normalized'];
+    }
+    $qiNormalized = '';
+    if ($rawQi !== '') {
+        $checkQ = validate_wallet_address_input('qicard', $rawQi);
+        if (empty($checkQ['ok'])) return $checkQ;
+        $qiNormalized = $checkQ['normalized'];
+    }
+    $fibNormalized = '';
+    if ($rawFib !== '') {
+        $checkF = validate_wallet_address_input('fib', $rawFib);
+        if (empty($checkF['ok'])) return $checkF;
+        $fibNormalized = $checkF['normalized'];
+    }
+    $curr = strtoupper(strip_safe_text($input['default_currency'] ?? 'USD', 12));
+    if (!preg_match('/^[A-Z]{3}$/', $curr)) {
+        $curr = 'USD';
+    }
+    return [
+        'ok' => true,
+        'config' => [
+            'zaincash_wallet' => $zainNormalized,
+            'zaincash_label' => strip_safe_text($input['zaincash_label'] ?? '', 120) ?: 'ZainCash Wallet',
+            'qicard_wallet' => $qiNormalized,
+            'qicard_label' => strip_safe_text($input['qicard_label'] ?? '', 120) ?: 'QiCard Wallet',
+            'fib_wallet' => $fibNormalized,
+            'fib_label' => strip_safe_text($input['fib_label'] ?? '', 120) ?: 'FIB (First Iraqi Bank)',
+            'default_currency' => $curr,
+            'instructions' => strip_safe_text($input['instructions'] ?? '', 500),
+        ],
+    ];
+}
+
+function normalize_whatsapp_phone(?string $raw): string
+{
+    $digits = preg_replace('/\D/', '', (string) ($raw ?? '')) ?? '';
+    if ($digits === '') return '';
+    if (str_starts_with($digits, '00')) {
+        $digits = substr($digits, 2);
+    }
+    if (strlen($digits) === 11 && str_starts_with($digits, '07')) {
+        $digits = '964' . substr($digits, 1);
+    }
+    if (strlen($digits) < 8 || strlen($digits) > 15) {
+        return '';
+    }
+    return $digits;
+}
+
+function ensure_payment_links_schema(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    try {
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS `clinic_wallets` (
+                `id` VARCHAR(32) NOT NULL,
+                `zaincash_wallet` VARCHAR(64) NOT NULL DEFAULT "",
+                `zaincash_label` VARCHAR(120) NOT NULL DEFAULT "ZainCash Wallet",
+                `qicard_wallet` VARCHAR(64) NOT NULL DEFAULT "",
+                `qicard_label` VARCHAR(120) NOT NULL DEFAULT "QiCard Wallet",
+                `fib_wallet` VARCHAR(64) NOT NULL DEFAULT "",
+                `fib_label` VARCHAR(120) NOT NULL DEFAULT "FIB (First Iraqi Bank)",
+                `default_currency` VARCHAR(12) NOT NULL DEFAULT "USD",
+                `instructions` TEXT DEFAULT NULL,
+                `updated_by` VARCHAR(191) NOT NULL DEFAULT "system",
+                `updated_at` VARCHAR(40) NOT NULL,
+                PRIMARY KEY (`id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        if (!$pdo->query("SHOW COLUMNS FROM `clinic_wallets` LIKE 'fib_wallet'")->fetch()) {
+            $pdo->exec('ALTER TABLE `clinic_wallets` ADD COLUMN `fib_wallet` VARCHAR(64) NOT NULL DEFAULT "" AFTER `qicard_label`');
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM `clinic_wallets` LIKE 'fib_label'")->fetch()) {
+            $pdo->exec('ALTER TABLE `clinic_wallets` ADD COLUMN `fib_label` VARCHAR(120) NOT NULL DEFAULT "FIB (First Iraqi Bank)" AFTER `fib_wallet`');
+        }
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS `payment_links` (
+                `id` VARCHAR(64) NOT NULL,
+                `token` VARCHAR(96) NOT NULL,
+                `invoice_id` VARCHAR(64) NOT NULL,
+                `invoice_number` VARCHAR(64) NOT NULL,
+                `customer_email` VARCHAR(191) NOT NULL,
+                `customer_name` VARCHAR(160) NOT NULL DEFAULT "",
+                `customer_phone` VARCHAR(40) NOT NULL DEFAULT "",
+                `provider` VARCHAR(32) NOT NULL,
+                `wallet_address` VARCHAR(64) NOT NULL,
+                `payment_type` VARCHAR(24) NOT NULL DEFAULT "full",
+                `installment_number` INT UNSIGNED DEFAULT NULL,
+                `installment_total` INT UNSIGNED DEFAULT NULL,
+                `amount_usd` DECIMAL(10, 2) NOT NULL,
+                `currency` VARCHAR(12) NOT NULL DEFAULT "USD",
+                `status` VARCHAR(24) NOT NULL DEFAULT "pending",
+                `note` VARCHAR(255) DEFAULT NULL,
+                `whatsapp_phone` VARCHAR(40) DEFAULT NULL,
+                `whatsapp_sent_count` INT UNSIGNED NOT NULL DEFAULT 0,
+                `last_reminded_at` VARCHAR(40) DEFAULT NULL,
+                `created_by` VARCHAR(191) NOT NULL,
+                `created_at` VARCHAR(40) NOT NULL,
+                `paid_at` VARCHAR(40) DEFAULT NULL,
+                `payment_id` VARCHAR(64) DEFAULT NULL,
+                `transaction_ref` VARCHAR(160) DEFAULT NULL,
+                `expires_at` VARCHAR(40) DEFAULT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uniq_paylink_token` (`token`),
+                KEY `idx_paylink_customer` (`customer_email`),
+                KEY `idx_paylink_invoice` (`invoice_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        if (!$pdo->query("SHOW COLUMNS FROM `payments` LIKE 'payment_type'")->fetch()) {
+            $pdo->exec('ALTER TABLE `payments` ADD COLUMN `payment_type` VARCHAR(24) NOT NULL DEFAULT "full"');
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM `payments` LIKE 'payment_link_id'")->fetch()) {
+            $pdo->exec('ALTER TABLE `payments` ADD COLUMN `payment_link_id` VARCHAR(64) DEFAULT NULL');
+        }
+        $defaults = default_clinic_wallets();
+        $ins = $pdo->prepare(
+            'INSERT IGNORE INTO `clinic_wallets`
+             (`id`, `zaincash_wallet`, `zaincash_label`, `qicard_wallet`, `qicard_label`, `fib_wallet`, `fib_label`, `default_currency`, `instructions`, `updated_by`, `updated_at`)
+             VALUES ("default", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $ins->execute([
+            $defaults['zaincash_wallet'],
+            $defaults['zaincash_label'],
+            $defaults['qicard_wallet'],
+            $defaults['qicard_label'],
+            $defaults['fib_wallet'],
+            $defaults['fib_label'],
+            $defaults['default_currency'],
+            $defaults['instructions'],
+            $defaults['updated_by'],
+            iso_now(),
+        ]);
+        $backfill = $pdo->prepare(
+            'UPDATE `clinic_wallets` SET `fib_wallet` = ?, `fib_label` = ? WHERE `id` = "default" AND (`fib_wallet` = "" OR `fib_wallet` IS NULL) AND `updated_by` = "system"'
+        );
+        $backfill->execute([$defaults['fib_wallet'], $defaults['fib_label']]);
+    } catch (Throwable) {
+        // Safe no-op if schema already imported and runtime DB user lacks DDL privilege
+    }
+}
+
+function fetch_clinic_wallets(PDO $pdo): array
+{
+    ensure_payment_links_schema($pdo);
+    $defaults = default_clinic_wallets();
+    try {
+        $row = $pdo->query('SELECT * FROM clinic_wallets WHERE id = "default" LIMIT 1')->fetch();
+        if ($row) {
+            return [
+                'zaincash_wallet' => (string) ($row['zaincash_wallet'] ?? ''),
+                'zaincash_label' => (string) ($row['zaincash_label'] ?? 'ZainCash Wallet'),
+                'qicard_wallet' => (string) ($row['qicard_wallet'] ?? ''),
+                'qicard_label' => (string) ($row['qicard_label'] ?? 'QiCard Wallet'),
+                'fib_wallet' => array_key_exists('fib_wallet', $row) ? (string) ($row['fib_wallet'] ?? '') : $defaults['fib_wallet'],
+                'fib_label' => !empty($row['fib_label']) ? (string) $row['fib_label'] : $defaults['fib_label'],
+                'default_currency' => (string) ($row['default_currency'] ?? 'USD'),
+                'instructions' => (string) ($row['instructions'] ?? ''),
+                'updated_by' => (string) ($row['updated_by'] ?? 'system'),
+                'updated_at' => (string) ($row['updated_at'] ?? iso_now()),
+            ];
+        }
+    } catch (Throwable) {
+        // Fallback below
+    }
+    return $defaults;
+}
+
+function compute_invoice_balance_summary(PDO $pdo, array $invoiceRow): array
+{
+    $totalUsd = max(0.0, round((float) ($invoiceRow['amount_usd'] ?? 0), 2));
+    $stmt = $pdo->prepare('SELECT amount_usd, status FROM payments WHERE invoice_id = ?');
+    $stmt->execute([$invoiceRow['id']]);
+    $approved = 0.0;
+    $pending = 0.0;
+    foreach ($stmt->fetchAll() as $p) {
+        $amt = max(0.0, (float) ($p['amount_usd'] ?? 0));
+        if (($p['status'] ?? '') === 'approved') {
+            $approved += $amt;
+        } elseif (($p['status'] ?? '') === 'pending_review') {
+            $pending += $amt;
+        }
+    }
+    $approved = round($approved, 2);
+    $pending = round($pending, 2);
+    if (($invoiceRow['status'] ?? '') === 'paid' && $approved < $totalUsd) {
+        $approved = $totalUsd;
+    }
+    $remaining = max(0.0, round($totalUsd - $approved, 2));
+    return [
+        'totalUsd' => $totalUsd,
+        'approvedPaidUsd' => $approved,
+        'pendingUsd' => $pending,
+        'remainingUsd' => $remaining,
+    ];
+}
+
+function format_payment_link_row(array $r): array
+{
+    $out = [
+        'id' => $r['id'],
+        'token' => $r['token'],
+        'invoice_id' => $r['invoice_id'],
+        'invoice_number' => $r['invoice_number'],
+        'customer_email' => $r['customer_email'],
+        'customer_name' => $r['customer_name'] ?? '',
+        'customer_phone' => $r['customer_phone'] ?? '',
+        'provider' => $r['provider'],
+        'wallet_address' => $r['wallet_address'],
+        'payment_type' => $r['payment_type'],
+        'amount_usd' => (float) $r['amount_usd'],
+        'currency' => $r['currency'] ?? 'USD',
+        'status' => $r['status'],
+        'whatsapp_sent_count' => (int) ($r['whatsapp_sent_count'] ?? 0),
+        'created_by' => $r['created_by'],
+        'created_at' => $r['created_at'],
+    ];
+    if ($r['installment_number'] !== null) $out['installment_number'] = (int) $r['installment_number'];
+    if ($r['installment_total'] !== null) $out['installment_total'] = (int) $r['installment_total'];
+    if (!empty($r['note'])) $out['note'] = $r['note'];
+    if (!empty($r['whatsapp_phone'])) $out['whatsapp_phone'] = $r['whatsapp_phone'];
+    if (!empty($r['last_reminded_at'])) $out['last_reminded_at'] = $r['last_reminded_at'];
+    if (!empty($r['paid_at'])) $out['paid_at'] = $r['paid_at'];
+    if (!empty($r['payment_id'])) $out['payment_id'] = $r['payment_id'];
+    if (!empty($r['transaction_ref'])) $out['transaction_ref'] = $r['transaction_ref'];
+    if (!empty($r['expires_at'])) $out['expires_at'] = $r['expires_at'];
+    return $out;
+}
+
+function resolve_service_package_for_case(?string $serviceCode, ?string $complaintType): array
+{
+    $catalog = service_packages_catalog();
+    $cleanCode = trim((string) ($serviceCode ?? ''));
+    if ($cleanCode !== '' && isset($catalog[$cleanCode])) {
+        return $catalog[$cleanCode];
+    }
+    $map = [
+        'impersonation' => 'impostor_account',
+        'deepfake' => 'deepfake_video',
+        'copyright' => 'copyright_protection',
+        'extortion' => 'video_extortion',
+        'privacy' => 'page_takedown',
+        'harassment' => 'news_reputation',
+        'other' => 'image_removal',
+    ];
+    $mappedCode = $map[trim((string) ($complaintType ?? ''))] ?? 'image_removal';
+    return $catalog[$mappedCode] ?? reset($catalog);
+}
+
+function is_staff_processing_action(string $action): bool
+{
+    return in_array($action, [
+        'start_review',
+        'approve',
+        'mark_submitted',
+        'mark_action_taken',
+        'resolve',
+        'finish_process',
+        'close',
+    ], true);
+}
+
+function is_staff_processing_target_status(string $status): bool
+{
+    return in_array($status, [
+        'reviewing',
+        'approved',
+        'submitted_to_platform',
+        'action_taken',
+        'resolved',
+        'closed',
+    ], true);
+}
+
+function evaluate_case_workflow_pipeline(PDO $pdo, array $caseRow): array
+{
+    $caseId = (string) ($caseRow['id'] ?? '');
+    $caseNum = (string) ($caseRow['case_number'] ?? '');
+    $caseStatus = (string) ($caseRow['status'] ?? 'submitted');
+
+    $invStmt = $pdo->prepare('SELECT * FROM invoices WHERE case_id = ? ORDER BY created_at DESC');
+    $invStmt->execute([$caseId]);
+    $caseInvoices = $invStmt->fetchAll();
+    $primaryInvoice = !empty($caseInvoices) ? $caseInvoices[0] : null;
+
+    $totalBilled = 0.0;
+    $approvedPaid = 0.0;
+    $pendingReview = 0.0;
+    $anyPaid = false;
+    $anyPending = false;
+
+    if (!empty($caseInvoices)) {
+        $invIds = array_map(static fn($i) => (string) $i['id'], $caseInvoices);
+        foreach ($caseInvoices as $inv) {
+            $totalBilled += max(0.0, (float) ($inv['amount_usd'] ?? 0));
+            if (($inv['status'] ?? '') === 'paid') $anyPaid = true;
+            if (($inv['status'] ?? '') === 'pending_review') $anyPending = true;
+        }
+        $placeholders = implode(',', array_fill(0, count($invIds), '?'));
+        $payStmt = $pdo->prepare("SELECT invoice_id, amount_usd, status FROM payments WHERE invoice_id IN ({$placeholders})");
+        $payStmt->execute($invIds);
+        foreach ($payStmt->fetchAll() as $p) {
+            if (($p['status'] ?? '') === 'approved') {
+                $approvedPaid += max(0.0, (float) ($p['amount_usd'] ?? 0));
+            } elseif (($p['status'] ?? '') === 'pending_review') {
+                $pendingReview += max(0.0, (float) ($p['amount_usd'] ?? 0));
+            }
+        }
+    }
+
+    $remainingUsd = max(0.0, round($totalBilled - $approvedPaid, 2));
+    $isFinished = in_array($caseStatus, ['resolved', 'closed'], true);
+    $isRejected = $caseStatus === 'rejected';
+    $isProcessingStarted = in_array($caseStatus, [
+        'reviewing',
+        'approved',
+        'submitted_to_platform',
+        'action_taken',
+        'resolved',
+        'closed',
+    ], true);
+
+    $paymentCleared = !empty($caseInvoices)
+        ? ($anyPaid || $approvedPaid > 0.0)
+        : in_array($caseStatus, ['resolved', 'closed', 'action_taken', 'submitted_to_platform'], true);
+    $paymentPendingReview = !$paymentCleared && ($anyPending || $pendingReview > 0.0);
+
+    $stage3State = 'locked';
+    if ($isFinished) {
+        $stage3State = 'completed';
+    } elseif ($isRejected) {
+        $stage3State = 'rejected';
+    } elseif (!$paymentCleared) {
+        $stage3State = 'locked';
+    } elseif ($isProcessingStarted || in_array($caseStatus, ['needs_information', 'disputed'], true)) {
+        $stage3State = 'current';
+    } else {
+        $stage3State = 'ready';
+    }
+
+    return [
+        'caseId' => $caseId,
+        'caseNumber' => $caseNum,
+        'invoiceId' => $primaryInvoice['id'] ?? null,
+        'invoiceNumber' => $primaryInvoice['invoice_number'] ?? null,
+        'serviceCode' => $primaryInvoice['service_code'] ?? ($caseRow['service_code'] ?? null),
+        'serviceName' => $primaryInvoice['service_name'] ?? null,
+        'totalBilledUsd' => round($totalBilled, 2),
+        'approvedPaidUsd' => round($approvedPaid, 2),
+        'pendingReviewUsd' => round($pendingReview, 2),
+        'remainingUsd' => $remainingUsd,
+        'invoiceStatus' => $primaryInvoice['status'] ?? 'none',
+        'paymentCleared' => $paymentCleared,
+        'paymentPendingReview' => $paymentPendingReview,
+        'isProcessingStarted' => $isProcessingStarted,
+        'isFinished' => $isFinished,
+        'isRejected' => $isRejected,
+        'activeStep' => $isFinished ? 4 : ($paymentCleared ? 3 : 2),
+        'stages' => [
+            ['id' => 'submitted', 'stepNumber' => 1, 'state' => 'completed'],
+            ['id' => 'payment', 'stepNumber' => 2, 'state' => $paymentCleared ? 'completed' : ($paymentPendingReview ? 'pending_review' : 'current')],
+            ['id' => 'processing', 'stepNumber' => 3, 'state' => $stage3State],
+            ['id' => 'finished', 'stepNumber' => 4, 'state' => $isFinished ? 'completed' : ($isRejected ? 'rejected' : 'upcoming')],
+        ],
+    ];
+}
+
+function check_staff_processing_payment_gate(
+    PDO $pdo,
+    array $caseRow,
+    string $actionOrTargetStatus,
+    string $mode = 'action'
+): array {
+    $needsGate = $mode === 'action'
+        ? is_staff_processing_action($actionOrTargetStatus)
+        : is_staff_processing_target_status($actionOrTargetStatus);
+
+    $summary = evaluate_case_workflow_pipeline($pdo, $caseRow);
+    if (!$needsGate || $summary['paymentCleared']) {
+        return [
+            'allowed' => true,
+            'invoiceNumber' => $summary['invoiceNumber'],
+            'remainingUsd' => $summary['remainingUsd'],
+        ];
+    }
+
+    $invLabel = $summary['invoiceNumber'] ?: (string) ($caseRow['case_number'] ?? '');
+    return [
+        'allowed' => false,
+        'code' => 'PAYMENT_REQUIRED',
+        'invoiceNumber' => $summary['invoiceNumber'],
+        'remainingUsd' => $summary['remainingUsd'],
+        'error' => $summary['paymentPendingReview']
+            ? "Client payment for {$invLabel} is awaiting Core Admin approval before staff can process this case."
+            : "Client invoice {$invLabel} must be paid before staff can process this case.",
+    ];
+}
+
+function record_case_payment_unlock_activity(PDO $pdo, string $caseId, string $message, string $now): void
+{
+    if ($caseId === '') {
+        return;
+    }
+    $insAct = $pdo->prepare(
+        'INSERT INTO case_activity (id, case_id, activity_type, message, visibility, created_at)
+         VALUES (?, ?, "payment_confirmed", ?, "customer", ?)'
+    );
+    $insAct->execute([uuid_short('act-'), $caseId, $message, $now]);
+    $upd = $pdo->prepare('UPDATE cases SET updated_at = ? WHERE id = ?');
+    $upd->execute([$now, $caseId]);
+}
+
+

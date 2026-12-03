@@ -25,7 +25,7 @@ export function RemovalSealIcon({
         <>
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -top-1 end-0.5 h-1.5 w-1.5 rounded-full bg-[#22D3EE] animate-[frSparkleDot_800ms_ease-out_140ms_both]"
+            className="pointer-events-none absolute -top-1 end-0.5 h-1.5 w-1.5 rounded-full bg-[#38BDF8] animate-[frSparkleDot_800ms_ease-out_140ms_both]"
           />
           <span
             aria-hidden="true"
@@ -67,7 +67,7 @@ export function RemovalConfirmedBadge({ label, dataTestId }: RemovalConfirmedBad
   return (
     <span
       data-testid={dataTestId}
-      className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 animate-[frFadeUp_220ms_cubic-bezier(0.16,1,0.3,1)_both]"
+      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 animate-[frFadeUp_220ms_cubic-bezier(0.16,1,0.3,1)_both]"
     >
       <RemovalSealIcon size="sm" animate />
       <span>{label}</span>

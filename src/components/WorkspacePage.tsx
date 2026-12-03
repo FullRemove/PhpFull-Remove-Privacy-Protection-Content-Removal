@@ -49,6 +49,7 @@ import {
   computeWorkspaceSummaryMetrics,
   deriveDefaultEvidenceTitle,
   evaluateCaseReadiness,
+  evaluateCaseWorkflowPipeline,
   filterAndSortInvoices,
   filterWorkspaceCases,
   formatCurrencyUsd,
@@ -59,8 +60,10 @@ import {
   mergeWorkspaceToastAlerts,
   normalizeKycStatus,
   pickDefaultActiveCaseForUpload,
+  resolveServicePackageForCase,
   SERVICE_PACKAGES,
   validateKycUploadFile,
+  type CaseWorkflowSummary,
   type ComplaintType,
   type EvidenceCategory,
   type InvoiceRecord,
@@ -72,16 +75,20 @@ import {
   type WorkspaceCaseAlert,
 } from '../lib/caseLogic';
 import { triggerBlobDownload, triggerCertificatePrint } from '../lib/downloadFile';
+import { computeInvoiceBalanceSummary } from '../lib/paymentLinks';
 import { BrandLogoMark } from './BrandLogoMark';
 import { CaseActivityLog } from './CaseActivityLog';
 import { CaseJourneyIndicator } from './CaseJourneyIndicator';
 import { CasePhaseTracker, type CustomerWsStatus } from './CasePhaseTracker';
+import { CaseWorkflowPipeline } from './CaseWorkflowPipeline';
 import {
   EvidenceDropZone,
   type StagedEvidenceUploadFile,
 } from './EvidenceDropZone';
 import { PortalLanguageSwitcher } from './PortalLanguageSwitcher';
 import { PaymentGateway } from './PaymentGateway';
+import { PaymentHistory } from './PaymentHistory';
+import { PayLinksPanel } from './PayLinksPanel';
 import { PWAInstallButton } from './PWAInstallButton';
 import { QuickJumpModal } from './QuickJumpModal';
 import { RemovalConfirmedBadge, RemovalSealIcon } from './RemovalSuccessAnimation';
@@ -291,6 +298,9 @@ export function WorkspacePage({
   const [newPlatform, setNewPlatform] = useState('Instagram');
   const [newUrl, setNewUrl] = useState('');
   const [newType, setNewType] = useState<ComplaintType>('impersonation');
+  const [newServiceCode, setNewServiceCode] = useState(() =>
+    resolveServicePackageForCase(undefined, 'impersonation').code
+  );
   const [newDesc, setNewDesc] = useState('');
 
   // Billing & Invoice Statement Modal
@@ -306,6 +316,7 @@ export function WorkspacePage({
   const [cardHolder, setCardHolder] = useState('');
   const [cardLast4, setCardLast4] = useState('');
   const [cardBusy, setCardBusy] = useState(false);
+  const [billingRefreshSeq, setBillingRefreshSeq] = useState(0);
   const [statementInvoice, setStatementInvoice] = useState<InvoiceRecord | null>(null);
 
   // Support
@@ -469,6 +480,57 @@ export function WorkspacePage({
     [data, invQuery, invSort]
   );
 
+  const workflowByCaseId = useMemo(() => {
+    const map: Record<string, CaseWorkflowSummary> = {};
+    const cases = data?.cases || [];
+    const invoices = data?.invoices || [];
+    const payments = data?.payments || [];
+    for (const c of cases) {
+      map[c.id] = evaluateCaseWorkflowPipeline(c, invoices, payments);
+    }
+    return map;
+  }, [data?.cases, data?.invoices, data?.payments]);
+
+  const selectedCaseWorkflow = useMemo(
+    () =>
+      selectedCase
+        ? workflowByCaseId[selectedCase.id] ||
+          evaluateCaseWorkflowPipeline(selectedCase, data?.invoices || [], data?.payments || [])
+        : null,
+    [selectedCase, workflowByCaseId, data?.invoices, data?.payments]
+  );
+
+  const selectedBillingWorkflow = useMemo(() => {
+    if (!payInvoiceId || !data?.invoices || !data?.cases) return null;
+    const inv = data.invoices.find((i) => i.id === payInvoiceId);
+    if (!inv) return null;
+    const c = data.cases.find((item) => item.id === inv.case_id);
+    if (!c) return null;
+    return workflowByCaseId[c.id] || evaluateCaseWorkflowPipeline(c, data.invoices, data.payments);
+  }, [payInvoiceId, data?.invoices, data?.cases, data?.payments, workflowByCaseId]);
+
+  const billingTotals = useMemo(() => {
+    const invs = data?.invoices || [];
+    const pays = data?.payments || [];
+    let totalBilled = 0;
+    let totalPaid = 0;
+    let totalRemaining = 0;
+    let totalPending = 0;
+    for (const inv of invs) {
+      const b = computeInvoiceBalanceSummary(inv, pays);
+      totalBilled += b.totalUsd;
+      totalPaid += b.approvedPaidUsd;
+      totalRemaining += b.remainingUsd;
+      totalPending += b.pendingUsd;
+    }
+    return {
+      totalBilled: Number(totalBilled.toFixed(2)),
+      totalPaid: Number(totalPaid.toFixed(2)),
+      totalRemaining: Number(totalRemaining.toFixed(2)),
+      totalPending: Number(totalPending.toFixed(2)),
+    };
+  }, [data?.invoices, data?.payments]);
+
   const unreadCount = useMemo(
     () => (data ? data.notifications.filter((n) => !n.read).length : 0),
     [data]
@@ -630,6 +692,7 @@ export function WorkspacePage({
   const handleCreateCase = async (e: FormEvent) => {
     e.preventDefault();
     setBanner(null);
+    const chosenPackage = resolveServicePackageForCase(newServiceCode, newType);
     const res = await authFetch('/api/cases.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -638,6 +701,7 @@ export function WorkspacePage({
         platform: newPlatform,
         source_url: newUrl,
         complaint_type: newType,
+        service_code: chosenPackage.code,
         description: newDesc,
       }),
     });
@@ -649,11 +713,24 @@ export function WorkspacePage({
     setNewTitle('');
     setNewUrl('');
     setNewDesc('');
-    setBanner({
-      kind: 'success',
-      text: t.workspace.submitForm.createdBanner(json.case.case_number),
-    });
-    setTab('cases');
+    if (json.invoice?.id) {
+      setPayInvoiceId(json.invoice.id);
+      setBanner({
+        kind: 'success',
+        text: t.workflowPipeline.createdPayRedirect(
+          json.case.case_number,
+          json.invoice.invoice_number,
+          formatCurrencyUsd(Number(json.invoice.amount_usd || chosenPackage.priceUsd))
+        ),
+      });
+      setTab('billing');
+    } else {
+      setBanner({
+        kind: 'success',
+        text: t.workspace.submitForm.createdBanner(json.case.case_number),
+      });
+      setTab('cases');
+    }
     await loadWorkspace();
   };
 
@@ -895,6 +972,7 @@ export function WorkspacePage({
       kind: 'success',
       text: t.workspace.billingTab.manualSuccess(json.payment.reference),
     });
+    setBillingRefreshSeq((s) => s + 1);
     await loadWorkspace();
   };
 
@@ -923,6 +1001,7 @@ export function WorkspacePage({
         kind: 'success',
         text: t.workspace.billingTab.cardSuccess(json.payment.reference, json.invoice.invoice_number),
       });
+      setBillingRefreshSeq((s) => s + 1);
       await loadWorkspace();
     } finally {
       setCardBusy(false);
@@ -1137,10 +1216,10 @@ export function WorkspacePage({
     : [];
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#07142B] flex overflow-x-hidden">
+    <div className="min-h-screen bg-[#F7F9FC] text-[#081121] flex overflow-x-hidden">
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-20 bg-[#07142B]/45 backdrop-blur-[1px] lg:hidden"
+          className="fixed inset-0 z-20 bg-[#081121]/45 backdrop-blur-[1px] lg:hidden"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -1153,7 +1232,7 @@ export function WorkspacePage({
         }`}
       >
         <div>
-          <div className="flex h-14 items-center justify-between border-b border-slate-200/80 px-5">
+          <div className="flex h-16 items-center justify-between border-b border-slate-200/80 px-5">
             <button
               type="button"
               onClick={() => onNavigate('/')}
@@ -1165,17 +1244,17 @@ export function WorkspacePage({
               type="button"
               onClick={() => setSidebarOpen(false)}
               aria-label={t.common.close}
-              className="text-slate-500 hover:text-[#07142B] lg:hidden cursor-pointer"
+              className="text-slate-500 hover:text-[#081121] lg:hidden cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="px-4 py-3.5 border-b border-slate-100 bg-[#F8FAFC]">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#0B7285]">
+          <div className="px-4 py-3.5 border-b border-slate-100 bg-[#F7F9FC]">
+            <div className="text-[11px] font-semibold text-[#0E7490]">
               {t.workspace.roleLabel}
             </div>
-            <div className="mt-1 truncate text-xs font-semibold text-[#07142B]">
+            <div className="mt-1 truncate text-xs font-semibold text-[#081121]">
               {data?.user.name || t.common.loading}
             </div>
             <div className="truncate font-mono text-[11px] text-slate-500" dir="ltr">
@@ -1197,18 +1276,18 @@ export function WorkspacePage({
                   }}
                   className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition cursor-pointer ${
                     active
-                      ? 'bg-[#07142B] text-white font-semibold shadow-2xs'
-                      : 'text-slate-600 hover:bg-slate-100/75 hover:text-[#07142B]'
+                      ? 'bg-[#081121] text-white font-semibold'
+                      : 'text-slate-600 hover:bg-slate-100/75 hover:text-[#081121]'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#22D3EE]' : 'text-slate-400'}`} />
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#7DD3FC]' : 'text-slate-400'}`} />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {typeof item.count === 'number' && item.count > 0 && (
                     <span
                       className={`font-mono text-[11px] tabular-nums ${
-                        active ? 'text-cyan-200' : 'text-slate-500'
+                        active ? 'text-[#7DD3FC]' : 'text-slate-500'
                       }`}
                     >
                       {item.count}
@@ -1225,7 +1304,7 @@ export function WorkspacePage({
             <button
               type="button"
               onClick={() => onNavigate('/staff')}
-              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 px-3 py-2 text-start text-xs font-semibold text-[#0B7285] hover:bg-[#F8FAFC] hover:border-slate-300 transition cursor-pointer"
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-[#EEF2F7]/65 px-3 py-2 text-start text-xs font-semibold text-[#0E7490] hover:bg-[#EEF2F7] hover:border-slate-300 transition cursor-pointer"
             >
               <span>{t.workspace.switchToStaff}</span>
               <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
@@ -1234,7 +1313,7 @@ export function WorkspacePage({
           <button
             type="button"
             onClick={handleSignOut}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100/75 hover:text-[#07142B] transition cursor-pointer"
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100/75 hover:text-[#081121] transition cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
             <span>{t.common.signOut}</span>
@@ -1244,12 +1323,12 @@ export function WorkspacePage({
 
       {/* Main Content */}
       <div className={`flex-1 min-w-0 flex flex-col ${printableReportCases ? 'no-print' : ''}`}>
-        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/80 bg-white/90 px-4 sm:px-6 py-2 md:py-0 md:h-14 backdrop-blur-md no-print">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/80 bg-white/95 px-4 sm:px-6 py-2 md:py-0 md:h-16 backdrop-blur-md no-print">
           <div className="order-1 flex min-w-0 items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="rounded-lg border border-slate-200/90 p-1.5 text-slate-600 hover:text-[#07142B] lg:hidden cursor-pointer"
+              className="rounded-lg border border-slate-200/80 p-1.5 text-slate-600 hover:text-[#081121] lg:hidden cursor-pointer"
               aria-label={t.workspace.openMenu}
             >
               <Menu className="h-4 w-4" />
@@ -1257,7 +1336,7 @@ export function WorkspacePage({
             <div className="flex min-w-0 items-center gap-2 text-xs">
               <span className="hidden sm:inline text-slate-400">{t.workspace.breadcrumbRoot}</span>
               <span className="hidden sm:inline text-slate-300">/</span>
-              <span className="truncate font-semibold text-[#07142B]">
+              <span className="truncate font-semibold text-[#081121]">
                 {navItems.find((n) => n.id === tab)?.label}
               </span>
             </div>
@@ -1283,7 +1362,7 @@ export function WorkspacePage({
               value={caseQuery}
               onChange={(e) => setCaseQuery(e.target.value)}
               placeholder={t.workspace.search.globalPlaceholder}
-              className="w-full h-9 rounded-lg border border-slate-200/90 bg-[#F8FAFC] ps-8.5 pe-24 text-xs text-[#07142B] placeholder-slate-400 outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+              className="w-full h-9 rounded-lg border border-slate-200/80 bg-[#F7F9FC] ps-8.5 pe-24 text-xs text-[#081121] placeholder-slate-400 outline-none focus:border-[#0B4EA2] focus:bg-white transition"
             />
             {(caseQuery.trim() || caseQuery.length > 0) && (
               <div className="absolute end-1.5 flex items-center gap-1">
@@ -1293,7 +1372,7 @@ export function WorkspacePage({
                       type="button"
                       data-testid="workspace-global-search-view-btn"
                       onClick={() => setTab('cases')}
-                      className="rounded border border-[#0B4EA2]/25 bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-semibold text-[#0B4EA2] hover:bg-slate-200/70 cursor-pointer whitespace-nowrap"
+                      className="rounded border border-[#0B4EA2]/25 bg-[#EEF2F7] px-1.5 py-0.5 text-[10px] font-semibold text-[#0B4EA2] hover:bg-slate-200/70 cursor-pointer whitespace-nowrap"
                     >
                       {t.workspace.search.viewMatchesBtn(visibleCases.length)}
                     </button>
@@ -1311,7 +1390,7 @@ export function WorkspacePage({
                   data-testid="workspace-global-search-clear"
                   aria-label={t.common.clear}
                   onClick={() => setCaseQuery('')}
-                  className="rounded p-1 text-slate-400 hover:text-[#07142B] cursor-pointer"
+                  className="rounded p-1 text-slate-400 hover:text-[#081121] cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -1324,14 +1403,14 @@ export function WorkspacePage({
               type="button"
               data-testid="workspace-quick-jump-btn"
               onClick={() => setQuickJumpOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#07142B] transition cursor-pointer shrink-0"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200/80 bg-[#F7F9FC] px-2.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#081121] transition cursor-pointer shrink-0"
               title={`${t.enhancements.quickJump.buttonLabel} (Ctrl+K)`}
             >
               <Search className="h-3.5 w-3.5 text-[#0B4EA2]" />
               <span className="hidden lg:inline">{t.enhancements.quickJump.buttonLabel}</span>
               <kbd
                 dir="ltr"
-                className="hidden sm:inline rounded border border-slate-200/90 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500"
+                className="hidden sm:inline rounded border border-slate-200/80 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500"
               >
                 ⌘K
               </kbd>
@@ -1354,7 +1433,7 @@ export function WorkspacePage({
             <button
               type="button"
               onClick={() => setTab('submit')}
-              className="inline-flex h-9 items-center justify-center rounded-lg bg-[#07142B] px-3.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex h-9 items-center justify-center rounded-lg bg-[#081121] px-3.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer whitespace-nowrap shrink-0"
             >
               {t.workspace.newCaseBtn}
             </button>
@@ -1383,7 +1462,7 @@ export function WorkspacePage({
           )}
 
           {loading && !data ? (
-            <div className="rounded-2xl border border-slate-200/90 bg-white p-8 text-xs text-slate-500 shadow-xs">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-xs text-slate-500">
               {t.workspace.loadingText}
             </div>
           ) : (
@@ -1395,11 +1474,11 @@ export function WorkspacePage({
                     <section
                       aria-label={t.workspace.summary.title}
                       data-testid="workspace-summary-card"
-                      className="min-w-0 rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 space-y-5 shadow-xs"
+                      className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 space-y-5"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                         <div className="min-w-0">
-                          <h1 className="font-display text-lg font-bold tracking-tight text-[#07142B]">
+                          <h1 className="font-display text-lg font-bold tracking-tight text-[#081121]">
                             {t.workspace.summary.title}
                           </h1>
                           <p className="mt-0.5 text-xs text-slate-500">
@@ -1427,7 +1506,7 @@ export function WorkspacePage({
                                   overviewCases.length > 0 ? overviewCases : data.cases
                                 )
                               }
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-[#07142B] hover:border-slate-300 hover:bg-[#F8FAFC] disabled:opacity-45 transition cursor-pointer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-xs font-semibold text-[#081121] hover:border-slate-300 hover:bg-[#F7F9FC] disabled:opacity-45 transition cursor-pointer"
                             >
                               <Printer className="h-3.5 w-3.5 text-[#0B4EA2]" />
                               <span>{t.enhancements.certificate.downloadReportBtn}</span>
@@ -1437,7 +1516,7 @@ export function WorkspacePage({
                               data-testid="overview-export-csv-btn"
                               disabled={data.cases.length === 0}
                               onClick={() => handleExportCaseReport('csv', data.cases, 'all')}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#07142B] disabled:opacity-45 transition cursor-pointer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-[#F7F9FC] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-white hover:text-[#081121] disabled:opacity-45 transition cursor-pointer"
                             >
                               <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
                               <span>{t.common.exportCsv}</span>
@@ -1447,7 +1526,7 @@ export function WorkspacePage({
                               data-testid="overview-export-pdf-btn"
                               disabled={data.cases.length === 0}
                               onClick={() => handleExportCaseReport('pdf', data.cases, 'all')}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B4EA2]/25 bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:bg-slate-200/70 disabled:opacity-45 transition cursor-pointer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B4EA2]/25 bg-[#EEF2F7] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:bg-slate-200/70 disabled:opacity-45 transition cursor-pointer"
                             >
                               <FileText className="h-3.5 w-3.5" />
                               <span>{t.common.exportPdf}</span>
@@ -1456,7 +1535,7 @@ export function WorkspacePage({
                         </div>
                       </div>
 
-                      <div className="grid min-w-0 divide-y divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200/90 bg-[#F8FAFC] md:grid-cols-2 md:divide-x md:divide-y-0">
+                      <div className="grid min-w-0 divide-y divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200/80 bg-[#F7F9FC] md:grid-cols-2 md:divide-x rtl:divide-x-reverse md:divide-y-0">
                         <div
                           data-testid="summary-active-cases"
                           className="min-w-0 p-5 flex flex-col justify-between gap-3"
@@ -1468,7 +1547,7 @@ export function WorkspacePage({
                             <Briefcase className="h-4 w-4 text-[#0B4EA2] shrink-0" />
                           </div>
                           <div>
-                            <div className="font-display text-3xl sm:text-4xl font-extrabold tabular-nums text-[#07142B]">
+                            <div className="font-display text-3xl sm:text-4xl font-extrabold tabular-nums text-[#081121]">
                               {summaryMetrics.activeCases}
                             </div>
                             <div className="mt-1.5 text-xs text-slate-500">
@@ -1499,7 +1578,7 @@ export function WorkspacePage({
                           </div>
                           <div>
                             <div
-                              className="font-display text-3xl sm:text-4xl font-extrabold tabular-nums text-[#07142B]"
+                              className="font-display text-3xl sm:text-4xl font-extrabold tabular-nums text-[#081121]"
                               dir="ltr"
                             >
                               {summaryMetrics.averageTurnaroundLabel}
@@ -1522,14 +1601,14 @@ export function WorkspacePage({
                       </div>
                     </section>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-200/80 shadow-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-200/80">
                       {kpiCards.map((kpi) => (
                         <div
                           key={kpi.label}
-                          className="bg-white p-5 transition-colors duration-150 hover:bg-[#F8FAFC]"
+                          className="bg-white p-5 transition-colors duration-150 hover:bg-[#F7F9FC]"
                         >
                           <div className="text-xs font-medium text-slate-500">{kpi.label}</div>
-                          <div className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[#07142B]">
+                          <div className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[#081121]">
                             {kpi.value}
                           </div>
                           <div className="mt-1 text-xs text-slate-500">{kpi.note}</div>
@@ -1541,7 +1620,7 @@ export function WorkspacePage({
                     <section
                       aria-label={t.workspace.search.overviewPlaceholder}
                       data-testid="overview-case-filter-bar"
-                      className="min-w-0 rounded-2xl border border-slate-200/90 bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+                      className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="relative flex-1 min-w-0">
                         <Search className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -1553,7 +1632,7 @@ export function WorkspacePage({
                           value={caseQuery}
                           onChange={(e) => setCaseQuery(e.target.value)}
                           placeholder={t.workspace.search.overviewPlaceholder}
-                          className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] ps-9 pe-8 py-2 text-xs text-[#07142B] placeholder-slate-400 outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                          className="w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] ps-9 pe-8 py-2 text-xs text-[#081121] placeholder-slate-400 outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                         />
                         {caseQuery && (
                           <button
@@ -1561,7 +1640,7 @@ export function WorkspacePage({
                             data-testid="overview-case-search-clear"
                             aria-label={t.common.clear}
                             onClick={() => setCaseQuery('')}
-                            className="absolute end-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-[#07142B] cursor-pointer"
+                            className="absolute end-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-[#081121] cursor-pointer"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -1576,8 +1655,8 @@ export function WorkspacePage({
                           onClick={() => setActiveOnlyCases((prev) => !prev)}
                           className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                             activeOnlyCases
-                              ? 'border-[#07142B] bg-[#07142B] text-white'
-                              : 'border-slate-200/90 bg-[#F8FAFC] text-slate-700 hover:border-slate-300 hover:text-[#07142B]'
+                              ? 'border-[#081121] bg-[#081121] text-white'
+                              : 'border-slate-200/80 bg-[#F7F9FC] text-slate-700 hover:border-slate-300 hover:text-[#081121]'
                           }`}
                         >
                           {activeOnlyCases
@@ -1612,10 +1691,10 @@ export function WorkspacePage({
                     <div className="grid gap-6 lg:grid-cols-12 min-w-0">
                       <section
                         data-testid="overview-active-case-ledger"
-                        className="min-w-0 rounded-2xl border border-slate-200/90 bg-white p-5 lg:col-span-7 shadow-xs"
+                        className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-5 lg:col-span-7"
                       >
                         <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
-                          <h2 className="font-display text-sm font-bold text-[#07142B]">
+                          <h2 className="font-display text-sm font-bold text-[#081121]">
                             {t.workspace.overview.activeCasesTitle}
                           </h2>
                           <button
@@ -1649,15 +1728,15 @@ export function WorkspacePage({
                             overviewCases.slice(0, 5).map((c) => {
                               const sla = computeCaseSla(c);
                               const isRemovedCelebrated = Boolean(celebratedRemovedIds[c.id]);
+                              const wf = workflowByCaseId[c.id];
                               return (
-                                <button
+                                <div
                                   key={c.id}
-                                  type="button"
                                   onClick={() => {
                                     setSelectedCaseId(c.id);
                                     setCaseModalSection('timeline');
                                   }}
-                                  className={`block w-full min-w-0 py-3.5 text-start hover:bg-[#F8FAFC] px-2 rounded-xl transition cursor-pointer ${
+                                  className={`block w-full min-w-0 py-3.5 text-start hover:bg-[#F7F9FC] px-2 rounded-xl transition cursor-pointer ${
                                     isRemovedCelebrated
                                       ? 'border border-emerald-200 bg-emerald-50/35 animate-[frCaseRemovedGlow_1.8s_ease-out]'
                                       : ''
@@ -1666,19 +1745,25 @@ export function WorkspacePage({
                                   <div className="flex items-center justify-between gap-4 min-w-0">
                                     <div className="min-w-0 flex-1">
                                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                                        <span
-                                          className="font-mono text-[#0B4EA2] font-semibold"
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setSelectedCaseId(c.id);
+                                            setCaseModalSection('timeline');
+                                          }}
+                                          className="font-mono text-[#0B4EA2] font-semibold hover:underline cursor-pointer"
                                           dir="ltr"
                                         >
                                           {c.case_number}
-                                        </span>
+                                        </button>
                                         <span className="text-slate-300">·</span>
                                         <span className="text-slate-600">{c.platform}</span>
                                         {isRemovedCelebrated && (
                                           <RemovalConfirmedBadge label={t.workspace.alerts.removedBadge} />
                                         )}
                                       </div>
-                                      <div className="mt-0.5 truncate text-sm font-semibold text-[#07142B]">
+                                      <div className="mt-0.5 truncate text-sm font-semibold text-[#081121]">
                                         {c.title}
                                       </div>
                                     </div>
@@ -1693,13 +1778,29 @@ export function WorkspacePage({
                                       </div>
                                     </div>
                                   </div>
-                                  <CaseJourneyIndicator
-                                    lang={lang}
-                                    caseItem={c}
-                                    variant="compact"
-                                    celebrateRemoved={isRemovedCelebrated}
-                                  />
-                                </button>
+                                  <div className="mt-2">
+                                    {wf ? (
+                                      <div onClick={(e) => e.stopPropagation()}>
+                                        <CaseWorkflowPipeline
+                                          summary={wf}
+                                          lang={lang}
+                                          variant="compact"
+                                          onPayNowClick={(itemWf) => {
+                                            if (itemWf.invoiceId) setPayInvoiceId(itemWf.invoiceId);
+                                            setTab('billing');
+                                          }}
+                                        />
+                                      </div>
+                                    ) : (
+                                      <CaseJourneyIndicator
+                                        lang={lang}
+                                        caseItem={c}
+                                        variant="compact"
+                                        celebrateRemoved={isRemovedCelebrated}
+                                      />
+                                    )}
+                                  </div>
+                                </div>
                               );
                             })
                           )}
@@ -1723,10 +1824,10 @@ export function WorkspacePage({
                     <section
                       aria-label={t.enhancements.evidenceDropZone.overviewTitle}
                       data-testid="workspace-evidence-upload-card"
-                      className="min-w-0 rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-4"
+                      className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 space-y-4"
                     >
                       <div className="border-b border-slate-100 pb-3.5">
-                        <h2 className="font-display text-sm font-bold text-[#07142B]">
+                        <h2 className="font-display text-sm font-bold text-[#081121]">
                           {t.enhancements.evidenceDropZone.overviewTitle}
                         </h2>
                         <p className="mt-1 text-xs text-slate-500">
@@ -1735,7 +1836,7 @@ export function WorkspacePage({
                       </div>
 
                       {activeCasesForUpload.length === 0 ? (
-                        <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-4 py-3 text-xs text-slate-600">
+                        <div className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-4 py-3 text-xs text-slate-600">
                           {t.enhancements.evidenceDropZone.noActiveCases}
                         </div>
                       ) : (
@@ -1753,7 +1854,7 @@ export function WorkspacePage({
                                 data-testid="workspace-upload-case-select"
                                 value={overviewUploadCaseId}
                                 onChange={(e) => setOverviewUploadCaseId(e.target.value)}
-                                className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                                className="w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                               >
                                 {activeCasesForUpload.map((c) => (
                                   <option key={c.id} value={c.id}>
@@ -1776,7 +1877,7 @@ export function WorkspacePage({
                                 onChange={(e) =>
                                   setOverviewEvCategory(e.target.value as EvidenceCategory)
                                 }
-                                className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                                className="w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                               >
                                 {Object.entries(t.workspace.caseModal.evCategories).map(
                                   ([val, label]) => (
@@ -1801,7 +1902,7 @@ export function WorkspacePage({
                                 value={overviewEvTitle}
                                 onChange={(e) => setOverviewEvTitle(e.target.value)}
                                 placeholder={t.enhancements.evidenceDropZone.titlePlaceholder}
-                                className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                                className="w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                               />
                             </div>
                           </div>
@@ -1825,13 +1926,13 @@ export function WorkspacePage({
                               value={overviewEvNotes}
                               onChange={(e) => setOverviewEvNotes(e.target.value)}
                               placeholder={t.enhancements.evidenceDropZone.notesPlaceholder}
-                              className="flex-1 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                              className="flex-1 rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                             />
                             <button
                               type="submit"
                               data-testid="workspace-evidence-submit-btn"
                               disabled={!overviewStagedFile || !overviewUploadCaseId || overviewUploadBusy}
-                              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#07142B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E2448] disabled:opacity-45 disabled:cursor-not-allowed transition cursor-pointer shrink-0"
+                              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#081121] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4EA2] disabled:opacity-45 disabled:cursor-not-allowed transition cursor-pointer shrink-0"
                             >
                               <FileCheck2 className="h-3.5 w-3.5" />
                               <span>
@@ -1860,14 +1961,14 @@ export function WorkspacePage({
                           value={caseQuery}
                           onChange={(e) => setCaseQuery(e.target.value)}
                           placeholder={t.workspace.search.casesPlaceholder}
-                          className="w-full rounded-xl border border-slate-200/90 bg-white ps-9 pe-8 py-2 text-xs text-[#07142B] placeholder-slate-400 outline-none focus:border-[#0B4EA2]"
+                          className="w-full rounded-xl border border-slate-200/80 bg-white ps-9 pe-8 py-2 text-xs text-[#081121] placeholder-slate-400 outline-none focus:border-[#0B4EA2]"
                         />
                         {caseQuery && (
                           <button
                             type="button"
                             onClick={() => setCaseQuery('')}
                             aria-label={t.common.clear}
-                            className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#07142B] cursor-pointer"
+                            className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#081121] cursor-pointer"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -1880,8 +1981,8 @@ export function WorkspacePage({
                           onClick={() => setActiveOnlyCases((prev) => !prev)}
                           className={`rounded-lg border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
                             activeOnlyCases
-                              ? 'border-[#07142B] bg-[#07142B] text-white'
-                              : 'border-slate-200/90 bg-white text-slate-700 hover:border-slate-300'
+                              ? 'border-[#081121] bg-[#081121] text-white'
+                              : 'border-slate-200/80 bg-white text-slate-700 hover:border-slate-300'
                           }`}
                         >
                           {activeOnlyCases
@@ -1895,7 +1996,7 @@ export function WorkspacePage({
                               e.target.value as 'newest' | 'oldest' | 'case_az' | 'status'
                             )
                           }
-                          className="rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#0B4EA2]"
+                          className="rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#0B4EA2]"
                         >
                           <option value="newest">{t.workspace.search.sortNewest}</option>
                           <option value="oldest">{t.workspace.search.sortOldest}</option>
@@ -1913,7 +2014,7 @@ export function WorkspacePage({
                               caseQuery.trim() ? 'filtered' : 'all'
                             )
                           }
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:text-[#07142B] disabled:opacity-45 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-slate-300 hover:text-[#081121] disabled:opacity-45 cursor-pointer"
                         >
                           <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
                           <span>{t.common.exportCsv}</span>
@@ -1929,7 +2030,7 @@ export function WorkspacePage({
                               caseQuery.trim() ? 'filtered' : 'all'
                             )
                           }
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B4EA2]/25 bg-[#F1F5F9] px-3 py-2 text-xs font-semibold text-[#0B4EA2] hover:bg-slate-200/70 disabled:opacity-45 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#0B4EA2]/25 bg-[#EEF2F7] px-3 py-2 text-xs font-semibold text-[#0B4EA2] hover:bg-slate-200/70 disabled:opacity-45 cursor-pointer"
                         >
                           <FileText className="h-3.5 w-3.5" />
                           <span>{t.common.exportPdf}</span>
@@ -1937,10 +2038,10 @@ export function WorkspacePage({
                       </div>
                     </div>
 
-                    <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+                    <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white">
                       <table className="w-full text-start text-xs">
                         <thead>
-                          <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-xs font-semibold text-slate-500">
+                          <tr className="border-b border-slate-200/80 bg-[#F7F9FC] text-xs font-semibold text-slate-500">
                             <th className="px-5 py-3.5 text-start">{t.workspace.casesTable.caseNum}</th>
                             <th className="px-5 py-3.5 text-start">{t.workspace.casesTable.subject}</th>
                             <th className="px-5 py-3.5 text-start">{t.workspace.casesTable.platform}</th>
@@ -1956,6 +2057,7 @@ export function WorkspacePage({
                           {visibleCases.map((c) => {
                             const sla = computeCaseSla(c);
                             const isRemovedCelebrated = Boolean(celebratedRemovedIds[c.id]);
+                            const wf = workflowByCaseId[c.id];
                             return (
                               <tr
                                 key={c.id}
@@ -1963,7 +2065,7 @@ export function WorkspacePage({
                                   setSelectedCaseId(c.id);
                                   setCaseModalSection('timeline');
                                 }}
-                                className={`hover:bg-[#F8FAFC] cursor-pointer ${
+                                className={`hover:bg-[#F7F9FC] cursor-pointer ${
                                   isRemovedCelebrated
                                     ? 'bg-emerald-50/40 animate-[frCaseRemovedGlow_1.8s_ease-out]'
                                     : ''
@@ -1983,20 +2085,32 @@ export function WorkspacePage({
                                     {c.case_number}
                                   </button>
                                 </td>
-                                <td className="px-5 py-3.5 font-semibold text-[#07142B] max-w-xs truncate">
+                                <td className="px-5 py-3.5 font-semibold text-[#081121] max-w-xs truncate">
                                   {c.title}
                                 </td>
                                 <td className="px-5 py-3.5 text-slate-600">{c.platform}</td>
                                 <td className="px-5 py-3.5 tabular-nums text-slate-600">
                                   {t.common.filesCount(c.evidence?.length || 0)}
                                 </td>
-                                <td className="px-5 py-3.5 min-w-[210px]">
-                                  <CaseJourneyIndicator
-                                    lang={lang}
-                                    caseItem={c}
-                                    variant="compact"
-                                    celebrateRemoved={isRemovedCelebrated}
-                                  />
+                                <td className="px-5 py-3.5 min-w-[260px]" onClick={(e) => e.stopPropagation()}>
+                                  {wf ? (
+                                    <CaseWorkflowPipeline
+                                      summary={wf}
+                                      lang={lang}
+                                      variant="compact"
+                                      onPayNowClick={(itemWf) => {
+                                        if (itemWf.invoiceId) setPayInvoiceId(itemWf.invoiceId);
+                                        setTab('billing');
+                                      }}
+                                    />
+                                  ) : (
+                                    <CaseJourneyIndicator
+                                      lang={lang}
+                                      caseItem={c}
+                                      variant="compact"
+                                      celebrateRemoved={isRemovedCelebrated}
+                                    />
+                                  )}
                                 </td>
                                 <td
                                   className={`px-5 py-3.5 text-xs font-semibold ${statusTextTone(c.status)}`}
@@ -2041,10 +2155,10 @@ export function WorkspacePage({
                   <div className="grid gap-6 lg:grid-cols-12 items-start">
                     <form
                       onSubmit={handleCreateCase}
-                      className="rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-8 space-y-5 lg:col-span-7 shadow-xs"
+                      className="rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-8 space-y-5 lg:col-span-7"
                     >
                       <div className="border-b border-slate-100 pb-4">
-                        <h2 className="font-display text-lg font-bold text-[#07142B]">
+                        <h2 className="font-display text-lg font-bold text-[#081121]">
                           {t.workspace.submitForm.title}
                         </h2>
                         <p className="mt-1 text-xs leading-relaxed text-slate-500">
@@ -2052,9 +2166,9 @@ export function WorkspacePage({
                         </p>
                       </div>
 
-                      <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-3.5 space-y-2.5">
+                      <div className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] p-3.5 space-y-2.5">
                         <div>
-                          <div className="text-xs font-semibold text-[#07142B]">
+                          <div className="text-xs font-semibold text-[#081121]">
                             {t.enhancements.templates.heading}
                           </div>
                           <div className="text-[11px] text-slate-500">
@@ -2071,11 +2185,14 @@ export function WorkspacePage({
                                 data-testid={`case-template-${tpl.id}`}
                                 onClick={() => {
                                   setNewType(tpl.complaintType);
+                                  setNewServiceCode(
+                                    resolveServicePackageForCase(undefined, tpl.complaintType).code
+                                  );
                                   setNewPlatform(tpl.defaultPlatform);
                                   setNewTitle(tplCopy.sampleTitle);
                                   setNewDesc(tplCopy.sampleDesc);
                                 }}
-                                className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-[#0B4EA2] hover:text-[#0B4EA2] transition cursor-pointer"
+                                className="rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-[#0B4EA2] hover:text-[#0B4EA2] transition cursor-pointer"
                               >
                                 {tplCopy.label}
                               </button>
@@ -2095,7 +2212,7 @@ export function WorkspacePage({
                             value={newTitle}
                             onChange={(e) => setNewTitle(e.target.value)}
                             placeholder={t.workspace.submitForm.caseTitlePlaceholder}
-                            className="mt-1.5 w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                            className="mt-1.5 w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                           />
                         </div>
                         <div>
@@ -2108,7 +2225,7 @@ export function WorkspacePage({
                             value={newPlatform}
                             onChange={(e) => setNewPlatform(e.target.value)}
                             placeholder={t.workspace.submitForm.platformPlaceholder}
-                            className="mt-1.5 w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                            className="mt-1.5 w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                           />
                         </div>
                       </div>
@@ -2125,7 +2242,7 @@ export function WorkspacePage({
                             value={newUrl}
                             onChange={(e) => setNewUrl(e.target.value)}
                             placeholder="https://..."
-                            className="mt-1.5 w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white text-start transition"
+                            className="mt-1.5 w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white text-start transition"
                           />
                         </div>
                         <div>
@@ -2134,8 +2251,14 @@ export function WorkspacePage({
                           </label>
                           <select
                             value={newType}
-                            onChange={(e) => setNewType(e.target.value as ComplaintType)}
-                            className="mt-1.5 w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                            onChange={(e) => {
+                              const nextType = e.target.value as ComplaintType;
+                              setNewType(nextType);
+                              setNewServiceCode(
+                                resolveServicePackageForCase(undefined, nextType).code
+                              );
+                            }}
+                            className="mt-1.5 w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                           >
                             {Object.entries(t.workspace.submitForm.categories).map(([val, label]) => (
                               <option key={val} value={val}>
@@ -2147,6 +2270,31 @@ export function WorkspacePage({
                       </div>
 
                       <div>
+                        <label
+                          htmlFor="new-case-service-select"
+                          className="block text-xs font-semibold text-slate-700"
+                        >
+                          {t.workflowPipeline.packageFieldLabel}
+                        </label>
+                        <select
+                          id="new-case-service-select"
+                          data-testid="new-case-service-select"
+                          value={newServiceCode}
+                          onChange={(e) => setNewServiceCode(e.target.value)}
+                          className="mt-1.5 w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition tabular-nums"
+                        >
+                          {SERVICE_PACKAGES.map((pkg) => (
+                            <option key={pkg.code} value={pkg.code}>
+                              {pkg.name} — {formatCurrencyUsd(pkg.priceUsd)}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          {t.workflowPipeline.packageFieldHint}
+                        </p>
+                      </div>
+
+                      <div>
                         <label className="block text-xs font-semibold text-slate-700">
                           {t.workspace.submitForm.detailsLabel}
                         </label>
@@ -2155,23 +2303,29 @@ export function WorkspacePage({
                           value={newDesc}
                           onChange={(e) => setNewDesc(e.target.value)}
                           placeholder={t.workspace.submitForm.detailsPlaceholder}
-                          className="mt-1.5 w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                          className="mt-1.5 w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                         />
                       </div>
 
-                      <button
-                        type="submit"
-                        className="rounded-xl bg-[#07142B] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
-                      >
-                        {t.workspace.submitForm.submitBtn}
-                      </button>
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <button
+                          type="submit"
+                          data-testid="submit-new-case-btn"
+                          className="rounded-xl bg-[#081121] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
+                        >
+                          {t.workspace.submitForm.submitBtn}
+                        </button>
+                        <span className="text-[11px] font-medium text-slate-500">
+                          {t.workflowPipeline.submitNextStepNote}
+                        </span>
+                      </div>
                     </form>
 
                     {/* Live Case Readiness Check (Obsidian Panel matching Landing Estimator) */}
-                    <aside className="rounded-2xl border border-[#07142B] bg-[#07142B] p-6 space-y-4 lg:col-span-5 text-white shadow-sm">
+                    <aside className="rounded-2xl border border-[#081121] bg-[#081121] p-6 space-y-4 lg:col-span-5 text-white">
                       <div className="flex items-baseline justify-between border-b border-white/10 pb-3.5">
                         <div>
-                          <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-200">
+                          <div className="text-xs font-semibold text-[#7DD3FC]">
                             {t.workspace.submitForm.readinessEyebrow}
                           </div>
                           <div className="mt-1 font-display text-3xl font-extrabold tabular-nums text-white">
@@ -2189,7 +2343,7 @@ export function WorkspacePage({
                       </div>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
                         <div
-                          className="h-full rounded-full bg-[#22D3EE] transition-all duration-300"
+                          className="h-full rounded-full bg-[#38BDF8] transition-all duration-300"
                           style={{ width: `${submitReadiness.readinessScore}%` }}
                         />
                       </div>
@@ -2231,7 +2385,7 @@ export function WorkspacePage({
                         <div className="text-xs text-slate-300">
                           {t.workspace.submitForm.suggestedService}
                         </div>
-                        <div className="mt-1 text-xs font-semibold text-cyan-200">
+                        <div className="mt-1 text-xs font-semibold text-[#7DD3FC]">
                           {submitReadiness.recommendedPackage.name} (
                           {formatCurrencyUsd(submitReadiness.recommendedPackage.priceUsd)})
                         </div>
@@ -2242,7 +2396,7 @@ export function WorkspacePage({
                         </div>
                         {submitReadiness.checklist.map((item) => (
                           <div key={item} className="flex items-start gap-2 text-xs text-slate-200">
-                            <FileCheck2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#22D3EE]" />
+                            <FileCheck2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#7DD3FC]" />
                             <span>{item}</span>
                           </div>
                         ))}
@@ -2255,16 +2409,16 @@ export function WorkspacePage({
                   <div className="space-y-6">
                     <form
                       onSubmit={handleAttachPackage}
-                      className="rounded-2xl border border-slate-200/90 bg-white p-6 space-y-4 shadow-xs"
+                      className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4"
                     >
-                      <h2 className="font-display text-base font-bold text-[#07142B]">
+                      <h2 className="font-display text-base font-bold text-[#081121]">
                         {t.workspace.packagesTab.formTitle}
                       </h2>
                       <div className="grid gap-4 sm:grid-cols-3">
                         <select
                           value={pkgCaseId}
                           onChange={(e) => setPkgCaseId(e.target.value)}
-                          className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                          className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                         >
                           {data.cases.map((c) => (
                             <option key={c.id} value={c.id}>
@@ -2275,7 +2429,7 @@ export function WorkspacePage({
                         <select
                           value={pkgCode}
                           onChange={(e) => setPkgCode(e.target.value)}
-                          className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                          className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                         >
                           {SERVICE_PACKAGES.map((p) => (
                             <option key={p.code} value={p.code}>
@@ -2285,7 +2439,7 @@ export function WorkspacePage({
                         </select>
                         <button
                           type="submit"
-                          className="rounded-xl bg-[#07142B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
+                          className="rounded-xl bg-[#081121] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
                         >
                           {t.workspace.packagesTab.attachBtn}
                         </button>
@@ -2293,43 +2447,223 @@ export function WorkspacePage({
                     </form>
 
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                      {SERVICE_PACKAGES.map((pkg) => (
-                        <div
-                          key={pkg.code}
-                          className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs hover:border-slate-300 transition"
-                        >
-                          <div>
-                            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#0B7285]">
-                              {t.workspace.packagesTab.firstReview(pkg.slaHours)}
-                            </div>
-                            <h3 className="mt-1.5 font-display text-sm font-bold text-[#07142B]">
-                              {pkg.name}
-                            </h3>
-                            <div className="mt-2 font-mono text-xl font-bold text-[#07142B] tabular-nums" dir="ltr">
-                              {formatCurrencyUsd(pkg.priceUsd)}{' '}
-                              <span className="font-sans text-xs font-normal text-slate-500">
-                                {pkg.unitLabel}
-                              </span>
-                            </div>
-                            <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                              {pkg.description}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setPkgCode(pkg.code)}
-                            className="mt-4 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-[#07142B] hover:border-[#07142B] hover:bg-white transition cursor-pointer"
+                      {SERVICE_PACKAGES.map((pkg) => {
+                        const selected = pkgCode === pkg.code;
+                        return (
+                          <div
+                            key={pkg.code}
+                            className={`flex flex-col justify-between rounded-2xl border bg-white p-5 transition ${
+                              selected
+                                ? 'border-[#0B4EA2] ring-1 ring-[#0B4EA2]/20'
+                                : 'border-slate-200/80 hover:border-slate-300'
+                            }`}
                           >
-                            {t.workspace.packagesTab.selectBtn}
-                          </button>
-                        </div>
-                      ))}
+                            <div>
+                              <div className="text-[11px] font-semibold text-[#0E7490]">
+                                {t.workspace.packagesTab.firstReview(pkg.slaHours)}
+                              </div>
+                              <h3 className="mt-1.5 font-display text-sm font-bold text-[#081121]">
+                                {pkg.name}
+                              </h3>
+                              <div className="mt-2 font-mono text-xl font-bold text-[#081121] tabular-nums" dir="ltr">
+                                {formatCurrencyUsd(pkg.priceUsd)}{' '}
+                                <span className="font-sans text-xs font-normal text-slate-500">
+                                  {pkg.unitLabel}
+                                </span>
+                              </div>
+                              <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                                {pkg.description}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setPkgCode(pkg.code)}
+                              className={`mt-4 rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                                selected
+                                  ? 'border-[#081121] bg-[#081121] text-white'
+                                  : 'border-slate-200/80 bg-[#F7F9FC] text-[#081121] hover:border-[#081121] hover:bg-white'
+                              }`}
+                            >
+                              {t.workspace.packagesTab.selectBtn}
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
                 {tab === 'billing' && (
                   <div className="space-y-6">
+                    {selectedBillingWorkflow && !selectedBillingWorkflow.paymentCleared && (
+                      <div
+                        data-testid="billing-step2-banner"
+                        className="rounded-2xl border border-blue-200/80 bg-blue-50/45 p-4 space-y-3"
+                      >
+                        <div>
+                          <div className="text-xs font-bold text-[#081121]">
+                            {t.workflowPipeline.payStepBannerTitle(
+                              selectedBillingWorkflow.caseNumber,
+                              selectedBillingWorkflow.invoiceNumber || ''
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-600">
+                            {t.workflowPipeline.payStepBannerBody}
+                          </p>
+                        </div>
+                        <CaseWorkflowPipeline
+                          summary={selectedBillingWorkflow}
+                          lang={lang}
+                          variant="compact"
+                        />
+                      </div>
+                    )}
+
+                    {/* Client Financial Summary Strip */}
+                    <div
+                      data-testid="client-billing-summary"
+                      className="grid grid-cols-2 lg:grid-cols-4 gap-px rounded-2xl border border-slate-200/80 bg-slate-200/80 overflow-hidden"
+                    >
+                      <div className="bg-white px-5 py-4">
+                        <div className="text-xs font-medium text-slate-500">
+                          {t.workspace.billingTab.summaryTotalBilled}
+                        </div>
+                        <div
+                          dir="ltr"
+                          className="mt-1 font-mono text-xl font-bold tabular-nums text-[#081121]"
+                        >
+                          {formatCurrencyUsd(billingTotals.totalBilled)}
+                        </div>
+                      </div>
+                      <div className="bg-white px-5 py-4">
+                        <div className="text-xs font-medium text-slate-500">
+                          {t.workspace.billingTab.summaryPaid}
+                        </div>
+                        <div
+                          dir="ltr"
+                          className="mt-1 font-mono text-xl font-bold tabular-nums text-emerald-700"
+                        >
+                          {formatCurrencyUsd(billingTotals.totalPaid)}
+                        </div>
+                      </div>
+                      <div className="bg-white px-5 py-4">
+                        <div className="text-xs font-medium text-slate-500">
+                          {t.workspace.billingTab.summaryRemaining}
+                        </div>
+                        <div
+                          dir="ltr"
+                          className="mt-1 font-mono text-xl font-bold tabular-nums text-[#0B4EA2]"
+                        >
+                          {formatCurrencyUsd(billingTotals.totalRemaining)}
+                        </div>
+                      </div>
+                      <div className="bg-white px-5 py-4">
+                        <div className="text-xs font-medium text-slate-500">
+                          {t.workspace.billingTab.summaryPending}
+                        </div>
+                        <div
+                          dir="ltr"
+                          className="mt-1 font-mono text-xl font-bold tabular-nums text-amber-700"
+                        >
+                          {formatCurrencyUsd(billingTotals.totalPending)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* ZainCash, QiCard & FIB QR Payment Bills (Scan & Submit Transfer) */}
+                    <PayLinksPanel
+                      mode="customer"
+                      lang={lang}
+                      selectedInvoiceId={payInvoiceId}
+                      onLinkActivity={() => {
+                        setBillingRefreshSeq((s) => s + 1);
+                        void loadWorkspace();
+                      }}
+                      onNotify={(kind, text) => setBanner({ kind, text })}
+                    />
+
+                    {/* Invoices Ledger with Remaining Balances */}
+                    <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-5 py-4">
+                        <input
+                          type="search"
+                          value={invQuery}
+                          onChange={(e) => setInvQuery(e.target.value)}
+                          placeholder={t.workspace.billingTab.searchPlaceholder}
+                          className="w-full sm:w-72 rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                        />
+                        <select
+                          value={invSort}
+                          onChange={(e) =>
+                            setInvSort(
+                              e.target.value as
+                                | 'newest'
+                                | 'oldest'
+                                | 'amount_high'
+                                | 'amount_low'
+                                | 'status'
+                            )
+                          }
+                          className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#0B4EA2]"
+                        >
+                          <option value="newest">{t.workspace.billingTab.sortNewest}</option>
+                          <option value="amount_high">{t.workspace.billingTab.sortAmountHigh}</option>
+                          <option value="amount_low">{t.workspace.billingTab.sortAmountLow}</option>
+                          <option value="status">{t.workspace.billingTab.sortStatus}</option>
+                        </select>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-start text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200/80 bg-[#F7F9FC] text-xs font-semibold text-slate-500">
+                              <th className="px-5 py-3 text-start">{t.workspace.billingTab.cols.invoice}</th>
+                              <th className="px-5 py-3 text-start">{t.workspace.billingTab.cols.caseNum}</th>
+                              <th className="px-5 py-3 text-start">{t.workspace.billingTab.cols.service}</th>
+                              <th className="px-5 py-3 text-end">{t.workspace.billingTab.cols.amount}</th>
+                              <th className="px-5 py-3 text-end">{t.workspace.billingTab.cols.balance}</th>
+                              <th className="px-5 py-3 text-start">{t.workspace.billingTab.cols.status}</th>
+                              <th className="px-5 py-3 text-end">{t.workspace.billingTab.cols.receipt}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {visibleInvoices.map((inv) => {
+                              const invBal = computeInvoiceBalanceSummary(inv, data.payments);
+                              return (
+                                <tr key={inv.id} className="hover:bg-[#F7F9FC]">
+                                  <td className="px-5 py-3.5 font-mono font-semibold text-[#081121]" dir="ltr">
+                                    {inv.invoice_number}
+                                  </td>
+                                  <td className="px-5 py-3.5 font-mono text-[#0B4EA2]" dir="ltr">
+                                    {inv.case_number}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-slate-600">{inv.service_name}</td>
+                                  <td className="px-5 py-3.5 text-end font-mono font-bold tabular-nums text-[#081121]" dir="ltr">
+                                    {formatCurrencyUsd(inv.amount_usd)}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-end font-mono font-semibold tabular-nums text-slate-700" dir="ltr">
+                                    {formatCurrencyUsd(invBal.remainingUsd)}
+                                  </td>
+                                  <td className={`px-5 py-3.5 text-xs font-semibold ${statusTextTone(inv.status)}`}>
+                                    {translateStatus(inv.status, lang)}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-end">
+                                    <button
+                                      type="button"
+                                      onClick={() => setStatementInvoice(inv)}
+                                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B4EA2] hover:underline cursor-pointer"
+                                    >
+                                      <Printer className="h-3.5 w-3.5" />
+                                      <span>{t.workspace.billingTab.viewPrint}</span>
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
                     {/* Gammal Tech Hosted Payment Gateway */}
                     <PaymentGateway
                       invoices={data.invoices}
@@ -2343,13 +2677,13 @@ export function WorkspacePage({
                       {/* Instant Card / Digital Gateway Settlement */}
                       <form
                         onSubmit={handleInstantCheckout}
-                        className="rounded-2xl border border-slate-200/90 bg-white p-6 space-y-4 shadow-xs"
+                        className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <h2 className="font-display text-base font-bold text-[#07142B]">
+                        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                          <h2 className="font-display text-sm font-bold text-[#081121]">
                             {t.workspace.billingTab.cardTitle}
                           </h2>
-                          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                          <span className="text-[11px] font-semibold text-emerald-700">
                             {t.workspace.billingTab.autoVerified}
                           </span>
                         </div>
@@ -2358,7 +2692,7 @@ export function WorkspacePage({
                             aria-label={t.workspace.billingTab.selectUnpaidInvoice}
                             value={payInvoiceId}
                             onChange={(e) => setPayInvoiceId(e.target.value)}
-                            className="sm:col-span-2 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                            className="sm:col-span-2 rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                           >
                             <option value="">{t.workspace.billingTab.selectUnpaidInvoice}</option>
                             {data.invoices.map((inv) => (
@@ -2374,7 +2708,7 @@ export function WorkspacePage({
                             value={cardHolder}
                             onChange={(e) => setCardHolder(e.target.value)}
                             placeholder={t.workspace.billingTab.cardHolderPlaceholder}
-                            className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                            className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                           />
                           <input
                             type="text"
@@ -2386,7 +2720,7 @@ export function WorkspacePage({
                               setCardLast4(e.target.value.replace(/\D/g, '').slice(0, 4))
                             }
                             placeholder={t.workspace.billingTab.cardLast4Placeholder}
-                            className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 font-mono text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white text-start transition"
+                            className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 font-mono text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white text-start transition"
                           />
                         </div>
                         <button
@@ -2398,20 +2732,22 @@ export function WorkspacePage({
                         </button>
                       </form>
 
-                      {/* Manual Transfer Proof */}
+                      {/* Manual Bank Wire / Office Cash Receipt Proof */}
                       <form
                         onSubmit={handleSubmitPayment}
-                        className="rounded-2xl border border-slate-200/90 bg-white p-6 space-y-4 shadow-xs"
+                        className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4"
                       >
-                        <h2 className="font-display text-base font-bold text-[#07142B]">
-                          {t.workspace.billingTab.manualTitle}
-                        </h2>
+                        <div className="border-b border-slate-100 pb-3">
+                          <h2 className="font-display text-sm font-bold text-[#081121]">
+                            {t.workspace.billingTab.manualTitle}
+                          </h2>
+                        </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                           <select
                             aria-label={t.workspace.billingTab.selectInvoice}
                             value={payInvoiceId}
                             onChange={(e) => setPayInvoiceId(e.target.value)}
-                            className="sm:col-span-2 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                            className="sm:col-span-2 rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                           >
                             <option value="">{t.workspace.billingTab.selectInvoice}</option>
                             {data.invoices.map((inv) => (
@@ -2426,7 +2762,7 @@ export function WorkspacePage({
                             onChange={(e) =>
                               setPayMethod(e.target.value as 'bank_transfer' | 'cash' | 'manual')
                             }
-                            className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                            className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                           >
                             <option value="bank_transfer">
                               {t.workspace.billingTab.methods.bank_transfer}
@@ -2440,90 +2776,26 @@ export function WorkspacePage({
                             value={payRef}
                             onChange={(e) => setPayRef(e.target.value)}
                             placeholder={t.workspace.billingTab.receiptCodePlaceholder}
-                            className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                            className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                           />
                         </div>
                         <button
                           type="submit"
-                          className="w-full rounded-xl bg-[#07142B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
+                          className="w-full rounded-xl bg-[#081121] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
                         >
                           {t.workspace.billingTab.submitProofBtn}
                         </button>
                       </form>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <input
-                        type="search"
-                        value={invQuery}
-                        onChange={(e) => setInvQuery(e.target.value)}
-                        placeholder={t.workspace.billingTab.searchPlaceholder}
-                        className="w-full sm:w-72 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
-                      />
-                      <select
-                        value={invSort}
-                        onChange={(e) =>
-                          setInvSort(
-                            e.target.value as
-                              | 'newest'
-                              | 'oldest'
-                              | 'amount_high'
-                              | 'amount_low'
-                              | 'status'
-                          )
-                        }
-                        className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#0B4EA2]"
-                      >
-                        <option value="newest">{t.workspace.billingTab.sortNewest}</option>
-                        <option value="amount_high">{t.workspace.billingTab.sortAmountHigh}</option>
-                        <option value="amount_low">{t.workspace.billingTab.sortAmountLow}</option>
-                        <option value="status">{t.workspace.billingTab.sortStatus}</option>
-                      </select>
-                    </div>
-
-                    <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs">
-                      <table className="w-full text-start text-xs">
-                        <thead>
-                          <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-xs font-semibold text-slate-500">
-                            <th className="px-5 py-3.5 text-start">{t.workspace.billingTab.cols.invoice}</th>
-                            <th className="px-5 py-3.5 text-start">{t.workspace.billingTab.cols.caseNum}</th>
-                            <th className="px-5 py-3.5 text-start">{t.workspace.billingTab.cols.service}</th>
-                            <th className="px-5 py-3.5 text-end">{t.workspace.billingTab.cols.amount}</th>
-                            <th className="px-5 py-3.5 text-start">{t.workspace.billingTab.cols.status}</th>
-                            <th className="px-5 py-3.5 text-end">{t.workspace.billingTab.cols.receipt}</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {visibleInvoices.map((inv) => (
-                            <tr key={inv.id} className="hover:bg-[#F8FAFC]">
-                              <td className="px-5 py-3.5 font-mono font-semibold text-[#07142B]" dir="ltr">
-                                {inv.invoice_number}
-                              </td>
-                              <td className="px-5 py-3.5 font-mono text-[#0B4EA2]" dir="ltr">
-                                {inv.case_number}
-                              </td>
-                              <td className="px-5 py-3.5 text-slate-600">{inv.service_name}</td>
-                              <td className="px-5 py-3.5 text-end font-mono font-bold tabular-nums text-[#07142B]">
-                                {formatCurrencyUsd(inv.amount_usd)}
-                              </td>
-                              <td className={`px-5 py-3.5 text-xs font-semibold ${statusTextTone(inv.status)}`}>
-                                {translateStatus(inv.status, lang)}
-                              </td>
-                              <td className="px-5 py-3.5 text-end">
-                                <button
-                                  type="button"
-                                  onClick={() => setStatementInvoice(inv)}
-                                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B4EA2] hover:underline cursor-pointer"
-                                >
-                                  <Printer className="h-3.5 w-3.5" />
-                                  <span>{t.workspace.billingTab.viewPrint}</span>
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    {/* Full Authenticated Payment & Transaction History */}
+                    <PaymentHistory
+                      lang={lang}
+                      refreshSignal={billingRefreshSeq}
+                      invoices={data.invoices}
+                      onViewInvoice={(inv) => setStatementInvoice(inv)}
+                      onError={(text) => setBanner({ kind: 'error', text })}
+                    />
                   </div>
                 )}
 
@@ -2531,9 +2803,9 @@ export function WorkspacePage({
                   <div className="grid gap-6 lg:grid-cols-12">
                     <form
                       onSubmit={handleCreateSupport}
-                      className="rounded-2xl border border-slate-200/90 bg-white p-6 space-y-4 lg:col-span-5 shadow-xs"
+                      className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4 lg:col-span-5"
                     >
-                      <h2 className="font-display text-base font-bold text-[#07142B]">
+                      <h2 className="font-display text-base font-bold text-[#081121]">
                         {t.workspace.supportTab.formTitle}
                       </h2>
                       <input
@@ -2542,13 +2814,13 @@ export function WorkspacePage({
                         value={supSubject}
                         onChange={(e) => setSupSubject(e.target.value)}
                         placeholder={t.workspace.supportTab.subjectPlaceholder}
-                        className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                        className="w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                       />
                       <div className="grid grid-cols-2 gap-3">
                         <select
                           value={supCategory}
                           onChange={(e) => setSupCategory(e.target.value)}
-                          className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                          className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                         >
                           <option value="takedown">{t.workspace.supportTab.categories.takedown}</option>
                           <option value="billing">{t.workspace.supportTab.categories.billing}</option>
@@ -2557,7 +2829,7 @@ export function WorkspacePage({
                         <select
                           value={supPriority}
                           onChange={(e) => setSupPriority(e.target.value)}
-                          className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                          className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                         >
                           <option value="normal">{t.workspace.supportTab.priorities.normal}</option>
                           <option value="high">{t.workspace.supportTab.priorities.high}</option>
@@ -2569,11 +2841,11 @@ export function WorkspacePage({
                         value={supMsg}
                         onChange={(e) => setSupMsg(e.target.value)}
                         placeholder={t.workspace.supportTab.msgPlaceholder}
-                        className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                        className="w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                       />
                       <button
                         type="submit"
-                        className="w-full rounded-xl bg-[#07142B] py-2.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
+                        className="w-full rounded-xl bg-[#081121] py-2.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
                       >
                         {t.workspace.supportTab.createBtn}
                       </button>
@@ -2581,14 +2853,14 @@ export function WorkspacePage({
 
                     <div className="space-y-4 lg:col-span-7">
                       {data.supportTickets.length === 0 && (
-                        <div className="rounded-2xl border border-slate-200/90 bg-white p-6 text-xs text-slate-500 shadow-xs">
+                        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 text-xs text-slate-500">
                           {t.workspace.supportTab.emptyTickets}
                         </div>
                       )}
                       {data.supportTickets.map((ticket) => (
                         <div
                           key={ticket.id}
-                          className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-3 shadow-xs"
+                          className="rounded-2xl border border-slate-200/80 bg-white p-5 space-y-3"
                         >
                           <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
                             <div>
@@ -2596,7 +2868,7 @@ export function WorkspacePage({
                                 {ticket.ticket_number}
                               </span>
                               <span className="mx-2 text-slate-300">·</span>
-                              <span className="text-sm font-bold text-[#07142B]">{ticket.subject}</span>
+                              <span className="text-sm font-bold text-[#081121]">{ticket.subject}</span>
                             </div>
                             <span className={`text-xs font-semibold ${statusTextTone(ticket.status)}`}>
                               {translateStatus(ticket.status, lang)}
@@ -2606,7 +2878,7 @@ export function WorkspacePage({
                             {ticket.messages.map((m) => (
                               <div
                                 key={m.id}
-                                className="rounded-xl border border-slate-100 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-slate-700"
+                                className="rounded-xl border border-slate-100 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-slate-700"
                               >
                                 <div className="text-[11px] text-slate-500">
                                   {translateRole(m.sender_role, lang)} ·{' '}
@@ -2629,12 +2901,12 @@ export function WorkspacePage({
                                 }))
                               }
                               placeholder={t.workspace.supportTab.replyPlaceholder}
-                              className="flex-1 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                              className="flex-1 rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                             />
                             <button
                               type="button"
                               onClick={() => handleTicketReply(ticket.id)}
-                              className="rounded-xl bg-[#07142B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
+                              className="rounded-xl bg-[#081121] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
                             >
                               {t.workspace.supportTab.replyBtn}
                             </button>
@@ -2648,18 +2920,18 @@ export function WorkspacePage({
                 {tab === 'notifications' && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between gap-3">
-                      <h2 className="font-display text-base font-bold text-[#07142B]">
+                      <h2 className="font-display text-base font-bold text-[#081121]">
                         {t.workspace.notificationsTab.title(unreadCount)}
                       </h2>
                       <button
                         type="button"
                         onClick={handleMarkAllRead}
-                        className="rounded-lg border border-slate-200/90 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-[#F8FAFC] cursor-pointer"
+                        className="rounded-lg border border-slate-200/80 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-[#F7F9FC] cursor-pointer"
                       >
                         {t.workspace.notificationsTab.markAllRead}
                       </button>
                     </div>
-                    <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+                    <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white">
                       {data.notifications.length === 0 ? (
                         <div className="p-6 text-xs text-slate-500">
                           {t.workspace.notificationsTab.empty}
@@ -2670,7 +2942,7 @@ export function WorkspacePage({
                             <div>
                               <div className="flex items-center gap-2">
                                 {!n.read && <span className="h-2 w-2 rounded-full bg-[#0B4EA2]" />}
-                                <span className="text-sm font-semibold text-[#07142B]">{n.title}</span>
+                                <span className="text-sm font-semibold text-[#081121]">{n.title}</span>
                               </div>
                               <p className="mt-1 text-xs leading-relaxed text-slate-600">{n.body}</p>
                               <div className="mt-1.5 font-mono text-[11px] text-slate-400" dir="ltr">
@@ -2697,24 +2969,24 @@ export function WorkspacePage({
                   <div className="grid gap-6 lg:grid-cols-2">
                     <form
                       onSubmit={handleSaveProfile}
-                      className="rounded-2xl border border-slate-200/90 bg-white p-6 space-y-4 shadow-xs"
+                      className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h2 className="font-display text-base font-bold text-[#07142B]">
+                        <h2 className="font-display text-base font-bold text-[#081121]">
                           {t.workspace.accountTab.profileTitle}
                         </h2>
                         {(() => {
                           const kycStatus = normalizeKycStatus(data.user.kyc_status);
                           const tone =
                             kycStatus === 'verified'
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              ? 'text-emerald-700'
                               : kycStatus === 'rejected'
-                                ? 'border-rose-200 bg-rose-50 text-rose-700'
-                                : 'border-amber-200 bg-amber-50 text-amber-800';
+                                ? 'text-rose-700'
+                                : 'text-amber-700';
                           return (
                             <span
                               data-testid="account-kyc-status-badge"
-                              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold ${tone}`}
+                              className={`inline-flex items-center gap-1.5 text-xs font-semibold ${tone}`}
                             >
                               {kycStatus === 'verified' ? (
                                 <ShieldCheck className="h-3.5 w-3.5" />
@@ -2728,8 +3000,8 @@ export function WorkspacePage({
                       </div>
 
                       {data.user.kyc_note && (
-                        <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-slate-700">
-                          <span className="font-semibold text-[#07142B]">
+                        <div className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-slate-700">
+                          <span className="font-semibold text-[#081121]">
                             {t.workspace.accountTab.kycReviewedNoteLabel}:{' '}
                           </span>
                           <span>{data.user.kyc_note}</span>
@@ -2741,7 +3013,7 @@ export function WorkspacePage({
                         value={profName}
                         onChange={(e) => setProfName(e.target.value)}
                         placeholder={t.workspace.accountTab.fullNamePlaceholder}
-                        className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                        className="w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                       />
                       <input
                         type="text"
@@ -2749,26 +3021,26 @@ export function WorkspacePage({
                         value={profPhone}
                         onChange={(e) => setProfPhone(e.target.value)}
                         placeholder={t.workspace.accountTab.phonePlaceholder}
-                        className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white text-start transition"
+                        className="w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white text-start transition"
                       />
 
-                      <div className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3">
+                      <div className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] p-4 space-y-3">
                         <p className="text-[11px] leading-relaxed text-slate-600">
                           {t.workspace.accountTab.kycHint}
                         </p>
 
-                        <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-white divide-y divide-slate-200/80">
+                        <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white divide-y divide-slate-200/80">
                           {/* Government ID Upload */}
                           <div className="space-y-1.5 p-3.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <label
                                 htmlFor="kyc-id-doc-input"
-                                className="text-xs font-semibold text-[#07142B]"
+                                className="text-xs font-semibold text-[#081121]"
                               >
                                 {t.workspace.accountTab.idDocUploadLabel}
                               </label>
                               {data.user.has_id_document_file && !clearIdDoc && !idDocFile && (
-                                <span className="font-mono text-[10px] font-semibold text-[#0B7285]">
+                                <span className="font-mono text-[10px] font-semibold text-[#0E7490]">
                                   {t.workspace.accountTab.kycEncryptedBadge}
                                 </span>
                               )}
@@ -2788,7 +3060,7 @@ export function WorkspacePage({
                               <button
                                 type="button"
                                 onClick={() => idDocInputRef.current?.click()}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:border-[#0B4EA2]/40 hover:bg-white transition cursor-pointer"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-[#F7F9FC] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:border-[#0B4EA2]/40 hover:bg-white transition cursor-pointer"
                               >
                                 <UploadCloud className="h-3.5 w-3.5" />
                                 <span>{t.enhancements.evidenceDropZone.browseBtn}</span>
@@ -2813,7 +3085,7 @@ export function WorkspacePage({
                                       data.user.id_document_name || 'kyc-id-document'
                                     )
                                   }
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-white transition cursor-pointer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-[#F7F9FC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-white transition cursor-pointer"
                                 >
                                   <Download className="h-3 w-3" />
                                   <span>{t.common.download}</span>
@@ -2829,7 +3101,7 @@ export function WorkspacePage({
                                       setClearIdDoc(true);
                                       if (idDocInputRef.current) idDocInputRef.current.value = '';
                                     }}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-rose-700 cursor-pointer"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-rose-700 cursor-pointer"
                                   >
                                     <Trash2 className="h-3 w-3" />
                                     <span>{t.workspace.accountTab.kycClearBtn}</span>
@@ -2843,12 +3115,12 @@ export function WorkspacePage({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <label
                                 htmlFor="kyc-face-photo-input"
-                                className="text-xs font-semibold text-[#07142B]"
+                                className="text-xs font-semibold text-[#081121]"
                               >
                                 {t.workspace.accountTab.facePhotoUploadLabel}
                               </label>
                               {data.user.has_face_photo_file && !clearFacePhoto && !facePhotoFile && (
-                                <span className="font-mono text-[10px] font-semibold text-[#0B7285]">
+                                <span className="font-mono text-[10px] font-semibold text-[#0E7490]">
                                   {t.workspace.accountTab.kycEncryptedBadge}
                                 </span>
                               )}
@@ -2868,7 +3140,7 @@ export function WorkspacePage({
                               <button
                                 type="button"
                                 onClick={() => facePhotoInputRef.current?.click()}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:border-[#0B4EA2]/40 hover:bg-white transition cursor-pointer"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-[#F7F9FC] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:border-[#0B4EA2]/40 hover:bg-white transition cursor-pointer"
                               >
                                 <UploadCloud className="h-3.5 w-3.5" />
                                 <span>{t.enhancements.evidenceDropZone.browseBtn}</span>
@@ -2894,7 +3166,7 @@ export function WorkspacePage({
                                       data.user.face_photo_name || 'kyc-face-photo'
                                     )
                                   }
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-white transition cursor-pointer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-[#F7F9FC] px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:bg-white transition cursor-pointer"
                                 >
                                   <Download className="h-3 w-3" />
                                   <span>{t.common.download}</span>
@@ -2912,7 +3184,7 @@ export function WorkspacePage({
                                         facePhotoInputRef.current.value = '';
                                       }
                                     }}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-rose-700 cursor-pointer"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-rose-700 cursor-pointer"
                                   >
                                     <Trash2 className="h-3 w-3" />
                                     <span>{t.workspace.accountTab.kycClearBtn}</span>
@@ -2936,7 +3208,7 @@ export function WorkspacePage({
                         type="submit"
                         disabled={profileBusy}
                         data-testid="account-save-profile-btn"
-                        className="rounded-xl bg-[#07142B] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0E2448] disabled:opacity-50 transition cursor-pointer"
+                        className="rounded-xl bg-[#081121] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] disabled:opacity-50 transition cursor-pointer"
                       >
                         {profileBusy ? t.common.loading : t.workspace.accountTab.saveProfileBtn}
                       </button>
@@ -2945,10 +3217,10 @@ export function WorkspacePage({
                     <div className="space-y-4">
                       <form
                         onSubmit={handleDataRequest}
-                        className="rounded-2xl border border-slate-200/90 bg-white p-6 space-y-4 shadow-xs"
+                        className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h2 className="font-display text-base font-bold text-[#07142B]">
+                          <h2 className="font-display text-base font-bold text-[#081121]">
                             {t.workspace.accountTab.privacyTitle}
                           </h2>
                           <button
@@ -2963,7 +3235,7 @@ export function WorkspacePage({
                         <select
                           value={drType}
                           onChange={(e) => setDrType(e.target.value as 'export' | 'deletion')}
-                          className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                          className="w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                         >
                           <option value="export">{t.workspace.accountTab.requestExport}</option>
                           <option value="deletion">{t.workspace.accountTab.requestDeletion}</option>
@@ -2973,18 +3245,18 @@ export function WorkspacePage({
                           value={drNotes}
                           onChange={(e) => setDrNotes(e.target.value)}
                           placeholder={t.workspace.accountTab.notesPlaceholder}
-                          className="w-full rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                          className="w-full rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                         />
                         <button
                           type="submit"
-                          className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-4 py-2 text-xs font-semibold text-[#07142B] hover:border-slate-300 hover:bg-white transition cursor-pointer"
+                          className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-4 py-2 text-xs font-semibold text-[#081121] hover:border-slate-300 hover:bg-white transition cursor-pointer"
                         >
                           {t.workspace.accountTab.submitRequestBtn}
                         </button>
                       </form>
 
                       {data.dataRequests.length > 0 && (
-                        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-2.5 shadow-xs">
+                        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 space-y-2.5">
                           <div className="text-xs font-semibold text-slate-500">
                             {t.workspace.accountTab.submittedTitle}
                           </div>
@@ -2993,7 +3265,7 @@ export function WorkspacePage({
                               key={r.id}
                               className="flex items-center justify-between text-xs border-b border-slate-100 pb-2 last:border-b-0"
                             >
-                              <span className="font-semibold text-[#07142B]">
+                              <span className="font-semibold text-[#081121]">
                                 {r.type === 'deletion'
                                   ? t.workspace.accountTab.requestDeletion
                                   : t.workspace.accountTab.requestExport}
@@ -3017,13 +3289,13 @@ export function WorkspacePage({
       {/* Case Detail + Evidence Vault Modal */}
       {selectedCase && (
         <div
-          className={`fixed inset-0 z-50 flex items-center justify-center bg-[#07142B]/55 p-4 backdrop-blur-xs ${
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-[#081121]/55 p-4 backdrop-blur-xs ${
             printableReportCases ? 'no-print' : ''
           }`}
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[90vh] w-full max-w-[820px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl shadow-[#07142B]/25">
+          <div className="max-h-[90vh] w-full max-w-[820px] overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xl shadow-[#081121]/20">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200/80 pb-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -3037,7 +3309,7 @@ export function WorkspacePage({
                     {translateStatus(selectedCase.status, lang)}
                   </span>
                 </div>
-                <h2 className="mt-1.5 font-display text-lg font-bold text-[#07142B]">
+                <h2 className="mt-1.5 font-display text-lg font-bold text-[#081121]">
                   {selectedCase.title}
                 </h2>
                 <div className="mt-1 font-mono text-[11px] text-slate-500 break-all" dir="ltr">
@@ -3049,7 +3321,7 @@ export function WorkspacePage({
                   type="button"
                   data-testid="detail-download-report-btn"
                   onClick={() => handleDownloadPrintReport([selectedCase])}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#07142B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#081121] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
                 >
                   <Printer className="h-3.5 w-3.5" />
                   <span>{t.enhancements.certificate.downloadReportBtn}</span>
@@ -3069,7 +3341,7 @@ export function WorkspacePage({
                   onClick={() =>
                     handleExportCaseReport('csv', [selectedCase], selectedCase.case_number)
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-[#F7F9FC] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 cursor-pointer"
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
                   <span>CSV</span>
@@ -3080,7 +3352,7 @@ export function WorkspacePage({
                   onClick={() =>
                     handleExportCaseReport('pdf', [selectedCase], selectedCase.case_number)
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#0B4EA2]/25 bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:bg-slate-200/70 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#0B4EA2]/25 bg-[#EEF2F7] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:bg-slate-200/70 cursor-pointer"
                 >
                   <FileText className="h-3.5 w-3.5" />
                   <span>PDF</span>
@@ -3089,7 +3361,7 @@ export function WorkspacePage({
                   type="button"
                   aria-label={t.common.close}
                   onClick={() => setSelectedCaseId(null)}
-                  className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-[#F8FAFC] hover:text-[#07142B] cursor-pointer"
+                  className="rounded-lg border border-slate-200/80 p-1.5 text-slate-500 hover:bg-[#F7F9FC] hover:text-[#081121] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -3130,6 +3402,18 @@ export function WorkspacePage({
             )}
 
             <div className="mt-4 space-y-4">
+              {selectedCaseWorkflow && (
+                <CaseWorkflowPipeline
+                  summary={selectedCaseWorkflow}
+                  lang={lang}
+                  variant="detail"
+                  onPayNowClick={(wf) => {
+                    if (wf.invoiceId) setPayInvoiceId(wf.invoiceId);
+                    setSelectedCaseId(null);
+                    setTab('billing');
+                  }}
+                />
+              )}
               <CaseJourneyIndicator
                 lang={lang}
                 caseItem={selectedCase}
@@ -3167,8 +3451,8 @@ export function WorkspacePage({
                   onClick={() => setCaseModalSection(tabOption.id)}
                   className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                     caseModalSection === tabOption.id
-                      ? 'bg-[#07142B] text-white'
-                      : 'border border-slate-200/90 bg-[#F8FAFC] text-slate-600 hover:text-[#07142B]'
+                      ? 'bg-[#081121] text-white'
+                      : 'border border-slate-200/80 bg-[#F7F9FC] text-slate-600 hover:text-[#081121]'
                   }`}
                 >
                   {tabOption.label}
@@ -3212,7 +3496,7 @@ export function WorkspacePage({
                             value={recheckReason}
                             onChange={(e) => setRecheckReason(e.target.value)}
                             placeholder={t.enhancements.recheck.reasonPlaceholder}
-                            className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-amber-500"
+                            className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-amber-500"
                           />
                         </div>
                         <div>
@@ -3226,7 +3510,7 @@ export function WorkspacePage({
                             value={recheckUrl}
                             onChange={(e) => setRecheckUrl(e.target.value)}
                             placeholder={t.enhancements.recheck.urlPlaceholder}
-                            className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none text-start focus:border-amber-500"
+                            className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs text-[#081121] outline-none text-start focus:border-amber-500"
                           />
                         </div>
                         <button
@@ -3253,9 +3537,9 @@ export function WorkspacePage({
               <div className="mt-4 space-y-5">
                 <form
                   onSubmit={handleAddEvidence}
-                  className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 space-y-3"
+                  className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] p-4 space-y-3"
                 >
-                  <div className="text-xs font-semibold text-[#07142B]">
+                  <div className="text-xs font-semibold text-[#081121]">
                     {t.workspace.caseModal.uploadTitle}
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -3265,12 +3549,12 @@ export function WorkspacePage({
                       value={evTitle}
                       onChange={(e) => setEvTitle(e.target.value)}
                       placeholder={t.workspace.caseModal.evTitlePlaceholder}
-                      className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                      className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                     />
                     <select
                       value={evCategory}
                       onChange={(e) => setEvCategory(e.target.value as EvidenceCategory)}
-                      className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                      className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                     >
                       {Object.entries(t.workspace.caseModal.evCategories).map(([val, label]) => (
                         <option key={val} value={val}>
@@ -3302,7 +3586,7 @@ export function WorkspacePage({
                         value={evFile}
                         onChange={(e) => setEvFile(e.target.value)}
                         placeholder={t.workspace.caseModal.fileNamePlaceholder}
-                        className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                        className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                       />
                       <input
                         type="url"
@@ -3310,7 +3594,7 @@ export function WorkspacePage({
                         value={evUrl}
                         onChange={(e) => setEvUrl(e.target.value)}
                         placeholder={t.workspace.caseModal.refUrlPlaceholder}
-                        className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] text-start"
+                        className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] text-start"
                       />
                     </div>
                   </div>
@@ -3319,13 +3603,13 @@ export function WorkspacePage({
                     value={evNotes}
                     onChange={(e) => setEvNotes(e.target.value)}
                     placeholder={t.workspace.caseModal.notePlaceholder}
-                    className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2]"
+                    className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                   />
                   <button
                     type="submit"
                     disabled={evModalBusy}
                     data-testid="case-modal-save-evidence-btn"
-                    className="rounded-lg bg-[#07142B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E2448] disabled:opacity-50 transition cursor-pointer"
+                    className="rounded-lg bg-[#081121] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4EA2] disabled:opacity-50 transition cursor-pointer"
                   >
                     {evModalBusy
                       ? t.enhancements.evidenceDropZone.attachingBtn
@@ -3334,7 +3618,7 @@ export function WorkspacePage({
                 </form>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#07142B]">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#081121]">
                     <span>{t.enhancements.certificate.evidenceHeader}</span>
                     <span className="text-slate-300">·</span>
                     <span className="font-mono text-[11px] font-medium text-slate-500 tabular-nums">
@@ -3345,7 +3629,7 @@ export function WorkspacePage({
                     type="button"
                     data-testid="evidence-download-report-btn"
                     onClick={() => handleDownloadPrintReport([selectedCase])}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:bg-slate-100 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-[#F7F9FC] px-3 py-1.5 text-xs font-semibold text-[#0B4EA2] hover:bg-slate-100 cursor-pointer"
                   >
                     <Printer className="h-3.5 w-3.5" />
                     <span>{t.enhancements.certificate.downloadReportBtn}</span>
@@ -3356,7 +3640,7 @@ export function WorkspacePage({
                   {(selectedCase.evidence || []).map((ev) => (
                     <div
                       key={ev.id}
-                      className="flex items-start justify-between gap-4 rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-4 text-xs"
+                      className="flex items-start justify-between gap-4 rounded-xl border border-slate-200/80 bg-[#F7F9FC] p-4 text-xs"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -3372,13 +3656,13 @@ export function WorkspacePage({
                           {ev.has_encrypted_file && (
                             <>
                               <span className="text-slate-300">·</span>
-                              <span className="font-mono text-[11px] font-medium text-[#0B7285]" dir="ltr">
+                              <span className="font-mono text-[11px] font-medium text-[#0E7490]" dir="ltr">
                                 AES-256-GCM
                               </span>
                             </>
                           )}
                         </div>
-                        <div className="mt-1 font-semibold text-[#07142B]">{ev.title}</div>
+                        <div className="mt-1 font-semibold text-[#081121]">{ev.title}</div>
                         {ev.file_name && (
                           <div className="mt-0.5 font-mono text-[11px] text-slate-500" dir="ltr">
                             {ev.file_name}
@@ -3400,7 +3684,7 @@ export function WorkspacePage({
                                 ev.file_name || `${ev.id}.bin`
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B4EA2] hover:bg-[#F8FAFC] cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B4EA2] hover:bg-[#F7F9FC] cursor-pointer"
                           >
                             <Download className="h-3.5 w-3.5" />
                             <span>{t.workspace.caseModal.decryptDownload}</span>
@@ -3423,7 +3707,7 @@ export function WorkspacePage({
                     <p className="text-xs text-slate-500">{t.workspace.caseModal.noMessages}</p>
                   ) : (
                     selectedCase.messages.map((m) => (
-                      <div key={m.id} className="rounded-xl border border-slate-200/90 bg-[#F8FAFC] p-3.5 text-xs">
+                      <div key={m.id} className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] p-3.5 text-xs">
                         <div className="flex justify-between text-[11px] text-slate-500">
                           <span>
                             {translateRole(m.sender_role, lang)} ·{' '}
@@ -3446,11 +3730,11 @@ export function WorkspacePage({
                     value={caseReply}
                     onChange={(e) => setCaseReply(e.target.value)}
                     placeholder={t.workspace.caseModal.replyPlaceholder}
-                    className="flex-1 rounded-xl border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#07142B] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                    className="flex-1 rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                   />
                   <button
                     type="submit"
-                    className="rounded-xl bg-[#07142B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
+                    className="rounded-xl bg-[#081121] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
                   >
                     {t.workspace.caseModal.sendReplyBtn}
                   </button>
@@ -3464,14 +3748,14 @@ export function WorkspacePage({
       {/* Printable Invoice Statement Modal */}
       {statementInvoice && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07142B]/55 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081121]/55 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-[600px] rounded-2xl border border-slate-200/90 bg-white p-8 text-[#07142B] shadow-2xl">
+          <div className="w-full max-w-[600px] rounded-2xl border border-slate-200/80 bg-white p-8 text-[#081121] shadow-2xl shadow-[#081121]/20">
             <div className="flex items-start justify-between border-b border-slate-200/80 pb-4">
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#0B7285]">
+                <div className="text-xs font-semibold text-[#0E7490]">
                   {t.workspace.billingTab.statementEyebrow}
                 </div>
                 <h2 className="mt-1 font-display text-2xl font-extrabold" dir="ltr">
@@ -3482,7 +3766,7 @@ export function WorkspacePage({
                 type="button"
                 onClick={() => setStatementInvoice(null)}
                 aria-label={t.common.close}
-                className="no-print rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:text-[#07142B] cursor-pointer"
+                className="no-print rounded-lg border border-slate-200/80 p-1.5 text-slate-500 hover:text-[#081121] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -3526,7 +3810,7 @@ export function WorkspacePage({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#07142B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E2448] transition cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#081121] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
               >
                 <Printer className="h-3.5 w-3.5" />
                 <span>{t.workspace.billingTab.printBtn}</span>

@@ -10,7 +10,7 @@ declare(strict_types=1);
  *   2. Fill in your Hostinger MySQL credentials, Hostinger SMTP mailbox password,
  *      and a freshly generated 64-character random CRON_SECRET:
  *        php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
- *   3. Keep ALLOW_DEMO_LOGIN and ALLOW_DEV_LOGIN_CODE set to `false` in production.
+ *   3. Keep ALLOW_DEV_LOGIN_CODE set to `false` in production.
  *   4. Protected from HTTP requests by `.htaccess` and the direct-access guard below.
  */
 
@@ -29,7 +29,6 @@ return [
     'DB_PASS' => '',
 
     // Disable testing shortcuts in production
-    'ALLOW_DEMO_LOGIN' => false,
     'ALLOW_DEV_LOGIN_CODE' => false,
 
     // Hostinger Business Email SMTP (smtp.hostinger.com:465 over SSL/TLS)

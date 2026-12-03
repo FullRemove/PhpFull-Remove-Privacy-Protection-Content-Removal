@@ -130,7 +130,7 @@ export function EvidenceDropZone({
               ? 'border-[#0B4EA2] bg-[#EFF6FF]'
               : errorText
                 ? 'border-rose-300 bg-rose-50/40'
-                : 'border-slate-300/90 bg-white hover:border-[#0B4EA2]/50 hover:bg-[#F8FAFC]'
+                : 'border-slate-300/90 bg-white hover:border-[#0B4EA2]/50 hover:bg-[#F7F9FC]'
         }`}
       >
         <input
@@ -148,13 +148,13 @@ export function EvidenceDropZone({
             className={`flex h-9 w-9 items-center justify-center rounded-lg border ${
               isDragging
                 ? 'border-[#0B4EA2]/30 bg-white text-[#0B4EA2]'
-                : 'border-slate-200/90 bg-[#F8FAFC] text-[#07142B]'
+                : 'border-slate-200/90 bg-[#F7F9FC] text-[#081121]'
             }`}
           >
             <UploadCloud className="h-4.5 w-4.5" />
           </div>
           <div className="space-y-0.5">
-            <p className="text-xs font-semibold text-[#07142B]">
+            <p className="text-xs font-semibold text-[#081121]">
               {isDragging ? copy.draggingHint : copy.dropPrompt}
             </p>
             <p className="text-[11px] text-slate-500">{copy.acceptedFormatsHint}</p>
@@ -164,7 +164,7 @@ export function EvidenceDropZone({
             disabled={disabled}
             data-testid={`${testId}-browse-btn`}
             onClick={() => inputRef.current?.click()}
-            className="mt-0.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#07142B] hover:border-slate-300 hover:bg-slate-100 disabled:cursor-not-allowed cursor-pointer"
+            className="mt-0.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-[#F7F9FC] px-3 py-1.5 text-xs font-semibold text-[#081121] hover:border-slate-300 hover:bg-slate-100 disabled:cursor-not-allowed cursor-pointer"
           >
             <span>{copy.browseBtn}</span>
           </button>

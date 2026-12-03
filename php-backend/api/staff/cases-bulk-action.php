@@ -34,6 +34,7 @@ if (!in_array($action, ['assign_self', 'start_review', 'toggle_monitor'], true))
 $pdo = db();
 $now = iso_now();
 $updatedCount = 0;
+$skippedUnpaidCount = 0;
 $changedCases = [];
 
 $insAct = $pdo->prepare(
@@ -69,6 +70,11 @@ foreach ($idList as $caseId) {
         ];
         $updatedCount++;
     } elseif ($action === 'start_review') {
+        $gate = check_staff_processing_payment_gate($pdo, $target, 'start_review', 'action');
+        if (empty($gate['allowed'])) {
+            $skippedUnpaidCount++;
+            continue;
+        }
         $prevStatus = (string) $target['status'];
         $nextStatus = apply_case_transition($prevStatus, 'start_review');
         if ($nextStatus === null) {
@@ -129,6 +135,7 @@ if ($updatedCount > 0) {
         [
             'case_ids' => $idList,
             'updated_count' => $updatedCount,
+            'skipped_unpaid_count' => $skippedUnpaidCount,
             'changes' => $changedCases,
         ],
         [
@@ -140,8 +147,17 @@ if ($updatedCount > 0) {
     );
 }
 
+if ($action === 'start_review' && $updatedCount === 0 && $skippedUnpaidCount > 0) {
+    json_response([
+        'error' => 'Selected case(s) cannot start processing until client invoice payment is settled.',
+        'code' => 'PAYMENT_REQUIRED',
+        'skipped_unpaid_count' => $skippedUnpaidCount,
+    ], 409);
+}
+
 json_response([
     'ok' => true,
     'updated_count' => $updatedCount,
+    'skipped_unpaid_count' => $skippedUnpaidCount,
     'cases' => fetch_all_cases(false),
 ]);
