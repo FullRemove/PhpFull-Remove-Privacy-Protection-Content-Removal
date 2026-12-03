@@ -131,6 +131,40 @@ test('php-backend files and built dist/ satisfy Hostinger MySQL utf8mb4, PHP 8.0
   });
   assert.deepEqual(srcValidation, { ok: true, errors: [] });
 
+  // Verify root .htaccess & Git deploy configuration for direct Hostinger Git deploy to public_html/
+  const rootHtaccessPath = path.join(ROOT_DIR, '.htaccess');
+  assert.equal(fs.existsSync(rootHtaccessPath), true, 'root .htaccess must exist for Hostinger Git deploy');
+  const rootHtaccess = fs.readFileSync(rootHtaccessPath, 'utf8');
+  assert.equal(
+    rootHtaccess.includes('RewriteRule ^api/(.+)$ php-backend/api/$1 [L,QSA]') &&
+      rootHtaccess.includes('RewriteRule ^api/gammal-webhook/?$ php-backend/api/gammal-webhook.php [L,QSA]') &&
+      rootHtaccess.includes('RewriteRule ^$ dist/index.html [L]') &&
+      rootHtaccess.includes('RewriteRule ^ dist/index.html [L]') &&
+      rootHtaccess.includes('RewriteRule ^assets/(.+)$ dist/assets/$1 [L]') &&
+      !/^\s*Options\s+-Indexes\b/im.test(rootHtaccess) &&
+      !/^\s*RewriteBase\s+\/\s*$/im.test(rootHtaccess),
+    true,
+    'root .htaccess must safely route /api/* -> php-backend/api/* and SPA assets -> dist/ for Git deploy'
+  );
+  assert.equal(
+    phpBootstrapPhp.includes("$parentDir . '/config.local.php'"),
+    true,
+    'bootstrap.php must support config.local.php in both php-backend/ and public_html/ root'
+  );
+  assert.equal(
+    phpConfig.includes("'u356028330_fremove'") && phpConfigLocalExample.includes("'u356028330_fremove'"),
+    true,
+    'php-backend config templates should reference database u356028330_fremove cleanly'
+  );
+  const rootGitignore = fs.readFileSync(path.join(ROOT_DIR, '.gitignore'), 'utf8');
+  assert.equal(
+    !rootGitignore.split(/\r?\n/).includes('dist/') &&
+      rootGitignore.includes('config.local.php') &&
+      rootGitignore.includes('php-backend/config.local.php'),
+    true,
+    '.gitignore must allow compiled dist/ for Hostinger Git deploy while excluding config.local.php secrets'
+  );
+
   // Validate built dist/ when present
   if (fs.existsSync(distDir)) {
     const result = validateHostingerBundle({

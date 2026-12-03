@@ -47,6 +47,7 @@ import {
   resolveAuditEventCategoryKey,
   resolveDefaultAccountRoleForEmail,
   resolveServicePackageForCase,
+  resolveSmtpPassCandidates,
   resolveSmtpTransportPlan,
   resolveWatchlistAlertRecipients,
   sanitizeAuditEntryForStaff,
@@ -233,6 +234,15 @@ const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const VAULT_DIR = path.join(DATA_DIR, 'vault');
 const VAULT_KEY_PATH = path.join(VAULT_DIR, '.master.key');
 
+let rejectedSmtpAuthSignature = '';
+
+function getSmtpAuthSignature(host: string, user: string, pass: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${host}\0${user}\0${pass}`)
+    .digest('hex');
+}
+
 function isSmtpConfigured(): boolean {
   return Boolean(cleanEnv('SMTP_HOST') && cleanEnv('SMTP_USER') && cleanEnv('SMTP_PASS'));
 }
@@ -248,6 +258,20 @@ async function sendEmailIfConfigured(
   const pass = cleanEnv('SMTP_PASS');
   if (!host || !user || !pass) return false;
 
+  const passCandidates = resolveSmtpPassCandidates(host, pass);
+  if (passCandidates.length === 0) return false;
+
+  const authSig = getSmtpAuthSignature(host, user, pass);
+  if (rejectedSmtpAuthSignature && rejectedSmtpAuthSignature === authSig) {
+    const cachedErr = new Error('Invalid login: 535 5.7.8 Authentication failed.') as Error & {
+      code?: string;
+      responseCode?: number;
+    };
+    cachedErr.code = 'EAUTH';
+    cachedErr.responseCode = 535;
+    throw cachedErr;
+  }
+
   const cleanRecipient = String(recipientEmail || '').replace(/[\r\n\0]+/g, '').trim().toLowerCase();
   if (!validateEmail(cleanRecipient)) return false;
 
@@ -261,31 +285,45 @@ async function sendEmailIfConfigured(
   let lastError: unknown;
   for (let i = 0; i < attempts.length; i++) {
     const attempt = attempts[i];
-    const transporter = nodemailer.createTransport({
-      host,
-      port: attempt.port,
-      secure: attempt.secure,
-      auth: { user, pass },
-      connectionTimeout: 5000,
-      greetingTimeout: 5000,
-      socketTimeout: 7000,
-    });
-    try {
-      await transporter.sendMail({
-        from: `"Full Remove Portal" <${fromAddress}>`,
-        to: cleanRecipient,
-        subject: cleanSubject,
-        text: text || cleanSubject,
-        html,
+    let sawAuthFailureOnAttempt = false;
+    for (let p = 0; p < passCandidates.length; p++) {
+      const candidatePass = passCandidates[p];
+      const transporter = nodemailer.createTransport({
+        host,
+        port: attempt.port,
+        secure: attempt.secure,
+        auth: { user, pass: candidatePass },
+        connectionTimeout: 5000,
+        greetingTimeout: 5000,
+        socketTimeout: 7000,
       });
-      return true;
-    } catch (err) {
-      lastError = err;
-      const errObj = err as { code?: string; responseCode?: number } | undefined;
-      const isAuthFailure = errObj?.code === 'EAUTH' || errObj?.responseCode === 535;
-      if (isAuthFailure || i === attempts.length - 1) {
-        throw err;
+      try {
+        await transporter.sendMail({
+          from: `"Full Remove Portal" <${fromAddress}>`,
+          to: cleanRecipient,
+          subject: cleanSubject,
+          text: text || cleanSubject,
+          html,
+        });
+        rejectedSmtpAuthSignature = '';
+        return true;
+      } catch (err) {
+        lastError = err;
+        const errObj = err as { code?: string; responseCode?: number } | undefined;
+        const isAuthFailure = errObj?.code === 'EAUTH' || errObj?.responseCode === 535;
+        if (isAuthFailure) {
+          sawAuthFailureOnAttempt = true;
+          continue;
+        }
+        break;
       }
+    }
+    if (sawAuthFailureOnAttempt) {
+      rejectedSmtpAuthSignature = authSig;
+      throw lastError;
+    }
+    if (i === attempts.length - 1) {
+      throw lastError;
     }
   }
   throw lastError instanceof Error ? lastError : new Error('SMTP send failed');
@@ -1511,9 +1549,8 @@ async function startServer() {
         await sendOtpEmailIfConfigured(email, code);
         smtpSent = true;
       } catch (err) {
-        const errInfo = err as { code?: string; message?: string } | undefined;
-        smtpErrorCode = String(errInfo?.code || 'SMTP_ERROR');
-        console.warn('[Auth OTP] SMTP email delivery failed:', errInfo?.message || 'SMTP send error');
+        const errInfo = err as { code?: string; responseCode?: number } | undefined;
+        smtpErrorCode = String(errInfo?.code || (errInfo?.responseCode === 535 ? 'EAUTH' : 'SMTP_ERROR'));
       }
     }
 

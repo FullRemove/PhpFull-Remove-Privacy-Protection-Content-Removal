@@ -38,8 +38,10 @@ function app_config(): array
     static $cfg = null;
     if ($cfg === null) {
         $baseDir = dirname(__DIR__, 2);
+        $parentDir = dirname($baseDir);
         $rootConfig = $baseDir . '/config.php';
         $localConfig = $baseDir . '/config.local.php';
+        $webRootLocalConfig = basename($baseDir) === 'php-backend' ? ($parentDir . '/config.local.php') : '';
         $cfg = file_exists($rootConfig) ? require $rootConfig : [];
         if (!is_array($cfg)) {
             $cfg = [];
@@ -48,6 +50,38 @@ function app_config(): array
             $override = require $localConfig;
             if (is_array($override)) {
                 $cfg = array_merge($cfg, $override);
+            }
+        }
+        if ($webRootLocalConfig !== '' && file_exists($webRootLocalConfig)) {
+            $rootOverride = require $webRootLocalConfig;
+            if (is_array($rootOverride)) {
+                $cfg = array_merge($cfg, $rootOverride);
+            }
+        }
+        $envKeys = [
+            'DB_HOST',
+            'DB_PORT',
+            'DB_NAME',
+            'DB_USER',
+            'DB_PASS',
+            'DB_CHARSET',
+            'GEMINI_API_KEY',
+            'VAULT_KEY',
+            'SMTP_HOST',
+            'SMTP_PORT',
+            'SMTP_SECURE',
+            'SMTP_USER',
+            'SMTP_PASS',
+            'FROM_EMAIL',
+            'CRON_SECRET',
+            'ALERT_STAFF_EMAILS',
+            'GAMMAL_PROJECT_ID',
+            'GAMMAL_CURRENCY',
+        ];
+        foreach ($envKeys as $envKey) {
+            $envVal = getenv($envKey);
+            if ($envVal !== false && trim((string) $envVal) !== '') {
+                $cfg[$envKey] = trim((string) $envVal);
             }
         }
     }
@@ -64,7 +98,12 @@ function is_config_placeholder(): bool
 {
     $dbName = trim((string) cfg('DB_NAME', ''));
     $dbUser = trim((string) cfg('DB_USER', ''));
-    return $dbName === '' || $dbName === 'u000000000_fullremove' || $dbUser === '' || $dbUser === 'u000000000_admin';
+    $dbPass = (string) cfg('DB_PASS', '');
+    return $dbName === ''
+        || $dbName === 'u000000000_fullremove'
+        || $dbUser === ''
+        || $dbUser === 'u000000000_admin'
+        || trim($dbPass) === '';
 }
 
 function db(): PDO
@@ -732,13 +771,19 @@ function validate_kyc_upload(string $fileName, string $mime, int $size, string $
 function sanitize_config_str(mixed $rawValue): string
 {
     $val = trim((string) ($rawValue ?? ''));
-    if ($val === '') {
+    if (
+        (str_starts_with($val, '"') && str_ends_with($val, '"') && strlen($val) >= 2)
+        || (str_starts_with($val, "'") && str_ends_with($val, "'") && strlen($val) >= 2)
+    ) {
+        $val = trim(substr($val, 1, -1));
+    }
+    if ($val === '' || preg_match('/^[*•]{4,}$/', $val)) {
         return '';
     }
     if (preg_match('/^(?:secret value|changeme|placeholder|replace[-_]?me|none|null|undefined)$/i', $val)) {
         return '';
     }
-    if (preg_match('/^(?:my_|your_)/i', $val)) {
+    if (preg_match('/^(?:my|your)[-_]/i', $val)) {
         return '';
     }
     if (preg_match('/^(?:<[^>]+>|\[[^\]]+\]|\{\{[^}]+\}\})$/', $val)) {
@@ -871,26 +916,43 @@ function send_smtp_email_if_configured(string $recipientEmail, string $subject, 
         $attempts[] = ['port' => 587, 'ssl' => false];
     }
 
+    $passCandidates = [$pass];
+    $lowerHost = strtolower($host);
+    if (($lowerHost === 'smtp.gmail.com' || $lowerHost === 'smtp.googlemail.com' || str_ends_with($lowerHost, '.gmail.com'))
+        && preg_match('/^[a-zA-Z0-9]{4}(?:\s+[a-zA-Z0-9]{4}){3}$/', $pass)) {
+        $compact = preg_replace('/\s+/', '', $pass) ?? $pass;
+        if ($compact !== '' && $compact !== $pass) {
+            $passCandidates = [$compact, $pass];
+        }
+    }
+
     $lastEx = null;
     foreach ($attempts as $idx => $attempt) {
-        try {
-            return send_smtp_attempt(
-                $host,
-                $attempt['port'],
-                $attempt['ssl'],
-                $user,
-                $pass,
-                $fromEmail,
-                $cleanRecipient,
-                $cleanSubject,
-                $htmlBody
-            );
-        } catch (Throwable $e) {
-            $lastEx = $e;
-            $isAuthErr = str_contains($e->getMessage(), '(535)');
-            if ($isAuthErr || $idx === count($attempts) - 1) {
-                throw $e;
+        $sawAuthErr = false;
+        foreach ($passCandidates as $candidatePass) {
+            try {
+                return send_smtp_attempt(
+                    $host,
+                    $attempt['port'],
+                    $attempt['ssl'],
+                    $user,
+                    $candidatePass,
+                    $fromEmail,
+                    $cleanRecipient,
+                    $cleanSubject,
+                    $htmlBody
+                );
+            } catch (Throwable $e) {
+                $lastEx = $e;
+                if (str_contains($e->getMessage(), '(535)')) {
+                    $sawAuthErr = true;
+                    continue;
+                }
+                break;
             }
+        }
+        if ($sawAuthErr || $idx === count($attempts) - 1) {
+            throw $lastEx;
         }
     }
     throw $lastEx ?? new RuntimeException('SMTP send failed');
@@ -1090,10 +1152,12 @@ function is_production_host(): bool
 function compute_security_posture(): array
 {
     $baseDir = dirname(__DIR__, 2);
+    $parentDir = dirname($baseDir);
     $devLoginCodeEnabled = (bool) cfg('ALLOW_DEV_LOGIN_CODE', true);
     $smtpConfigured = is_smtp_configured();
     $cronSecretConfigured = trim((string) cfg('CRON_SECRET', '')) !== '';
-    $configLocalPresent = is_file($baseDir . '/config.local.php');
+    $configLocalPresent = is_file($baseDir . '/config.local.php')
+        || (basename($baseDir) === 'php-backend' && is_file($parentDir . '/config.local.php'));
     $isProdEnv = is_production_host();
 
     $alerts = [];

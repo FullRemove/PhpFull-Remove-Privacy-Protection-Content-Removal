@@ -86,6 +86,7 @@ import {
   parseApiJsonResponse,
   resolveDefaultAccountRoleForEmail,
   resolvePostLoginRoute,
+  resolveSmtpPassCandidates,
   resolveSmtpTransportPlan,
   sanitizeConfigValue,
   type AuditEventRecord,
@@ -2338,7 +2339,16 @@ test('sanitizeConfigValue, resolveSmtpTransportPlan, evaluateOtpStartDelivery, a
   assert.equal(isPlaceholderConfigValue('smtp.example.com'), true);
   assert.equal(isPlaceholderConfigValue('smtp.gmail.com'), false);
   assert.equal(sanitizeConfigValue('Secret value'), '');
-  assert.equal(sanitizeConfigValue('  smtp.gmail.com  '), 'smtp.gmail.com');
+  assert.equal(sanitizeConfigValue('  "smtp.gmail.com"  '), 'smtp.gmail.com');
+  assert.equal(sanitizeConfigValue("'Secret value'"), '');
+  assert.deepEqual(
+    resolveSmtpPassCandidates('smtp.gmail.com', '"abcd efgh ijkl mnop"'),
+    ['abcdefghijklmnop', 'abcd efgh ijkl mnop']
+  );
+  assert.deepEqual(
+    resolveSmtpPassCandidates('smtp.hostinger.com', '"MyPass 1234"'),
+    ['MyPass 1234']
+  );
 
   // 2. SMTP transport plan handles 465->587 fallback and forces STARTTLS (secure:false) on 587
   assert.deepEqual(resolveSmtpTransportPlan({ port: 465, secure: 'true' }), [

@@ -4754,11 +4754,18 @@ export function checkStaffProcessingPaymentGate(
 }
 
 export function isPlaceholderConfigValue(rawValue?: string | null): boolean {
-  const val = String(rawValue ?? '').trim();
+  let val = String(rawValue ?? '').trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
+    (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
+  ) {
+    val = val.slice(1, -1).trim();
+  }
   if (!val) return true;
+  if (/^[*•]{4,}$/.test(val)) return true;
   if (/^secret value$/i.test(val)) return true;
-  if (/^my_/i.test(val)) return true;
-  if (/^your_/i.test(val)) return true;
+  if (/^my[-_]/i.test(val)) return true;
+  if (/^your[-_]/i.test(val)) return true;
   if (/^(?:<[^>]+>|\[[^\]]+\]|\{\{[^}]+\}\})$/.test(val)) return true;
   if (/^(?:changeme|placeholder|replace[-_]?me|none|null|undefined)$/i.test(val)) return true;
   if (/^(?:smtp\.example\.com|mail\.example\.com|example\.com)$/i.test(val)) return true;
@@ -4767,8 +4774,32 @@ export function isPlaceholderConfigValue(rawValue?: string | null): boolean {
 }
 
 export function sanitizeConfigValue(rawValue?: string | null): string {
-  const val = String(rawValue ?? '').trim();
+  let val = String(rawValue ?? '').trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
+    (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
+  ) {
+    val = val.slice(1, -1).trim();
+  }
   return isPlaceholderConfigValue(val) ? '' : val;
+}
+
+export function resolveSmtpPassCandidates(host: string, rawPass?: string | null): string[] {
+  const cleaned = sanitizeConfigValue(rawPass);
+  if (!cleaned) return [];
+  const lowerHost = sanitizeConfigValue(host).toLowerCase();
+  const isGoogleSmtp =
+    lowerHost === 'smtp.gmail.com' ||
+    lowerHost === 'smtp.googlemail.com' ||
+    lowerHost.endsWith('.gmail.com');
+
+  const isGroupedAppPassword = /^[a-zA-Z0-9]{4}(?:\s+[a-zA-Z0-9]{4}){3}$/.test(cleaned);
+  if (isGoogleSmtp && isGroupedAppPassword) {
+    const compact = cleaned.replace(/\s+/g, '');
+    return compact !== cleaned ? [compact, cleaned] : [cleaned];
+  }
+
+  return [cleaned];
 }
 
 export interface SmtpTransportAttempt {

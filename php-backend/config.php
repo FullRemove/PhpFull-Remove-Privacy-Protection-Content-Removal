@@ -22,8 +22,8 @@ return [
     // MySQL Database Credentials (Hostinger hPanel -> Databases)
     'DB_HOST' => 'localhost',
     'DB_PORT' => '3306',
-    'DB_NAME' => 'u000000000_fullremove',
-    'DB_USER' => 'u000000000_admin',
+    'DB_NAME' => 'u356028330_fremove',
+    'DB_USER' => 'u356028330_fremove',
     'DB_PASS' => '',
     'DB_CHARSET' => 'utf8mb4',
 

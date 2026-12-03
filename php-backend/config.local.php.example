@@ -5,9 +5,9 @@ declare(strict_types=1);
  * Full Remove — Production Overrides Template (Hostinger PHP 8+ & MySQL)
  *
  * DEPLOYMENT STEPS:
- *   1. Copy this file to `public_html/config.local.php` on your Hostinger server
- *      (never commit `config.local.php` or ship secrets inside your ZIP archive).
- *   2. Fill in your Hostinger MySQL credentials, Hostinger SMTP mailbox password,
+ *   1. Copy this file to `php-backend/config.local.php` (or `public_html/config.local.php`)
+ *      on your Hostinger server — neither file is tracked by Git so updates never overwrite secrets.
+ *   2. Fill in your Hostinger MySQL credentials (`u356028330_fremove`), Hostinger SMTP password,
  *      and a freshly generated 64-character random CRON_SECRET:
  *        php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
  *   3. Keep ALLOW_DEV_LOGIN_CODE set to `false` in production.
@@ -24,8 +24,8 @@ return [
     // MySQL Database Credentials (Hostinger hPanel -> Databases -> Management)
     'DB_HOST' => 'localhost',
     'DB_PORT' => '3306',
-    'DB_NAME' => '',
-    'DB_USER' => '',
+    'DB_NAME' => 'u356028330_fremove',
+    'DB_USER' => 'u356028330_fremove',
     'DB_PASS' => '',
 
     // Disable testing shortcuts in production

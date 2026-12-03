@@ -1,0 +1,61 @@
+# Root Apache / LiteSpeed routing for Hostinger Git Deployment to public_html/
+# Routes the public site to the compiled SPA in dist/ and /api/* requests to php-backend/api/*.
+IndexIgnore *
+DirectoryIndex dist/index.html index.html
+
+# Block direct HTTP access to configuration files, SQL schemas, secrets, vault files, and build files
+<FilesMatch "^(config(\.local)?\.php(\.example)?|schema\.sql|\.env.*|\.master\.key|composer\.(json|lock)|package(-lock)?\.json|bun\.lock|tsconfig\.json|vite\.config\.ts|server\.(ts|js)|ecosystem\.config\.cjs|Procfile|HOSTINGER_DEPLOY\.md|README\.md|.*\.enc)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+<IfModule mod_setenvif.c>
+  SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+</IfModule>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Pass Authorization header through LiteSpeed / Apache FastCGI / CGI to PHP
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+  # Block direct access to internal folders, TypeScript source files, local JSON data stores, and vault directories
+  RewriteRule ^(?:src/(?!assets/images/).*|scripts|data|DataDIR|\.data|node_modules|\.git|\.aistudio|php-backend/(?:_lib|vault|api/_lib|config(?:\.local)?\.php(?:\.example)?|schema\.sql)|dist/(?:_lib|vault|api/_lib|config(?:\.local)?\.php(?:\.example)?|schema\.sql))(?:/|$) - [F,L,NC]
+
+  # Gammal Tech Payment Webhook (extensionless /api/gammal-webhook -> php-backend/api/gammal-webhook.php)
+  RewriteRule ^api/gammal-webhook/?$ php-backend/api/gammal-webhook.php [L,QSA]
+
+  # Route /api/* requests directly to php-backend/api/* on Hostinger PHP hosting
+  RewriteRule ^api/(.+)$ php-backend/api/$1 [L,QSA]
+
+  # Serve compiled SPA assets, service worker, manifest, and static images from dist/
+  RewriteRule ^$ dist/index.html [L]
+  RewriteRule ^index\.html$ dist/index.html [L]
+  RewriteRule ^assets/(.+)$ dist/assets/$1 [L]
+  RewriteRule ^src/assets/(.+)$ dist/src/assets/$1 [L]
+  RewriteRule ^(sw\.js|workbox-[^/]+\.js|manifest\.json|favicon\.svg|icon\.svg|apple-touch-icon\.png|pwa-[^/]+\.png|gammal-tech\.html)$ dist/$1 [L]
+
+  # Serve existing static files directly
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Do not rewrite missing API scripts, verification file, or static asset extensions
+  RewriteCond %{REQUEST_URI} !(?:^|/)api(?:/|$) [NC]
+  RewriteCond %{REQUEST_URI} !^/?gammal-tech\.html$ [NC]
+  RewriteCond %{REQUEST_URI} !\.(?:js|mjs|css|map|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|json|php|enc)$ [NC]
+
+  # React SPA client-side routing fallback -> compiled dist/index.html
+  RewriteRule ^ dist/index.html [L]
+</IfModule>
