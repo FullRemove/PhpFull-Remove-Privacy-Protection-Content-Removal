@@ -18,6 +18,7 @@ import {
   classifyHttpCheckResult,
   computeCaseSla,
   computeCaseStats,
+  computeGuidedPaymentAllocation,
   computeMirrorSummary,
   computePlatformAnalyticsBreakdown,
   computePlatformOverview,
@@ -40,6 +41,8 @@ import {
   MAX_EVIDENCE_FILE_BYTES,
   MAX_KYC_FILE_BYTES,
   MAX_OTP_VERIFY_ATTEMPTS,
+  MAX_RECEIPT_FILE_BYTES,
+  normalizeGuidedPaymentMethod,
   normalizeKycStatus,
   normalizeTrackingCode,
   parseRdapDomainResponse,
@@ -54,9 +57,11 @@ import {
   sanitizeConfigValue,
   sanitizeUploadFilename,
   summarizeWatchlistSweep,
+  validateCaseAuthorizationInput,
   validateCaseInput,
   validateEmail,
   validateEvidenceUploadFile,
+  validateGuidedReceiptFile,
   validateInquiryInput,
   validateKycUploadFile,
   validateRecheckRequestInput,
@@ -196,6 +201,10 @@ interface AuthCodeRecord {
   failed_attempts?: number;
 }
 
+type StoredPaymentRecord = PaymentSubmission & {
+  receipt_vault_id?: string;
+};
+
 interface StoreData {
   users: Record<string, UserAccount>;
   sessions: Record<string, string>; // token -> email
@@ -204,7 +213,7 @@ interface StoreData {
   cases: ProtectionCase[];
   notifications: NotificationRecord[];
   invoices: InvoiceRecord[];
-  payments: PaymentSubmission[];
+  payments: StoredPaymentRecord[];
   supportTickets: SupportTicket[];
   dataRequests: DataRequestRecord[];
   staffMembers: StaffMember[];
@@ -443,6 +452,14 @@ function formatKycSummary(u: UserAccount) {
     has_face_photo_file: Boolean(u.face_photo_vault_id),
     face_photo_mime: u.face_photo_mime || '',
     face_photo_size_bytes: typeof u.face_photo_size_bytes === 'number' ? u.face_photo_size_bytes : null,
+  };
+}
+
+function formatPaymentForClient(p: StoredPaymentRecord): PaymentSubmission {
+  const { receipt_vault_id, ...rest } = p;
+  return {
+    ...rest,
+    has_encrypted_receipt: Boolean(receipt_vault_id || p.has_encrypted_receipt),
   };
 }
 
@@ -1166,6 +1183,7 @@ async function startServer() {
       '/api/account-export.php': '/api/account/export',
       '/api/billing-attach-package.php': '/api/billing/attach-package',
       '/api/billing-payments.php': '/api/billing/payments',
+      '/api/billing-receipt-download.php': '/api/billing/receipt',
       '/api/billing-instant-checkout.php': '/api/billing/instant-checkout',
       '/api/billing-wallets.php': '/api/billing/wallets',
       '/api/billing-pay-links.php': '/api/billing/pay-links',
@@ -1689,6 +1707,12 @@ async function startServer() {
     }
     delete store.authCodes[email];
     const { token, user } = createSessionForEmail(store, email);
+    const reqName = String(req.body?.name || '').trim().slice(0, 80);
+    const reqPhone = String(req.body?.phone || '').trim().slice(0, 40);
+    if (user.role === 'customer') {
+      if (reqName.length >= 2) user.name = reqName;
+      if (reqPhone.length >= 4) user.phone = reqPhone;
+    }
     recordAudit(
       store,
       user.email,
@@ -1747,7 +1771,9 @@ async function startServer() {
 
     const notices = store.notifications.filter((n) => n.user_email === user.email);
     const invoices = store.invoices.filter((i) => i.customer_email === user.email);
-    const payments = store.payments.filter((p) => p.customer_email === user.email);
+    const payments = store.payments
+      .filter((p) => p.customer_email === user.email)
+      .map(formatPaymentForClient);
     const supportTickets = store.supportTickets.filter((t) => t.customer_email === user.email);
     const dataRequests = store.dataRequests.filter((r) => r.user_email === user.email);
 
@@ -1787,11 +1813,64 @@ async function startServer() {
       complaint_type = 'privacy',
       description = '',
       service_code = '',
+      require_authorization = false,
+      authorization_accepted = false,
+      authorization_signer_name = '',
+      initial_proof_base64 = '',
+      initial_proof_file_name = '',
+      initial_proof_mime_type = '',
+      initial_proof_title = '',
+      initial_proof_notes = '',
+      initial_proof_category = 'screenshot',
     } = req.body || {};
     const valid = validateCaseInput({ title, platform, source_url });
     if (!valid.ok) {
       res.status(400).json({ error: valid.error });
       return;
+    }
+
+    const authAccepted = Boolean(authorization_accepted);
+    let authSignerName = String(authorization_signer_name || user.name || '').trim();
+    if (require_authorization) {
+      const authCheck = validateCaseAuthorizationInput({
+        accepted: authAccepted,
+        signerName: authSignerName,
+      });
+      if (!authCheck.ok) {
+        res.status(400).json({ error: authCheck.error });
+        return;
+      }
+      authSignerName = authCheck.signerName || user.name || user.email;
+    }
+
+    let proofBuffer: Buffer | null = null;
+    let proofFileName = '';
+    let proofMime = '';
+    if (String(initial_proof_base64 || '').trim().length > 0) {
+      const cleaned = String(initial_proof_base64)
+        .replace(/^data:[^;]+;base64,/, '')
+        .trim();
+      const decoded = Buffer.from(cleaned, 'base64');
+      proofFileName = sanitizeUploadFilename(
+        String(initial_proof_file_name || 'initial-proof.bin'),
+        'initial-proof.bin'
+      );
+      const check = validateEvidenceUploadFile({
+        name: proofFileName,
+        type: String(initial_proof_mime_type || ''),
+        size: decoded.length,
+      });
+      if (!check.ok) {
+        res.status(400).json({
+          error:
+            check.reason === 'file_too_large'
+              ? 'Uploaded evidence file exceeds 25 MB maximum limit.'
+              : 'Unsupported evidence file type. Upload PDF, JPEG, PNG, MP4, WebM, or MOV.',
+        });
+        return;
+      }
+      proofBuffer = decoded;
+      proofMime = check.normalizedMime;
     }
 
     const now = new Date().toISOString();
@@ -1813,6 +1892,69 @@ async function startServer() {
       created_at: now,
     };
 
+    const initialActivity: ProtectionCase['activity'] = [
+      {
+        id: 'act-' + crypto.randomUUID().slice(0, 8),
+        activity_type: 'submitted',
+        message: `Case submitted (${pkg.name}). Invoice ${invoice.invoice_number} ($${pkg.priceUsd}) issued — pay invoice to unlock staff processing.`,
+        visibility: 'customer',
+        created_at: now,
+      },
+    ];
+
+    if (authAccepted) {
+      const signerLabel = authSignerName || user.name || user.email;
+      initialActivity.push({
+        id: 'act-' + crypto.randomUUID().slice(0, 8),
+        activity_type: 'submitted',
+        message: `Authority to Act & Takedown Authorization signed by ${signerLabel}.`,
+        visibility: 'customer',
+        created_at: now,
+      });
+    }
+
+    const initialEvidence: ProtectionCase['evidence'] = [];
+    if (proofBuffer) {
+      const evId = 'ev-' + crypto.randomUUID().slice(0, 8);
+      encryptAndStoreVaultFile(evId, proofBuffer);
+      const digest = crypto.createHash('sha256').update(proofBuffer).digest('hex').slice(0, 16);
+      const cleanProofTitle =
+        String(initial_proof_title || '')
+          .replace(/[\u0000-\u001F\u007F<>]/g, ' ')
+          .trim()
+          .slice(0, 160) || `Initial Case Proof — ${proofFileName}`;
+      const allowedCats = ['screenshot', 'ownership_proof', 'identity', 'correspondence', 'threat_log'];
+      const cleanCat = (
+        allowedCats.includes(String(initial_proof_category)) ? initial_proof_category : 'screenshot'
+      ) as EvidenceCategory;
+      initialEvidence.push({
+        id: evId,
+        title: cleanProofTitle,
+        category: cleanCat,
+        reference_url: String(source_url).trim(),
+        file_name: proofFileName,
+        sha256_preview: digest,
+        has_encrypted_file: true,
+        mime_type: proofMime,
+        file_size_bytes: proofBuffer.length,
+        notes:
+          String(initial_proof_notes || '')
+            .replace(/[\u0000-\u001F\u007F<>]/g, ' ')
+            .trim()
+            .slice(0, 400) || 'Uploaded during Stage 2 guided intake.',
+        uploaded_by_role: 'customer',
+        uploaded_by_email: user.email,
+        created_at: now,
+      });
+      initialActivity.push({
+        id: 'act-' + crypto.randomUUID().slice(0, 8),
+        activity_type: 'evidence_added',
+        message: `Initial proof archived (AES-256-GCM encrypted): "${cleanProofTitle}" (${digest}).`,
+        visibility: 'customer',
+        created_at: now,
+      });
+    }
+
     const newCase: ProtectionCase = {
       id: caseId,
       case_number: caseNumber,
@@ -1825,18 +1967,17 @@ async function startServer() {
       description: String(description).trim(),
       status: 'submitted',
       service_code: pkg.code,
+      authorization_accepted: authAccepted,
+      ...(authAccepted
+        ? {
+            authorization_accepted_at: now,
+            authorization_signer_name: authSignerName || user.name || user.email,
+          }
+        : {}),
       submitted_at: now,
       updated_at: now,
-      activity: [
-        {
-          id: 'act-' + crypto.randomUUID().slice(0, 8),
-          activity_type: 'submitted',
-          message: `Case submitted (${pkg.name}). Invoice ${invoice.invoice_number} ($${pkg.priceUsd}) issued — pay invoice to unlock staff processing.`,
-          visibility: 'customer',
-          created_at: now,
-        },
-      ],
-      evidence: [],
+      activity: initialActivity,
+      evidence: initialEvidence,
       messages: [],
       submissions: [],
       verifications: [],
@@ -1865,6 +2006,8 @@ async function startServer() {
         service_code: pkg.code,
         invoice_number: invoice.invoice_number,
         amount_usd: pkg.priceUsd,
+        authorization_accepted: authAccepted,
+        has_initial_proof: Boolean(proofBuffer),
       }
     );
     recordAudit(
@@ -2583,9 +2726,9 @@ async function startServer() {
     if (!user) return;
 
     const userEmailLower = user.email.toLowerCase();
-    const customerPayments = store.payments.filter(
-      (p) => p.customer_email.toLowerCase() === userEmailLower
-    );
+    const customerPayments = store.payments
+      .filter((p) => p.customer_email.toLowerCase() === userEmailLower)
+      .map(formatPaymentForClient);
     const invoiceIdFilter = String(req.query.invoice_id || '').trim();
     const scoped = invoiceIdFilter
       ? customerPayments.filter((p) => p.invoice_id === invoiceIdFilter)
@@ -2612,51 +2755,264 @@ async function startServer() {
     });
   });
 
+  const receiptMultipartUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: MAX_RECEIPT_FILE_BYTES },
+  }).single('receipt');
+
   app.post('/api/billing/payments', (req, res) => {
+    const processPaymentSubmission = () => {
+      const store = loadStore();
+      const user = requireActiveUser(req, res, store);
+      if (!user) return;
+      const {
+        invoice_id = '',
+        method = 'bank_transfer',
+        reference = '',
+        payer_name = '',
+        notes = '',
+        payment_plan = 'full',
+        payment_link_id = '',
+        receipt_content_base64 = '',
+        receipt_file_name = '',
+        receipt_mime_type = '',
+      } = req.body || {};
+
+      const invoice = store.invoices.find(
+        (i) => i.id === String(invoice_id).trim() && i.customer_email.toLowerCase() === user.email.toLowerCase()
+      );
+      if (!invoice) {
+        res.status(404).json({ error: 'Invoice not found.' });
+        return;
+      }
+      if (!String(reference).trim()) {
+        res.status(400).json({ error: 'Please enter your transfer or receipt reference.' });
+        return;
+      }
+
+      const cleanMethod = normalizeGuidedPaymentMethod(String(method));
+      const cleanPayer = String(payer_name || '').trim().slice(0, 80);
+      const cleanNotes = String(notes || '').trim().slice(0, 240);
+      const cleanPlan = String(payment_plan || 'full').trim().toLowerCase();
+      const requestedLinkId = String(payment_link_id || '').trim();
+
+      const balanceSummary = computeInvoiceBalanceSummary(invoice, store.payments);
+      const remainingUsd = balanceSummary.remainingUsd > 0 ? balanceSummary.remainingUsd : invoice.amount_usd;
+
+      const links = Array.isArray(store.paymentLinks) ? store.paymentLinks : [];
+      const activePayLink =
+        cleanPlan === 'pay_link' && requestedLinkId
+          ? links.find(
+              (l) =>
+                l.id === requestedLinkId &&
+                l.invoice_id === invoice.id &&
+                l.customer_email.toLowerCase() === user.email.toLowerCase() &&
+                l.status === 'pending'
+            ) || null
+          : null;
+
+      const allocation = computeGuidedPaymentAllocation({
+        remainingUsd,
+        plan: cleanPlan,
+        activePayLink: activePayLink
+          ? {
+              id: activePayLink.id,
+              amount_usd: activePayLink.amount_usd,
+              payment_type: activePayLink.payment_type,
+              installment_number: activePayLink.installment_number,
+              installment_total: activePayLink.installment_total,
+            }
+          : null,
+      });
+
+      let receiptBuffer: Buffer | null = null;
+      let receiptName = '';
+      let receiptMime = '';
+      const uploaded = (req as Request & { file?: Express.Multer.File }).file;
+
+      if (uploaded) {
+        receiptName = sanitizeUploadFilename(uploaded.originalname || String(receipt_file_name || 'receipt.png'), 'receipt.png');
+        const check = validateGuidedReceiptFile({
+          name: receiptName,
+          type: uploaded.mimetype || String(receipt_mime_type || ''),
+          size: uploaded.size,
+        });
+        if (!check.ok) {
+          res.status(400).json({
+            error:
+              check.reason === 'file_too_large'
+                ? 'Uploaded receipt file exceeds 15 MB maximum limit.'
+                : 'Receipt must be a PNG, JPG, WebP, or PDF file.',
+          });
+          return;
+        }
+        receiptBuffer = uploaded.buffer;
+        receiptMime = check.normalizedMime;
+      } else if (String(receipt_content_base64 || '').trim().length > 0) {
+        const cleaned = String(receipt_content_base64)
+          .replace(/^data:[^;]+;base64,/, '')
+          .trim();
+        const decoded = Buffer.from(cleaned, 'base64');
+        receiptName = sanitizeUploadFilename(String(receipt_file_name || 'receipt.png'), 'receipt.png');
+        const check = validateGuidedReceiptFile({
+          name: receiptName,
+          type: String(receipt_mime_type || ''),
+          size: decoded.length,
+        });
+        if (!check.ok) {
+          res.status(400).json({
+            error:
+              check.reason === 'file_too_large'
+                ? 'Uploaded receipt file exceeds 15 MB maximum limit.'
+                : 'Receipt must be a PNG, JPG, WebP, or PDF file.',
+          });
+          return;
+        }
+        receiptBuffer = decoded;
+        receiptMime = check.normalizedMime;
+      }
+
+      const payId = 'pay-' + crypto.randomUUID().slice(0, 8);
+      const now = new Date().toISOString();
+      let receiptVaultId: string | undefined;
+      let receiptSizeBytes: number | undefined;
+      let receiptDigest: string | undefined;
+
+      if (receiptBuffer) {
+        receiptVaultId = `payrcpt-${payId.slice(4)}`;
+        encryptAndStoreVaultFile(receiptVaultId, receiptBuffer);
+        receiptSizeBytes = receiptBuffer.length;
+        receiptDigest = crypto.createHash('sha256').update(receiptBuffer).digest('hex').slice(0, 16);
+      }
+
+      const planSummaryTag =
+        allocation.paymentType !== 'full'
+          ? allocation.plan === 'deposit_50'
+            ? '50% Deposit'
+            : allocation.plan === 'deposit_30'
+              ? '30% Deposit'
+              : allocation.plan === 'installment_3'
+                ? 'Installment 1/3'
+                : 'Partial Payment'
+          : '';
+      const proofSummary = [
+        planSummaryTag,
+        cleanPayer ? `Payer: ${cleanPayer}` : '',
+        cleanNotes ? cleanNotes : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      const payment: StoredPaymentRecord = {
+        id: payId,
+        invoice_id: invoice.id,
+        invoice_number: invoice.invoice_number,
+        customer_email: user.email,
+        method: cleanMethod,
+        reference: String(reference).trim(),
+        amount_usd: allocation.amountUsd,
+        status: 'pending_review',
+        payment_type: allocation.paymentType,
+        ...(allocation.paymentLinkId ? { payment_link_id: allocation.paymentLinkId } : {}),
+        ...(receiptVaultId
+          ? {
+              receipt_vault_id: receiptVaultId,
+              receipt_file_name: receiptName,
+              receipt_mime_type: receiptMime,
+              receipt_size_bytes: receiptSizeBytes,
+              has_encrypted_receipt: true,
+              receipt_sha256_preview: receiptDigest,
+            }
+          : {}),
+        ...(proofSummary ? { admin_note: proofSummary } : {}),
+        submitted_at: now,
+      };
+      invoice.status = 'pending_review';
+      store.payments.unshift(payment);
+      recordAudit(
+        store,
+        user.email,
+        'payment_submitted',
+        'payment',
+        payment.id,
+        getCustomerWorkspaceName(store, user.email),
+        {
+          invoice_number: invoice.invoice_number,
+          amount_usd: allocation.amountUsd,
+          payment_type: allocation.paymentType,
+          method: payment.method,
+          has_encrypted_receipt: Boolean(receiptVaultId),
+        }
+      );
+      saveStore(store);
+      res.json({ ok: true, payment: formatPaymentForClient(payment) });
+    };
+
+    if (req.is('multipart/form-data')) {
+      receiptMultipartUpload(req, res, (err) => {
+        if (err) {
+          const isSize = err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE';
+          res.status(400).json({
+            error: isSize
+              ? 'Uploaded receipt file exceeds 15 MB maximum limit.'
+              : err.message || 'Multipart receipt upload failed.',
+          });
+          return;
+        }
+        processPaymentSubmission();
+      });
+    } else {
+      processPaymentSubmission();
+    }
+  });
+
+  app.get('/api/billing/receipt', (req, res) => {
     const store = loadStore();
     const user = requireActiveUser(req, res, store);
     if (!user) return;
-    const { invoice_id, method = 'bank_transfer', reference = '' } = req.body || {};
-    const invoice = store.invoices.find(
-      (i) => i.id === invoice_id && i.customer_email === user.email
+    const paymentId = String(req.query.payment_id || req.query.id || '').trim();
+    if (!paymentId) {
+      res.status(400).json({ error: 'Payment ID is required.' });
+      return;
+    }
+    const payment = store.payments.find((p) => p.id === paymentId);
+    if (!payment) {
+      res.status(404).json({ error: 'Payment record not found.' });
+      return;
+    }
+    const isStaff = ['owner', 'admin', 'analyst', 'viewer'].includes(user.role);
+    if (!isStaff && payment.customer_email.toLowerCase() !== user.email.toLowerCase()) {
+      res.status(403).json({ error: 'Not authorized to access this payment receipt.' });
+      return;
+    }
+    if (!payment.receipt_vault_id) {
+      res.status(404).json({ error: 'No encrypted receipt attachment stored for this payment.' });
+      return;
+    }
+    const plain = readAndDecryptVaultFile(payment.receipt_vault_id);
+    if (!plain) {
+      res.status(404).json({ error: 'Receipt vault binary file is missing or corrupted.' });
+      return;
+    }
+    const safeFilename = sanitizeUploadFilename(
+      payment.receipt_file_name || `${payment.id}.png`,
+      'receipt.png'
     );
-    if (!invoice) {
-      res.status(404).json({ error: 'Invoice not found.' });
-      return;
-    }
-    if (!String(reference).trim()) {
-      res.status(400).json({ error: 'Please enter your transfer or receipt reference.' });
-      return;
-    }
-    const now = new Date().toISOString();
-    const payment: PaymentSubmission = {
-      id: 'pay-' + crypto.randomUUID().slice(0, 8),
-      invoice_id: invoice.id,
-      invoice_number: invoice.invoice_number,
-      customer_email: user.email,
-      method: method === 'cash' || method === 'manual' ? method : 'bank_transfer',
-      reference: String(reference).trim(),
-      amount_usd: invoice.amount_usd,
-      status: 'pending_review',
-      submitted_at: now,
-    };
-    invoice.status = 'pending_review';
-    store.payments.unshift(payment);
+    const download = Boolean(req.query.download);
     recordAudit(
       store,
       user.email,
-      'payment_submitted',
+      'payment_receipt_viewed',
       'payment',
       payment.id,
-      getCustomerWorkspaceName(store, user.email),
-      {
-        invoice_number: invoice.invoice_number,
-        amount_usd: invoice.amount_usd,
-        method: payment.method,
-      }
+      getCustomerWorkspaceName(store, payment.customer_email),
+      { invoice_number: payment.invoice_number, file_name: safeFilename }
     );
     saveStore(store);
-    res.json({ ok: true, payment });
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', payment.receipt_mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `${download ? 'attachment' : 'inline'}; filename="${safeFilename}"`);
+    res.send(plain);
   });
 
   app.post('/api/billing/instant-checkout', (req, res) => {
@@ -5177,7 +5533,15 @@ async function startServer() {
           invoice_status: inv?.status || 'unpaid',
           whatsapp_status: p.whatsapp_status || 'none',
           payment_type: p.payment_type || 'full',
+          payment_link_id: p.payment_link_id || null,
+          has_encrypted_receipt: Boolean(p.receipt_vault_id || p.has_encrypted_receipt),
+          receipt_file_name: p.receipt_file_name || null,
+          receipt_mime_type: p.receipt_mime_type || null,
+          receipt_size_bytes: typeof p.receipt_size_bytes === 'number' ? p.receipt_size_bytes : null,
+          receipt_sha256_preview: p.receipt_sha256_preview || null,
           admin_note: p.admin_note || '',
+          reviewed_by: p.reviewed_by || '',
+          reviewed_at: p.reviewed_at || '',
           created_at: p.submitted_at,
         };
       });
@@ -5529,8 +5893,22 @@ async function startServer() {
       payment.reviewed_at = now;
 
       const invoice = store.invoices.find((i) => i.id === payment.invoice_id);
+      if (decision === 'approved' && payment.payment_link_id && Array.isArray(store.paymentLinks)) {
+        const linkedPl = store.paymentLinks.find((l) => l.id === payment.payment_link_id);
+        if (linkedPl) {
+          linkedPl.status = 'paid';
+          linkedPl.paid_at = now;
+          linkedPl.payment_id = payment.id;
+          linkedPl.transaction_ref = payment.reference;
+        }
+      }
+
       if (invoice) {
-        invoice.status = decision === 'approved' ? 'paid' : 'unpaid';
+        const bal = computeInvoiceBalanceSummary(
+          { ...invoice, status: invoice.status === 'paid' ? 'unpaid' : invoice.status },
+          store.payments
+        );
+        invoice.status = bal.remainingUsd <= 0.01 ? 'paid' : bal.pendingUsd > 0 ? 'pending_review' : 'unpaid';
         if (decision === 'approved') {
           const linkedCaseApproved = store.cases.find((c) => c.id === invoice.case_id);
           if (linkedCaseApproved) {
@@ -5538,7 +5916,7 @@ async function startServer() {
             linkedCaseApproved.activity.push({
               id: 'act-' + crypto.randomUUID().slice(0, 8),
               activity_type: 'payment_confirmed',
-              message: `Payment approved for ${invoice.invoice_number} (${payment.reference}) — case unlocked for staff processing.`,
+              message: `Payment approved for ${invoice.invoice_number} (${payment.reference} · $${payment.amount_usd}) — case unlocked for staff processing.`,
               visibility: 'customer',
               created_at: now,
             });
@@ -5566,10 +5944,11 @@ async function startServer() {
       pushCustomerEvent(payment.customer_email, { type: 'workspace:refresh' });
       recordAudit(store, user.email, `payment_review_${decision}`, 'payment', payment.id, orgName, {
         invoice_number: payment.invoice_number,
+        amount_usd: payment.amount_usd,
         note,
       });
       saveStore(store);
-      res.json({ ok: true, payment });
+      res.json({ ok: true, payment: formatPaymentForClient(payment) });
       return;
     }
 

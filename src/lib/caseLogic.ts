@@ -106,6 +106,9 @@ export interface ProtectionCase {
   updated_at: string;
   monitoring_enabled?: boolean;
   last_monitored_at?: string;
+  authorization_accepted?: boolean;
+  authorization_accepted_at?: string;
+  authorization_signer_name?: string;
   mirrors?: MirrorLinkItem[];
   evidence?: EvidenceItem[];
   activity: CaseActivityItem[];
@@ -182,13 +185,19 @@ export interface PaymentSubmission {
     | 'gammal_tech'
     | 'zaincash'
     | 'qicard'
-    | 'fib';
+    | 'fib'
+    | 'card_transfer';
   reference: string;
   amount_usd: number;
   status: 'pending_review' | 'approved' | 'rejected';
   payment_type?: 'full' | 'deposit' | 'installment';
   payment_link_id?: string;
   whatsapp_status?: 'none' | 'opened' | 'sent_confirmed';
+  receipt_file_name?: string;
+  receipt_mime_type?: string;
+  receipt_size_bytes?: number;
+  has_encrypted_receipt?: boolean;
+  receipt_sha256_preview?: string;
   admin_note?: string;
   reviewed_by?: string;
   reviewed_at?: string;
@@ -4976,10 +4985,352 @@ export function resolvePostLoginRoute(
   return '/workspace';
 }
 
+export type ClientPortalStage =
+  | 'new_request'
+  | 'payment'
+  | 'payment_approval'
+  | 'workspace_unlocked';
 
+export type GuidedPaymentMethod =
+  | 'zaincash'
+  | 'qicard'
+  | 'fib'
+  | 'bank_transfer'
+  | 'cash'
+  | 'card_transfer'
+  | 'manual';
 
+export const ALLOWED_MANUAL_PROOF_METHODS: readonly GuidedPaymentMethod[] = [
+  'zaincash',
+  'qicard',
+  'fib',
+  'bank_transfer',
+  'cash',
+  'card_transfer',
+  'manual',
+] as const;
 
+export function normalizeGuidedPaymentMethod(rawMethod?: string | null): GuidedPaymentMethod {
+  const clean = String(rawMethod || '')
+    .trim()
+    .toLowerCase();
+  if ((ALLOWED_MANUAL_PROOF_METHODS as readonly string[]).includes(clean)) {
+    return clean as GuidedPaymentMethod;
+  }
+  return 'bank_transfer';
+}
 
+export interface ClientPortalStageResolution {
+  stage: ClientPortalStage;
+  isCustomerGuided: boolean;
+  workspaceLocked: boolean;
+  timelineStep: 1 | 2 | 3 | 4 | 5;
+  activeCase: ProtectionCase | null;
+  activeInvoice: InvoiceRecord | null;
+  pendingPayment: PaymentSubmission | null;
+  rejectedPayment: PaymentSubmission | null;
+  approvedCaseCount: number;
+}
 
+/**
+ * Resolves the active guided stage for a client account:
+ * - Stage 2 ('new_request'): customer has 0 cases yet (only request form shown, no workspace modules)
+ * - Stage 3 ('payment'): customer submitted case(s), no cleared payment and no pending review yet
+ * - Stage 4 ('payment_approval'): payment proof submitted and pending Core Admin review (workspace stays strictly locked)
+ * - Stage 5 ('workspace_unlocked'): at least one case payment is approved/cleared (full workspace + monitoring unlocked)
+ *
+ * Non-customer team accounts ('owner', 'admin', 'analyst', 'viewer') always bypass the client lock.
+ */
+export function resolveClientPortalStage(params: {
+  userRole?: string | null;
+  cases: ReadonlyArray<ProtectionCase>;
+  invoices: ReadonlyArray<InvoiceRecord>;
+  payments: ReadonlyArray<PaymentSubmission>;
+}): ClientPortalStageResolution {
+  const role = String(params.userRole || 'customer')
+    .trim()
+    .toLowerCase();
+  const isCustomerGuided = role === 'customer';
 
+  const casesSorted = params.cases
+    .slice()
+    .sort((a, b) => String(b.submitted_at || '').localeCompare(String(a.submitted_at || '')));
+  const invoicesSorted = params.invoices
+    .slice()
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  const paymentsSorted = params.payments
+    .slice()
+    .sort((a, b) => String(b.submitted_at || '').localeCompare(String(a.submitted_at || '')));
+
+  let approvedCaseCount = 0;
+  for (const c of casesSorted) {
+    const wf = evaluateCaseWorkflowPipeline(c, invoicesSorted, paymentsSorted);
+    if (wf.paymentCleared) {
+      approvedCaseCount += 1;
+    }
+  }
+
+  const activeInvoice =
+    invoicesSorted.find((inv) => inv.status === 'pending_review') ||
+    invoicesSorted.find((inv) => inv.status === 'unpaid') ||
+    invoicesSorted[0] ||
+    null;
+
+  const activeCase =
+    (activeInvoice
+      ? casesSorted.find((c) => c.id === activeInvoice.case_id) || null
+      : null) ||
+    casesSorted[0] ||
+    null;
+
+  const pendingPayment =
+    paymentsSorted.find((p) => p.status === 'pending_review') || null;
+
+  const rejectedPayment = !pendingPayment
+    ? paymentsSorted.find(
+        (p) =>
+          p.status === 'rejected' &&
+          (!activeInvoice || p.invoice_id === activeInvoice.id)
+      ) || null
+    : null;
+
+  if (!isCustomerGuided) {
+    return {
+      stage: 'workspace_unlocked',
+      isCustomerGuided: false,
+      workspaceLocked: false,
+      timelineStep: 5,
+      activeCase,
+      activeInvoice,
+      pendingPayment,
+      rejectedPayment,
+      approvedCaseCount,
+    };
+  }
+
+  if (approvedCaseCount > 0) {
+    return {
+      stage: 'workspace_unlocked',
+      isCustomerGuided: true,
+      workspaceLocked: false,
+      timelineStep: 5,
+      activeCase,
+      activeInvoice,
+      pendingPayment,
+      rejectedPayment,
+      approvedCaseCount,
+    };
+  }
+
+  if (casesSorted.length === 0) {
+    return {
+      stage: 'new_request',
+      isCustomerGuided: true,
+      workspaceLocked: true,
+      timelineStep: 2,
+      activeCase: null,
+      activeInvoice: null,
+      pendingPayment: null,
+      rejectedPayment: null,
+      approvedCaseCount: 0,
+    };
+  }
+
+  const hasPendingWorkflow =
+    Boolean(pendingPayment) ||
+    invoicesSorted.some((inv) => inv.status === 'pending_review') ||
+    casesSorted.some(
+      (c) => evaluateCaseWorkflowPipeline(c, invoicesSorted, paymentsSorted).paymentPendingReview
+    );
+
+  if (hasPendingWorkflow) {
+    return {
+      stage: 'payment_approval',
+      isCustomerGuided: true,
+      workspaceLocked: true,
+      timelineStep: 4,
+      activeCase,
+      activeInvoice,
+      pendingPayment,
+      rejectedPayment: null,
+      approvedCaseCount: 0,
+    };
+  }
+
+  return {
+    stage: 'payment',
+    isCustomerGuided: true,
+    workspaceLocked: true,
+    timelineStep: 3,
+    activeCase,
+    activeInvoice,
+    pendingPayment: null,
+    rejectedPayment,
+    approvedCaseCount: 0,
+  };
+}
+
+export type GuidedPaymentPlan =
+  | 'full'
+  | 'deposit_50'
+  | 'deposit_30'
+  | 'installment_3'
+  | 'pay_link';
+
+export interface GuidedPaymentAllocation {
+  plan: GuidedPaymentPlan;
+  paymentType: 'full' | 'deposit' | 'installment';
+  amountUsd: number;
+  remainingBeforeUsd: number;
+  remainingAfterUsd: number;
+  depositPercent?: number;
+  installmentNumber?: number;
+  installmentTotal?: number;
+  paymentLinkId?: string;
+}
+
+export function computeGuidedPaymentAllocation(params: {
+  remainingUsd: number;
+  plan?: string | null;
+  activePayLink?: {
+    id: string;
+    amount_usd: number;
+    payment_type: 'full' | 'deposit' | 'installment';
+    installment_number?: number;
+    installment_total?: number;
+  } | null;
+}): GuidedPaymentAllocation {
+  const remaining = Math.max(0, Number(Number(params.remainingUsd || 0).toFixed(2)));
+  const rawPlan = String(params.plan || 'full').trim().toLowerCase();
+
+  if (
+    rawPlan === 'pay_link' &&
+    params.activePayLink &&
+    Number(params.activePayLink.amount_usd) > 0 &&
+    remaining > 0
+  ) {
+    const linkAmt = Math.min(
+      remaining,
+      Math.max(1, Number(Number(params.activePayLink.amount_usd).toFixed(2)))
+    );
+    const remainingAfterUsd = Math.max(0, Number((remaining - linkAmt).toFixed(2)));
+    const pt =
+      remainingAfterUsd <= 0.01
+        ? 'full'
+        : params.activePayLink.payment_type || 'deposit';
+    return {
+      plan: 'pay_link',
+      paymentType: pt,
+      amountUsd: linkAmt,
+      remainingBeforeUsd: remaining,
+      remainingAfterUsd,
+      installmentNumber: params.activePayLink.installment_number,
+      installmentTotal: params.activePayLink.installment_total,
+      paymentLinkId: params.activePayLink.id,
+    };
+  }
+
+  if ((rawPlan === 'deposit_50' || rawPlan === 'deposit_30') && remaining > 1) {
+    const pct = rawPlan === 'deposit_30' ? 30 : 50;
+    const rawAmt = Number(((remaining * pct) / 100).toFixed(2));
+    const amountUsd = Math.min(remaining, Math.max(1, rawAmt));
+    const remainingAfterUsd = Math.max(0, Number((remaining - amountUsd).toFixed(2)));
+    return {
+      plan: rawPlan === 'deposit_30' ? 'deposit_30' : 'deposit_50',
+      paymentType: remainingAfterUsd <= 0.01 ? 'full' : 'deposit',
+      amountUsd,
+      remainingBeforeUsd: remaining,
+      remainingAfterUsd,
+      depositPercent: pct,
+    };
+  }
+
+  if (rawPlan === 'installment_3' && remaining > 1) {
+    const rawAmt = Number((remaining / 3).toFixed(2));
+    const amountUsd = Math.min(remaining, Math.max(1, rawAmt));
+    const remainingAfterUsd = Math.max(0, Number((remaining - amountUsd).toFixed(2)));
+    return {
+      plan: 'installment_3',
+      paymentType: remainingAfterUsd <= 0.01 ? 'full' : 'installment',
+      amountUsd,
+      remainingBeforeUsd: remaining,
+      remainingAfterUsd,
+      installmentNumber: 1,
+      installmentTotal: 3,
+    };
+  }
+
+  return {
+    plan: 'full',
+    paymentType: 'full',
+    amountUsd: remaining,
+    remainingBeforeUsd: remaining,
+    remainingAfterUsd: 0,
+  };
+}
+
+export const MAX_RECEIPT_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
+
+export type ReceiptUploadNormalizedMime =
+  | 'image/png'
+  | 'image/jpeg'
+  | 'image/webp'
+  | 'application/pdf';
+
+export function validateGuidedReceiptFile(file: {
+  name: string;
+  type?: string;
+  size: number;
+}):
+  | { ok: true; normalizedMime: ReceiptUploadNormalizedMime; kind: 'image' | 'pdf' }
+  | { ok: false; reason: 'unsupported_type' | 'file_too_large' | 'empty_file' } {
+  const name = String(file.name || '').trim().toLowerCase();
+  const ext = name.includes('.') ? name.split('.').pop() || '' : '';
+  const mime = String(file.type || '').trim().toLowerCase();
+
+  let normalizedMime: ReceiptUploadNormalizedMime | null = null;
+  let kind: 'image' | 'pdf' | null = null;
+  if (mime === 'application/pdf' || ext === 'pdf') {
+    normalizedMime = 'application/pdf';
+    kind = 'pdf';
+  } else if (mime === 'image/png' || ext === 'png') {
+    normalizedMime = 'image/png';
+    kind = 'image';
+  } else if (mime === 'image/jpeg' || mime === 'image/jpg' || ext === 'jpg' || ext === 'jpeg') {
+    normalizedMime = 'image/jpeg';
+    kind = 'image';
+  } else if (mime === 'image/webp' || ext === 'webp') {
+    normalizedMime = 'image/webp';
+    kind = 'image';
+  }
+
+  if (!normalizedMime || !kind) {
+    return { ok: false, reason: 'unsupported_type' };
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return { ok: false, reason: 'empty_file' };
+  }
+  if (file.size > MAX_RECEIPT_FILE_BYTES) {
+    return { ok: false, reason: 'file_too_large' };
+  }
+  return { ok: true, normalizedMime, kind };
+}
+
+export function validateCaseAuthorizationInput(params: {
+  accepted: boolean;
+  signerName?: string;
+}): { ok: true; signerName: string } | { ok: false; error: string } {
+  if (!params.accepted) {
+    return {
+      ok: false,
+      error:
+        'Please confirm the Authority to Act & Takedown Authorization checkbox before submitting.',
+    };
+  }
+  const cleanSigner = String(params.signerName || '')
+    .replace(/[\u0000-\u001F\u007F<>]/g, ' ')
+    .trim()
+    .slice(0, 140);
+  return { ok: true, signerName: cleanSigner };
+}
 

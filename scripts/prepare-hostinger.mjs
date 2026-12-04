@@ -23,6 +23,7 @@ export function validateHostingerBundle(input) {
     'api/health.php',
     'api/system/health.php',
     'api/kyc-file-download.php',
+    'api/billing-receipt-download.php',
     'api/billing-gammal-config.php',
     'api/billing-gammal-checkout.php',
     'api/billing-gammal-verify.php',

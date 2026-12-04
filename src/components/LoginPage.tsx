@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, CheckCircle2, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, KeyRound, Lock, ShieldCheck, UserPlus } from 'lucide-react';
 import type { LangCode } from '../data/translations';
 import { PORTAL_TRANSLATIONS } from '../data/portalTranslations';
 import { setAuthToken } from '../lib/authClient';
@@ -67,8 +67,11 @@ export function LoginPage({
   onAuthenticated,
 }: LoginPageProps) {
   const t = PORTAL_TRANSLATIONS[lang].login;
-  const workflowPipeline = PORTAL_TRANSLATIONS[lang].workflowPipeline;
+  const gf = PORTAL_TRANSLATIONS[lang].guidedFlow;
+  const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
   const [step, setStep] = useState<'email' | 'code'>('email');
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState('');
@@ -115,7 +118,12 @@ export function LoginPage({
       const { httpOk, data, errorMessage } = await postAuthJson<AuthSessionPayload>(
         '/api/auth/verify.php',
         '/api/auth/verify',
-        { email: cleanEmail, code: code.trim() },
+        {
+          email: cleanEmail,
+          code: code.trim(),
+          ...(authMode === 'register' && fullName.trim() ? { name: fullName.trim() } : {}),
+          ...(authMode === 'register' && phone.trim() ? { phone: phone.trim() } : {}),
+        },
         t.codeInvalid
       );
       if (!httpOk || !data?.ok || !data.user) {
@@ -132,7 +140,10 @@ export function LoginPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F9FC] text-[#081121] flex flex-col">
+    <div
+      dir={lang === 'ar' || lang === 'ku' ? 'rtl' : 'ltr'}
+      className="min-h-screen bg-[#F7F9FC] text-[#081121] flex flex-col"
+    >
       <header className="border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-[1180px] items-center justify-between gap-4 px-5 sm:px-8">
           <div className="flex items-center gap-4 min-w-0">
@@ -155,17 +166,17 @@ export function LoginPage({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden md:inline text-xs font-medium text-[#0E7490]">
-              {t.portalTag}
+            <span className="hidden md:inline font-mono text-xs font-semibold text-[#0E7490] tabular-nums">
+              {gf.stageBadge(1, 5)}
             </span>
             {onChangeLang && <PortalLanguageSwitcher lang={lang} onChangeLang={onChangeLang} />}
           </div>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[1060px] flex-1 items-center px-5 py-10 sm:px-8">
+      <main className="mx-auto flex w-full max-w-[1080px] flex-1 items-center px-5 py-10 sm:px-8">
         <div className="grid w-full overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_24px_60px_-28px_rgba(8,17,33,0.16)] lg:grid-cols-12">
-          {/* Calm Swiss Dark Trust Panel */}
+          {/* Calm Swiss Obsidian Guided Roadmap Panel */}
           <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between bg-[#081121] p-9 text-white">
             <div>
               <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#7DD3FC]">
@@ -173,41 +184,30 @@ export function LoginPage({
                 <span>{t.portalTag}</span>
               </div>
               <h2 className="mt-4 font-display text-2xl font-bold leading-snug tracking-tight text-white">
-                {t.title}
+                {authMode === 'register' ? t.registerTitle : t.title}
               </h2>
-              <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
-                {t.subtitle}
+              <p className="mt-2.5 text-xs leading-relaxed text-slate-300">
+                {authMode === 'register' ? t.registerSubtitle : t.subtitle}
               </p>
 
               <ol className="mt-8 space-y-3 border-t border-white/10 pt-6">
-                {[
-                  {
-                    num: '01',
-                    label: workflowPipeline.stages.submitted,
-                    desc: workflowPipeline.stageStates.submittedDone,
-                  },
-                  {
-                    num: '02',
-                    label: workflowPipeline.stages.payment,
-                    desc: workflowPipeline.stageStates.paymentPaid,
-                  },
-                  {
-                    num: '03',
-                    label: workflowPipeline.stages.processing,
-                    desc: workflowPipeline.stageStates.processingActive,
-                  },
-                  {
-                    num: '04',
-                    label: workflowPipeline.stages.finished,
-                    desc: workflowPipeline.stageStates.finishedDone,
-                  },
-                ].map((item) => (
-                  <li key={item.num} className="flex items-start gap-3 text-xs">
-                    <span className="font-mono font-semibold text-[#7DD3FC] tabular-nums mt-0.5">
-                      {item.num}
+                {gf.steps.map((item) => (
+                  <li key={item.id} className="flex items-start gap-3 text-xs">
+                    <span
+                      className={`font-mono font-semibold tabular-nums mt-0.5 ${
+                        item.step === 1 ? 'text-[#7DD3FC]' : 'text-slate-400'
+                      }`}
+                    >
+                      0{item.step}
                     </span>
                     <div>
-                      <div className="font-semibold text-white">{item.label}</div>
+                      <div
+                        className={`font-semibold ${
+                          item.step === 1 ? 'text-white' : 'text-slate-200'
+                        }`}
+                      >
+                        {item.title}
+                      </div>
                       <div className="text-[11px] text-slate-400 leading-relaxed">{item.desc}</div>
                     </div>
                   </li>
@@ -221,16 +221,87 @@ export function LoginPage({
             </div>
           </aside>
 
-          {/* Sign-In Form */}
+          {/* Sign-In / Registration Form */}
           <section className="lg:col-span-7 p-7 sm:p-10 lg:p-11 flex flex-col justify-center">
-            <div className="text-xs font-semibold text-[#0E7490]">{t.eyebrow}</div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs font-semibold text-[#0E7490]">{t.eyebrow}</div>
+              {step === 'email' && (
+                <div
+                  role="group"
+                  className="inline-flex rounded-xl border border-slate-200/90 bg-[#F7F9FC] p-1"
+                >
+                  <button
+                    type="button"
+                    data-testid="login-mode-signin"
+                    onClick={() => setAuthMode('signin')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      authMode === 'signin'
+                        ? 'bg-[#081121] text-white'
+                        : 'text-slate-600 hover:text-[#081121]'
+                    }`}
+                  >
+                    {t.signInMode}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="login-mode-register"
+                    onClick={() => setAuthMode('register')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      authMode === 'register'
+                        ? 'bg-[#081121] text-white'
+                        : 'text-slate-600 hover:text-[#081121]'
+                    }`}
+                  >
+                    {t.registerMode}
+                  </button>
+                </div>
+              )}
+            </div>
+
             <h1 className="mt-2 font-display text-2xl font-bold tracking-[-0.025em] text-[#081121] sm:text-3xl">
-              {t.title}
+              {authMode === 'register' ? t.registerTitle : t.title}
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">{t.subtitle}</p>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              {authMode === 'register' ? t.registerSubtitle : t.subtitle}
+            </p>
 
             {step === 'email' ? (
-              <form onSubmit={handleStart} className="mt-7 space-y-5">
+              <form onSubmit={handleStart} className="mt-7 space-y-4">
+                {authMode === 'register' && (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="auth-name" className="block text-xs font-semibold text-slate-700">
+                        {t.fullNameLabel}
+                      </label>
+                      <input
+                        id="auth-name"
+                        data-testid="register-name-input"
+                        type="text"
+                        required
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder={t.fullNamePlaceholder}
+                        className="mt-1.5 w-full rounded-xl border border-slate-200/90 bg-[#F7F9FC] px-4 py-3 text-sm text-[#081121] placeholder-slate-400 outline-none transition focus:border-[#0B4EA2] focus:bg-white focus:ring-2 focus:ring-[#0B4EA2]/15"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="auth-phone" className="block text-xs font-semibold text-slate-700">
+                        {t.phoneLabel}
+                      </label>
+                      <input
+                        id="auth-phone"
+                        data-testid="register-phone-input"
+                        type="tel"
+                        dir="ltr"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder={t.phonePlaceholder}
+                        className="mt-1.5 w-full rounded-xl border border-slate-200/90 bg-[#F7F9FC] px-4 py-3 text-sm text-[#081121] placeholder-slate-400 outline-none transition focus:border-[#0B4EA2] focus:bg-white focus:ring-2 focus:ring-[#0B4EA2]/15 text-start"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <label htmlFor="auth-email" className="block text-xs font-semibold text-slate-700">
                     {t.emailLabel}
@@ -243,15 +314,20 @@ export function LoginPage({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={t.emailPlaceholder}
                     dir="ltr"
-                    className="mt-2 w-full rounded-xl border border-slate-200/90 bg-[#F7F9FC] px-4 py-3 text-sm text-[#081121] placeholder-slate-400 outline-none transition focus:border-[#0B4EA2] focus:bg-white focus:ring-2 focus:ring-[#0B4EA2]/15"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200/90 bg-[#F7F9FC] px-4 py-3 text-sm text-[#081121] placeholder-slate-400 outline-none transition focus:border-[#0B4EA2] focus:bg-white focus:ring-2 focus:ring-[#0B4EA2]/15"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={busy}
+                  data-testid="auth-send-code-btn"
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#081121] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#0B4EA2] disabled:opacity-60 cursor-pointer"
                 >
-                  <KeyRound className="h-4 w-4 text-[#7DD3FC]" />
+                  {authMode === 'register' ? (
+                    <UserPlus className="h-4 w-4 text-[#7DD3FC]" />
+                  ) : (
+                    <KeyRound className="h-4 w-4 text-[#7DD3FC]" />
+                  )}
                   <span>{busy ? t.sendingCode : t.sendCode}</span>
                 </button>
               </form>
@@ -287,6 +363,7 @@ export function LoginPage({
                   <button
                     type="submit"
                     disabled={busy}
+                    data-testid="auth-verify-code-btn"
                     className="flex-1 rounded-xl bg-[#081121] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#0B4EA2] disabled:opacity-60 cursor-pointer"
                   >
                     {busy ? t.signingInBtn : t.signInBtn}

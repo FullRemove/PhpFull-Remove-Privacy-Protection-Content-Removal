@@ -210,10 +210,18 @@ if ($method === 'GET') {
                 'currency' => 'USD',
                 'method' => $p['method'],
                 'payment_type' => $p['payment_type'] ?? 'full',
+                'payment_link_id' => $p['payment_link_id'] ?? null,
                 'status' => $p['status'],
                 'invoice_status' => $inv['status'] ?? 'unpaid',
                 'whatsapp_status' => $p['whatsapp_status'] ?? 'none',
+                'has_encrypted_receipt' => !empty($p['receipt_vault_id']),
+                'receipt_file_name' => $p['receipt_file_name'] ?? null,
+                'receipt_mime_type' => $p['receipt_mime_type'] ?? null,
+                'receipt_size_bytes' => isset($p['receipt_size_bytes']) && $p['receipt_size_bytes'] !== null ? (int) $p['receipt_size_bytes'] : null,
+                'receipt_sha256_preview' => $p['receipt_sha256_preview'] ?? null,
                 'admin_note' => $p['admin_note'] ?? '',
+                'reviewed_by' => $p['reviewed_by'] ?? '',
+                'reviewed_at' => $p['reviewed_at'] ?? '',
                 'created_at' => $p['submitted_at'],
             ];
         }
@@ -635,19 +643,28 @@ if ($action === 'payment_review') {
     $upd = $pdo->prepare('UPDATE payments SET status = ?, admin_note = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?');
     $upd->execute([$decision, $note !== '' ? $note : null, $actor, $now, $id]);
 
-    $invStatus = $decision === 'approved' ? 'paid' : 'unpaid';
-    $updInv = $pdo->prepare('UPDATE invoices SET status = ? WHERE id = ?');
-    $updInv->execute([$invStatus, $payment['invoice_id']]);
+    $invRowStmt = $pdo->prepare('SELECT * FROM invoices WHERE id = ? LIMIT 1');
+    $invRowStmt->execute([$payment['invoice_id']]);
+    $invCaseRow = $invRowStmt->fetch();
+
+    if ($decision === 'approved' && !empty($payment['payment_link_id'])) {
+        $updPl = $pdo->prepare('UPDATE payment_links SET status = "paid", paid_at = ?, payment_id = ?, transaction_ref = ? WHERE id = ?');
+        $updPl->execute([$now, $payment['id'], $payment['reference'], $payment['payment_link_id']]);
+    }
+
+    if ($invCaseRow) {
+        $bal = compute_invoice_balance_summary($pdo, $invCaseRow);
+        $invStatus = $bal['remainingUsd'] <= 0.01 ? 'paid' : ($bal['pendingUsd'] > 0 ? 'pending_review' : 'unpaid');
+        $updInv = $pdo->prepare('UPDATE invoices SET status = ? WHERE id = ?');
+        $updInv->execute([$invStatus, $payment['invoice_id']]);
+    }
 
     if ($decision === 'approved') {
-        $invRowStmt = $pdo->prepare('SELECT case_id FROM invoices WHERE id = ? LIMIT 1');
-        $invRowStmt->execute([$payment['invoice_id']]);
-        $invCaseRow = $invRowStmt->fetch();
         if (!empty($invCaseRow['case_id'])) {
             record_case_payment_unlock_activity(
                 $pdo,
                 (string) $invCaseRow['case_id'],
-                "Payment approved for {$payment['invoice_number']} ({$payment['reference']}) — case unlocked for staff processing.",
+                "Payment approved for {$payment['invoice_number']} ({$payment['reference']} · \${$payment['amount_usd']}) — case unlocked for staff processing.",
                 $now
             );
         }

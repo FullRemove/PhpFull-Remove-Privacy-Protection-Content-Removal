@@ -76,11 +76,19 @@ if ($method === 'GET') {
     ]);
 }
 
-$body = read_json_body();
+$contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+$isMultipart = str_contains($contentType, 'multipart/form-data') || !empty($_FILES) || !empty($_POST);
+$body = $isMultipart ? $_POST : read_json_body();
+
 $invoiceId = trim((string) ($body['invoice_id'] ?? ''));
-$methodRaw = (string) ($body['method'] ?? 'bank_transfer');
-$payMethod = in_array($methodRaw, ['cash', 'manual'], true) ? $methodRaw : 'bank_transfer';
-$reference = trim((string) ($body['reference'] ?? ''));
+$methodRaw = strtolower(trim((string) ($body['method'] ?? 'bank_transfer')));
+$allowedMethods = ['zaincash', 'qicard', 'fib', 'bank_transfer', 'cash', 'card_transfer', 'manual'];
+$payMethod = in_array($methodRaw, $allowedMethods, true) ? $methodRaw : 'bank_transfer';
+$reference = strip_safe_text($body['reference'] ?? '', 120);
+$payerName = strip_safe_text($body['payer_name'] ?? '', 80);
+$proofNotes = strip_safe_text($body['notes'] ?? '', 240);
+$paymentPlan = strtolower(trim((string) ($body['payment_plan'] ?? 'full')));
+$requestedLinkId = trim((string) ($body['payment_link_id'] ?? ''));
 
 $iStmt = $pdo->prepare('SELECT * FROM invoices WHERE id = ? AND LOWER(customer_email) = ? LIMIT 1');
 $iStmt->execute([$invoiceId, strtolower($user['email'])]);
@@ -93,11 +101,98 @@ if ($reference === '') {
     json_response(['error' => 'Please enter your transfer or receipt reference.'], 400);
 }
 
+$balanceSummary = compute_invoice_balance_summary($pdo, $invoice);
+$remainingUsd = $balanceSummary['remainingUsd'] > 0 ? $balanceSummary['remainingUsd'] : (float) $invoice['amount_usd'];
+
+$activePayLink = null;
+if ($paymentPlan === 'pay_link' && $requestedLinkId !== '') {
+    $plStmt = $pdo->prepare('SELECT * FROM payment_links WHERE id = ? AND invoice_id = ? AND LOWER(customer_email) = ? AND status = "pending" LIMIT 1');
+    $plStmt->execute([$requestedLinkId, $invoice['id'], strtolower($user['email'])]);
+    $plRow = $plStmt->fetch();
+    if ($plRow) {
+        $activePayLink = $plRow;
+    }
+}
+
+$allocation = compute_guided_payment_allocation($remainingUsd, $paymentPlan, $activePayLink);
+
+$receiptVaultId = null;
+$receiptFileName = null;
+$receiptMime = null;
+$receiptSizeBytes = null;
+$receiptDigest = null;
+$receiptBytes = null;
+
+if (!empty($_FILES['receipt'])) {
+    $upload = $_FILES['receipt'];
+    $errCode = (int) ($upload['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($errCode !== UPLOAD_ERR_NO_FILE) {
+        if ($errCode === UPLOAD_ERR_INI_SIZE || $errCode === UPLOAD_ERR_FORM_SIZE) {
+            json_response(['error' => 'Uploaded receipt file exceeds the 15 MB limit.'], 400);
+        }
+        if ($errCode !== UPLOAD_ERR_OK) {
+            json_response(['error' => 'Receipt upload failed on server (code ' . $errCode . ').'], 400);
+        }
+        $tmpPath = (string) ($upload['tmp_name'] ?? '');
+        if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+            json_response(['error' => 'Invalid receipt upload payload.'], 400);
+        }
+        $rawBytes = @file_get_contents($tmpPath);
+        if (!is_string($rawBytes)) {
+            json_response(['error' => 'Could not read uploaded receipt file.'], 400);
+        }
+        $origName = sanitize_upload_filename((string) ($upload['name'] ?? 'receipt.png'), 'receipt.png');
+        $detectedMime = detect_upload_mime($rawBytes, (string) ($upload['type'] ?? ''));
+        $check = validate_receipt_upload($origName, $detectedMime, strlen($rawBytes));
+        if (!$check['ok']) {
+            json_response(['error' => $check['error']], 400);
+        }
+        $receiptBytes = $rawBytes;
+        $receiptFileName = $origName;
+        $receiptMime = $check['mime'];
+    }
+} elseif (!empty($body['receipt_content_base64'])) {
+    $cleaned = preg_replace('/^data:[^;]+;base64,/', '', trim((string) $body['receipt_content_base64']));
+    $decoded = base64_decode((string) $cleaned, true);
+    if ($decoded === false || $decoded === '') {
+        json_response(['error' => 'Invalid base64 receipt image or PDF.'], 400);
+    }
+    $origName = sanitize_upload_filename((string) ($body['receipt_file_name'] ?? 'receipt.png'), 'receipt.png');
+    $detectedMime = detect_upload_mime($decoded, (string) ($body['receipt_mime_type'] ?? ''));
+    $check = validate_receipt_upload($origName, $detectedMime, strlen($decoded));
+    if (!$check['ok']) {
+        json_response(['error' => $check['error']], 400);
+    }
+    $receiptBytes = $decoded;
+    $receiptFileName = $origName;
+    $receiptMime = $check['mime'];
+}
+
 $payId = uuid_short('pay-');
 $now = iso_now();
+
+if ($receiptBytes !== null) {
+    $receiptVaultId = 'payrcpt-' . substr($payId, 4);
+    if (!encrypt_and_store_vault_file($receiptVaultId, $receiptBytes)) {
+        json_response(['error' => 'Failed to encrypt and archive receipt file in vault.'], 500);
+    }
+    $receiptSizeBytes = strlen($receiptBytes);
+    $receiptDigest = substr(hash('sha256', $receiptBytes), 0, 16);
+}
+
+$planSummaryTag = $allocation['payment_type'] !== 'full'
+    ? ($allocation['plan'] === 'deposit_50' ? '50% Deposit' : ($allocation['plan'] === 'deposit_30' ? '30% Deposit' : ($allocation['plan'] === 'installment_3' ? 'Installment 1/3' : 'Partial Payment')))
+    : '';
+$summaryParts = array_filter([
+    $planSummaryTag,
+    $payerName !== '' ? ('Payer: ' . $payerName) : '',
+    $proofNotes !== '' ? $proofNotes : '',
+]);
+$proofSummary = implode(' · ', $summaryParts);
+
 $ins = $pdo->prepare(
-    'INSERT INTO payments (id, invoice_id, invoice_number, customer_email, method, reference, amount_usd, status, payment_type, whatsapp_status, submitted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, "pending_review", "full", "none", ?)'
+    'INSERT INTO payments (id, invoice_id, invoice_number, customer_email, method, reference, amount_usd, status, payment_type, payment_link_id, whatsapp_status, receipt_vault_id, receipt_file_name, receipt_mime_type, receipt_size_bytes, receipt_sha256_preview, admin_note, submitted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, "pending_review", ?, ?, "none", ?, ?, ?, ?, ?, ?, ?)'
 );
 $ins->execute([
     $payId,
@@ -106,7 +201,15 @@ $ins->execute([
     $user['email'],
     $payMethod,
     $reference,
-    $invoice['amount_usd'],
+    $allocation['amount_usd'],
+    $allocation['payment_type'],
+    $allocation['payment_link_id'],
+    $receiptVaultId,
+    $receiptFileName,
+    $receiptMime,
+    $receiptSizeBytes,
+    $receiptDigest,
+    $proofSummary !== '' ? $proofSummary : null,
     $now,
 ]);
 
@@ -121,24 +224,37 @@ record_audit(
     get_customer_workspace_name($user['email']),
     [
         'invoice_number' => $invoice['invoice_number'],
-        'amount_usd' => (float) $invoice['amount_usd'],
+        'amount_usd' => (float) $allocation['amount_usd'],
+        'payment_type' => $allocation['payment_type'],
         'method' => $payMethod,
+        'has_encrypted_receipt' => $receiptVaultId !== null,
     ]
 );
 
+$pOutStmt = $pdo->prepare('SELECT * FROM payments WHERE id = ? LIMIT 1');
+$pOutStmt->execute([$payId]);
+$savedPayment = $pOutStmt->fetch();
+
 json_response([
     'ok' => true,
-    'payment' => [
+    'payment' => $savedPayment ? format_payment_row($savedPayment) : [
         'id' => $payId,
         'invoice_id' => $invoice['id'],
         'invoice_number' => $invoice['invoice_number'],
         'customer_email' => $user['email'],
         'method' => $payMethod,
         'reference' => $reference,
-        'amount_usd' => (float) $invoice['amount_usd'],
+        'amount_usd' => (float) $allocation['amount_usd'],
         'status' => 'pending_review',
-        'payment_type' => 'full',
+        'payment_type' => $allocation['payment_type'],
+        'payment_link_id' => $allocation['payment_link_id'],
+        'has_encrypted_receipt' => $receiptVaultId !== null,
+        'receipt_file_name' => $receiptFileName,
+        'receipt_mime_type' => $receiptMime,
+        'receipt_size_bytes' => $receiptSizeBytes,
+        'receipt_sha256_preview' => $receiptDigest,
         'whatsapp_status' => 'none',
+        'admin_note' => $proofSummary !== '' ? $proofSummary : null,
         'submitted_at' => $now,
     ],
 ]);

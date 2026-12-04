@@ -70,6 +70,7 @@ import { type ClinicWalletConfig } from '../lib/paymentLinks';
 import { BrandLogoMark } from './BrandLogoMark';
 import { CaseWorkflowPipeline } from './CaseWorkflowPipeline';
 import { ClinicWalletSettingsCard } from './ClinicWalletSettingsCard';
+import type { StagedEvidencePreviewFile } from './FilePreviewModal';
 import { PayLinksPanel } from './PayLinksPanel';
 import { PortalLanguageSwitcher } from './PortalLanguageSwitcher';
 import { QuickJumpModal } from './QuickJumpModal';
@@ -79,6 +80,9 @@ const RealTimeActivityLog = lazy(() =>
 );
 const TakedownNoticeModal = lazy(() =>
   import('./TakedownNoticeModal').then((m) => ({ default: m.TakedownNoticeModal }))
+);
+const FilePreviewModal = lazy(() =>
+  import('./FilePreviewModal').then((m) => ({ default: m.FilePreviewModal }))
 );
 
 interface PlatformOpsPageProps {
@@ -194,9 +198,66 @@ export function PlatformOpsPage({
   const [ticketReply, setTicketReply] = useState('');
   const [ticketStatus, setTicketStatus] = useState('in_progress');
   const [paymentNotes, setPaymentNotes] = useState<Record<string, string>>({});
+  const [receiptPreviewFile, setReceiptPreviewFile] = useState<StagedEvidencePreviewFile | null>(
+    null
+  );
+  const [receiptLoadingId, setReceiptLoadingId] = useState<string | null>(null);
   const [requestNotes, setRequestNotes] = useState<Record<string, string>>({});
   const [customerKycNote, setCustomerKycNote] = useState('');
   const [customerKycBusy, setCustomerKycBusy] = useState(false);
+
+  const handleCloseReceiptPreview = () => {
+    if (receiptPreviewFile?.objectUrl) {
+      URL.revokeObjectURL(receiptPreviewFile.objectUrl);
+    }
+    setReceiptPreviewFile(null);
+  };
+
+  const openAdminReceiptPreview = async (p: any) => {
+    if (!p?.id || receiptLoadingId) return;
+    setReceiptLoadingId(p.id);
+    try {
+      const res = await authFetch(
+        `/api/billing-receipt-download.php?payment_id=${encodeURIComponent(p.id)}`
+      );
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setBanner({ kind: 'error', text: json.error || t.admin.loadError });
+        return;
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      setReceiptPreviewFile({
+        fileName: p.receipt_file_name || `${p.invoice_number}-receipt.png`,
+        mimeType: p.receipt_mime_type || blob.type || 'image/png',
+        fileSizeBytes: p.receipt_size_bytes || blob.size,
+        objectUrl,
+        title: `${p.invoice_number} · ${p.customer_reference}`,
+      });
+    } catch {
+      setBanner({ kind: 'error', text: t.admin.loadError });
+    } finally {
+      setReceiptLoadingId(null);
+    }
+  };
+
+  const downloadAdminReceiptFile = async (p: any) => {
+    if (!p?.id) return;
+    try {
+      const res = await authFetch(
+        `/api/billing-receipt-download.php?payment_id=${encodeURIComponent(p.id)}&download=1`
+      );
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setBanner({ kind: 'error', text: json.error || t.admin.loadError });
+        return;
+      }
+      const blob = await res.blob();
+      triggerBlobDownload(blob, p.receipt_file_name || `${p.invoice_number}-receipt.png`);
+    } catch {
+      setBanner({ kind: 'error', text: t.admin.loadError });
+    }
+  };
 
   // Broadcast Notice Form
   const [broadcastTarget, setBroadcastTarget] = useState('all_customers');
@@ -1382,18 +1443,66 @@ export function PlatformOpsPage({
                                 t.paymentsModule.paymentHistory.methodLabels[p.method] || p.method;
                               return (
                                 <tr key={p.id} className="hover:bg-[#F7F9FC]">
-                                  <td className="px-5 py-3.5">
-                                    <div className="font-mono font-bold text-[#081121]" dir="ltr">
-                                      {p.invoice_number}
-                                    </div>
-                                    <div className="mt-0.5 text-[11px] font-medium text-[#0B4EA2]">
-                                      <span>{methodDisplay}</span>
-                                      <span className="text-slate-300"> · </span>
-                                      <span className="font-mono" dir="ltr">
-                                        {p.customer_reference}
-                                      </span>
-                                    </div>
-                                  </td>
+                                    <td className="px-5 py-3.5">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-mono font-bold text-[#081121]" dir="ltr">
+                                          {p.invoice_number}
+                                        </span>
+                                        {p.payment_type && p.payment_type !== 'full' && (
+                                          <span className="rounded bg-[#0B4EA2]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#0B4EA2]">
+                                            {translateStatus(p.payment_type, lang)}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="mt-0.5 text-[11px] font-medium text-[#0B4EA2]">
+                                        <span>{methodDisplay}</span>
+                                        <span className="text-slate-300"> · </span>
+                                        <span className="font-mono" dir="ltr">
+                                          {p.customer_reference}
+                                        </span>
+                                      </div>
+                                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                                        {p.has_encrypted_receipt ? (
+                                          <>
+                                            <button
+                                              type="button"
+                                              data-testid={`admin-preview-receipt-${p.id}`}
+                                              disabled={receiptLoadingId === p.id}
+                                              onClick={() => void openAdminReceiptPreview(p)}
+                                              className="inline-flex items-center gap-1 rounded-lg border border-[#0B4EA2]/25 bg-[#0B4EA2]/5 px-2.5 py-1 text-[11px] font-semibold text-[#0B4EA2] hover:border-[#0B4EA2] hover:bg-white disabled:opacity-60 cursor-pointer transition"
+                                            >
+                                              <Eye className="h-3 w-3" />
+                                              <span>{t.admin.paymentsView.previewReceiptBtn}</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              data-testid={`admin-download-receipt-${p.id}`}
+                                              onClick={() => void downloadAdminReceiptFile(p)}
+                                              aria-label={t.admin.paymentsView.downloadReceiptBtn}
+                                              title={
+                                                p.receipt_file_name ||
+                                                t.admin.paymentsView.downloadReceiptBtn
+                                              }
+                                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:border-slate-300 hover:text-[#081121] cursor-pointer transition"
+                                            >
+                                              <Download className="h-3 w-3" />
+                                              {p.receipt_file_name && (
+                                                <span
+                                                  className="max-w-[120px] truncate font-mono"
+                                                  dir="ltr"
+                                                >
+                                                  {p.receipt_file_name}
+                                                </span>
+                                              )}
+                                            </button>
+                                          </>
+                                        ) : (
+                                          <span className="text-[11px] text-slate-400">
+                                            {t.admin.paymentsView.noReceiptFile}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
                                   <td className="px-5 py-3.5">
                                     <button
                                       type="button"
@@ -3200,6 +3309,17 @@ export function PlatformOpsPage({
           },
         }))}
       />
+
+      {receiptPreviewFile && (
+        <Suspense fallback={null}>
+          <FilePreviewModal
+            isOpen={Boolean(receiptPreviewFile)}
+            file={receiptPreviewFile}
+            onClose={handleCloseReceiptPreview}
+            lang={lang}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

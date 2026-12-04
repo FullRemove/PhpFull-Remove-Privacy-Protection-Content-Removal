@@ -105,6 +105,22 @@ $session = create_session_for_email($email);
 $user = $session['user'];
 $token = $session['token'];
 
+$reqName = strip_safe_text($body['name'] ?? '', 80);
+$reqPhone = strip_safe_text($body['phone'] ?? '', 40);
+if (($user['role'] ?? 'customer') === 'customer' && ($reqName !== '' || $reqPhone !== '')) {
+    $nextName = mb_strlen($reqName) >= 2 ? $reqName : ($user['name'] ?? '');
+    $nextPhone = mb_strlen($reqPhone) >= 4 ? $reqPhone : ($user['phone'] ?? '');
+    $updUser = $pdo->prepare('UPDATE users SET name = ?, phone = ?, workspace_name = ? WHERE email = ?');
+    $updUser->execute([
+        $nextName,
+        $nextPhone,
+        $nextName !== '' ? ($nextName . ' Protection') : ($user['workspace_name'] ?? $user['email']),
+        $user['email'],
+    ]);
+    $user['name'] = $nextName;
+    $user['phone'] = $nextPhone;
+}
+
 write_audit_log(
     $user['email'],
     'user_authenticated',

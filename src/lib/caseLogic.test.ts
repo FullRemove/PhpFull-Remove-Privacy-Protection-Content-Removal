@@ -59,6 +59,8 @@ import {
   isPublicHttpUrlSafe,
   isReappearedSweepFinding,
   resolveServicePackageForCase,
+  resolveClientPortalStage,
+  normalizeGuidedPaymentMethod,
   MAX_EVIDENCE_FILE_BYTES,
   MAX_KYC_FILE_BYTES,
   mergeActivityEventsIdempotent,
@@ -75,7 +77,11 @@ import {
   summarizeCaseActivityLog,
   summarizeWatchlistSweep,
   validateCaseInput,
+  validateCaseAuthorizationInput,
   validateEvidenceUploadFile,
+  validateGuidedReceiptFile,
+  computeGuidedPaymentAllocation,
+  MAX_RECEIPT_FILE_BYTES,
   validateInquiryInput,
   validateKycUploadFile,
   validateRecheckRequestInput,
@@ -91,6 +97,7 @@ import {
   sanitizeConfigValue,
   type AuditEventRecord,
   type InvoiceRecord,
+  type PaymentSubmission,
   type ProtectionCase,
 } from './caseLogic';
 
@@ -2442,6 +2449,270 @@ test('isCoreAdminEmail, resolveDefaultAccountRoleForEmail, and resolvePostLoginR
   assert.equal(resolvePostLoginRoute('customer'), '/workspace');
 });
 
+test('resolveClientPortalStage enforces Stage 2 -> Stage 3 -> Stage 4 lock -> Stage 5 unlock and allows team bypass', () => {
+  assert.equal(normalizeGuidedPaymentMethod('zaincash'), 'zaincash');
+  assert.equal(normalizeGuidedPaymentMethod('qicard'), 'qicard');
+  assert.equal(normalizeGuidedPaymentMethod('fib'), 'fib');
+  assert.equal(normalizeGuidedPaymentMethod('card_transfer'), 'card_transfer');
+  assert.equal(normalizeGuidedPaymentMethod('unknown_method'), 'bank_transfer');
 
+  // Stage 2: brand-new customer with 0 cases -> isolated New Request stage, workspace locked
+  const stage2 = resolveClientPortalStage({
+    userRole: 'customer',
+    cases: [],
+    invoices: [],
+    payments: [],
+  });
+  assert.equal(stage2.stage, 'new_request');
+  assert.equal(stage2.isCustomerGuided, true);
+  assert.equal(stage2.workspaceLocked, true);
+  assert.equal(stage2.timelineStep, 2);
 
+  // Stage 3: customer submitted first case, unpaid invoice, no payment proof yet
+  const submittedCase: ProtectionCase = {
+    ...sampleCases[0],
+    id: 'case-guided-1',
+    case_number: 'FR-2026-2001',
+    status: 'submitted',
+    submitted_at: '2026-12-01T10:00:00.000Z',
+  };
+  const unpaidInv: InvoiceRecord = {
+    id: 'inv-guided-1',
+    invoice_number: 'INV-2026-2001',
+    case_id: 'case-guided-1',
+    case_number: 'FR-2026-2001',
+    customer_email: 'client@example.com',
+    service_code: 'impostor_account',
+    service_name: 'Fake Account & Impersonation Removal',
+    amount_usd: 180,
+    status: 'unpaid',
+    created_at: '2026-12-01T10:00:00.000Z',
+  };
+  const stage3 = resolveClientPortalStage({
+    userRole: 'customer',
+    cases: [submittedCase],
+    invoices: [unpaidInv],
+    payments: [],
+  });
+  assert.equal(stage3.stage, 'payment');
+  assert.equal(stage3.workspaceLocked, true);
+  assert.equal(stage3.timelineStep, 3);
+  assert.equal(stage3.activeInvoice?.id, 'inv-guided-1');
+
+  // Stage 4: payment submitted and awaiting Core Admin approval -> workspace MUST stay locked
+  const pendingInv: InvoiceRecord = { ...unpaidInv, status: 'pending_review' };
+  const pendingPay: PaymentSubmission = {
+    id: 'pay-guided-1',
+    invoice_id: 'inv-guided-1',
+    invoice_number: 'INV-2026-2001',
+    customer_email: 'client@example.com',
+    method: 'zaincash',
+    reference: 'ZC-991022',
+    amount_usd: 180,
+    status: 'pending_review',
+    submitted_at: '2026-12-01T10:05:00.000Z',
+  };
+  const stage4 = resolveClientPortalStage({
+    userRole: 'customer',
+    cases: [submittedCase],
+    invoices: [pendingInv],
+    payments: [pendingPay],
+  });
+  assert.equal(stage4.stage, 'payment_approval');
+  assert.equal(stage4.workspaceLocked, true);
+  assert.equal(stage4.timelineStep, 4);
+  assert.equal(stage4.pendingPayment?.id, 'pay-guided-1');
+
+  // Edge case: if Core Admin rejects payment proof, client returns cleanly to Stage 3 with rejection note
+  const rejectedPay: PaymentSubmission = {
+    ...pendingPay,
+    status: 'rejected',
+    admin_note: 'Receipt reference did not match transfer ledger.',
+  };
+  const rejectedBackToPayment = resolveClientPortalStage({
+    userRole: 'customer',
+    cases: [submittedCase],
+    invoices: [unpaidInv],
+    payments: [rejectedPay],
+  });
+  assert.equal(rejectedBackToPayment.stage, 'payment');
+  assert.equal(rejectedBackToPayment.workspaceLocked, true);
+  assert.equal(
+    rejectedBackToPayment.rejectedPayment?.admin_note,
+    'Receipt reference did not match transfer ledger.'
+  );
+
+  // Stage 5: once Core Admin approves payment, workspace + monitoring unlock completely
+  const paidInv: InvoiceRecord = { ...unpaidInv, status: 'paid' };
+  const approvedPay: PaymentSubmission = {
+    ...pendingPay,
+    status: 'approved',
+    reviewed_by: 'fullremove2026@gmail.com',
+    reviewed_at: '2026-12-01T10:15:00.000Z',
+  };
+  const stage5 = resolveClientPortalStage({
+    userRole: 'customer',
+    cases: [submittedCase],
+    invoices: [paidInv],
+    payments: [approvedPay],
+  });
+  assert.equal(stage5.stage, 'workspace_unlocked');
+  assert.equal(stage5.workspaceLocked, false);
+  assert.equal(stage5.timelineStep, 5);
+  assert.equal(stage5.approvedCaseCount, 1);
+
+  // Opening a second unpaid case later keeps already-unlocked workspace accessible
+  const secondCase: ProtectionCase = {
+    ...submittedCase,
+    id: 'case-guided-2',
+    case_number: 'FR-2026-2002',
+    submitted_at: '2026-12-02T10:00:00.000Z',
+  };
+  const secondUnpaidInv: InvoiceRecord = {
+    ...unpaidInv,
+    id: 'inv-guided-2',
+    invoice_number: 'INV-2026-2002',
+    case_id: 'case-guided-2',
+    case_number: 'FR-2026-2002',
+    created_at: '2026-12-02T10:00:00.000Z',
+  };
+  const multiCaseUnlocked = resolveClientPortalStage({
+    userRole: 'customer',
+    cases: [submittedCase, secondCase],
+    invoices: [paidInv, secondUnpaidInv],
+    payments: [approvedPay],
+  });
+  assert.equal(multiCaseUnlocked.stage, 'workspace_unlocked');
+  assert.equal(multiCaseUnlocked.workspaceLocked, false);
+
+  // Core Admin / Staff inspecting /workspace always bypass client lock
+  const ownerBypass = resolveClientPortalStage({
+    userRole: 'owner',
+    cases: [],
+    invoices: [],
+    payments: [],
+  });
+  assert.equal(ownerBypass.stage, 'workspace_unlocked');
+  assert.equal(ownerBypass.isCustomerGuided, false);
+  assert.equal(ownerBypass.workspaceLocked, false);
+});
+
+test('Stage 2 authorization validation, Stage 3 receipt file validation, and deposit/installment allocations work accurately', () => {
+  const deniedAuth = validateCaseAuthorizationInput({ accepted: false, signerName: 'Ali' });
+  assert.equal(deniedAuth.ok, false);
+
+  const okAuth = validateCaseAuthorizationInput({ accepted: true, signerName: '  Sara Kareem <tag> ' });
+  assert.equal(okAuth.ok, true);
+  if (okAuth.ok) {
+    assert.equal(okAuth.signerName, 'Sara Kareem  tag');
+  }
+
+  // Receipt validation
+  assert.equal(
+    validateGuidedReceiptFile({ name: 'zaincash.png', type: 'image/png', size: 12000 }).ok,
+    true
+  );
+  assert.equal(
+    validateGuidedReceiptFile({ name: 'transfer.webp', type: 'image/webp', size: 8000 }).ok,
+    true
+  );
+  assert.equal(
+    validateGuidedReceiptFile({ name: 'fib-receipt.pdf', type: 'application/pdf', size: 2048 }).ok,
+    true
+  );
+  assert.deepEqual(
+    validateGuidedReceiptFile({ name: 'payload.exe', type: 'application/x-msdownload', size: 1024 }),
+    { ok: false, reason: 'unsupported_type' }
+  );
+  assert.deepEqual(
+    validateGuidedReceiptFile({ name: 'huge.png', type: 'image/png', size: MAX_RECEIPT_FILE_BYTES + 1 }),
+    { ok: false, reason: 'file_too_large' }
+  );
+  assert.deepEqual(
+    validateGuidedReceiptFile({ name: 'empty.png', type: 'image/png', size: 0 }),
+    { ok: false, reason: 'empty_file' }
+  );
+
+  // Payment allocations: full, 50% deposit, 30% deposit, 3-part installment, and active pay link
+  const full = computeGuidedPaymentAllocation({ remainingUsd: 300, plan: 'full' });
+  assert.equal(full.paymentType, 'full');
+  assert.equal(full.amountUsd, 300);
+  assert.equal(full.remainingAfterUsd, 0);
+
+  const dep50 = computeGuidedPaymentAllocation({ remainingUsd: 300, plan: 'deposit_50' });
+  assert.equal(dep50.paymentType, 'deposit');
+  assert.equal(dep50.amountUsd, 150);
+  assert.equal(dep50.remainingAfterUsd, 150);
+
+  const dep30 = computeGuidedPaymentAllocation({ remainingUsd: 250, plan: 'deposit_30' });
+  assert.equal(dep30.paymentType, 'deposit');
+  assert.equal(dep30.amountUsd, 75);
+  assert.equal(dep30.remainingAfterUsd, 175);
+
+  const inst3 = computeGuidedPaymentAllocation({ remainingUsd: 300, plan: 'installment_3' });
+  assert.equal(inst3.paymentType, 'installment');
+  assert.equal(inst3.amountUsd, 100);
+  assert.equal(inst3.installmentNumber, 1);
+  assert.equal(inst3.installmentTotal, 3);
+  assert.equal(inst3.remainingAfterUsd, 200);
+
+  const payLink = computeGuidedPaymentAllocation({
+    remainingUsd: 300,
+    plan: 'pay_link',
+    activePayLink: {
+      id: 'pl-123',
+      amount_usd: 90,
+      payment_type: 'deposit',
+    },
+  });
+  assert.equal(payLink.paymentType, 'deposit');
+  assert.equal(payLink.amountUsd, 90);
+  assert.equal(payLink.paymentLinkId, 'pl-123');
+  assert.equal(payLink.remainingAfterUsd, 210);
+
+  // Approving a deposit unlocks Stage 5 workspace immediately even when invoice still has unpaid remainder
+  const depCase: ProtectionCase = {
+    ...sampleCases[0],
+    id: 'case-dep-1',
+    case_number: 'FR-2026-3001',
+    status: 'submitted',
+    authorization_accepted: true,
+    authorization_accepted_at: '2026-12-02T10:00:00.000Z',
+  };
+  const partialInv: InvoiceRecord = {
+    id: 'inv-dep-1',
+    invoice_number: 'INV-2026-3001',
+    case_id: 'case-dep-1',
+    case_number: 'FR-2026-3001',
+    customer_email: 'client@example.com',
+    service_code: 'deepfake_video',
+    service_name: 'Deepfake Takedown',
+    amount_usd: 300,
+    status: 'unpaid',
+    created_at: '2026-12-02T10:00:00.000Z',
+  };
+  const approvedDepositPay: PaymentSubmission = {
+    id: 'pay-dep-1',
+    invoice_id: 'inv-dep-1',
+    invoice_number: 'INV-2026-3001',
+    customer_email: 'client@example.com',
+    method: 'zaincash',
+    reference: 'ZC-DEP-150',
+    amount_usd: 150,
+    payment_type: 'deposit',
+    status: 'approved',
+    has_encrypted_receipt: true,
+    receipt_file_name: 'zaincash-receipt.png',
+    submitted_at: '2026-12-02T10:05:00.000Z',
+  };
+  const unlockedAfterDeposit = resolveClientPortalStage({
+    userRole: 'customer',
+    cases: [depCase],
+    invoices: [partialInv],
+    payments: [approvedDepositPay],
+  });
+  assert.equal(unlockedAfterDeposit.stage, 'workspace_unlocked');
+  assert.equal(unlockedAfterDeposit.workspaceLocked, false);
+  assert.equal(unlockedAfterDeposit.approvedCaseCount, 1);
+});
 

@@ -13,6 +13,42 @@ if (!$valid['ok']) {
 }
 
 $pdo = db();
+ensure_payment_links_schema($pdo);
+
+$requireAuthorization = !empty($body['require_authorization']);
+$authAccepted = !empty($body['authorization_accepted']);
+$authSigner = strip_safe_text($body['authorization_signer_name'] ?? ($user['name'] ?? ''), 140);
+if ($requireAuthorization && !$authAccepted) {
+    json_response(['error' => 'Please confirm the Authority to Act & Takedown Authorization checkbox before submitting.'], 400);
+}
+
+// Validate optional initial proof upload BEFORE creating the case/invoice
+$proofFileBytes = null;
+$proofFileName = '';
+$proofMime = null;
+$proofTitle = strip_safe_text($body['initial_proof_title'] ?? '', 160);
+$proofNotes = strip_safe_text($body['initial_proof_notes'] ?? '', 400);
+$proofCatRaw = (string) ($body['initial_proof_category'] ?? 'screenshot');
+$allowedCats = ['screenshot', 'ownership_proof', 'identity', 'correspondence', 'threat_log'];
+$proofCategory = in_array($proofCatRaw, $allowedCats, true) ? $proofCatRaw : 'screenshot';
+$rawProofBase64 = (string) ($body['initial_proof_base64'] ?? '');
+
+if (trim($rawProofBase64) !== '') {
+    $cleaned = preg_replace('/^data:[^;]+;base64,/', '', trim($rawProofBase64));
+    $decoded = base64_decode((string) $cleaned, true);
+    if ($decoded === false || $decoded === '') {
+        json_response(['error' => 'Invalid initial proof file content.'], 400);
+    }
+    $proofFileName = sanitize_upload_filename((string) ($body['initial_proof_file_name'] ?? 'initial-proof.bin'), 'initial-proof.bin');
+    $detectedMime = detect_upload_mime($decoded, (string) ($body['initial_proof_mime_type'] ?? ''));
+    $check = validate_evidence_upload($proofFileName, $detectedMime, strlen($decoded));
+    if (!$check['ok']) {
+        json_response(['error' => $check['error']], 400);
+    }
+    $proofFileBytes = $decoded;
+    $proofMime = $check['mime'];
+}
+
 $now = iso_now();
 $count = (int) $pdo->query('SELECT COUNT(*) FROM cases')->fetchColumn();
 $invCount = (int) $pdo->query('SELECT COUNT(*) FROM invoices')->fetchColumn();
@@ -33,8 +69,8 @@ $invId = uuid_short('inv-');
 $invNumber = 'INV-2026-' . $nextInvNum;
 
 $stmt = $pdo->prepare(
-    'INSERT INTO cases (id, case_number, customer_email, customer_name, title, platform, source_url, complaint_type, description, status, service_code, monitoring_enabled, submitted_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "submitted", ?, 0, ?, ?)'
+    'INSERT INTO cases (id, case_number, customer_email, customer_name, title, platform, source_url, complaint_type, description, status, service_code, monitoring_enabled, authorization_accepted, authorization_accepted_at, authorization_signer_name, submitted_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "submitted", ?, 0, ?, ?, ?, ?, ?)'
 );
 $stmt->execute([
     $caseId,
@@ -47,6 +83,9 @@ $stmt->execute([
     $complaintType,
     $description,
     $pkg['code'],
+    $authAccepted ? 1 : 0,
+    $authAccepted ? $now : null,
+    $authAccepted ? ($authSigner !== '' ? $authSigner : ($user['name'] ?: $user['email'])) : null,
     $now,
     $now,
 ]);
@@ -74,6 +113,48 @@ $actStmt = $pdo->prepare(
 );
 $actStmt->execute([uuid_short('act-'), $caseId, $actMsg, $now]);
 
+if ($authAccepted) {
+    $signerLabel = $authSigner !== '' ? $authSigner : ($user['name'] ?: $user['email']);
+    $actStmt->execute([
+        uuid_short('act-'),
+        $caseId,
+        "Authority to Act & Takedown Authorization signed by {$signerLabel}.",
+        $now,
+    ]);
+}
+
+if ($proofFileBytes !== null) {
+    $evId = uuid_short('ev-');
+    if (encrypt_and_store_vault_file($evId, $proofFileBytes)) {
+        $digest = substr(hash('sha256', $proofFileBytes), 0, 16);
+        $evTitle = $proofTitle !== '' ? $proofTitle : ('Initial Case Proof — ' . $proofFileName);
+        $evIns = $pdo->prepare(
+            'INSERT INTO case_evidence (id, case_id, title, category, reference_url, file_name, sha256_preview, has_encrypted_file, mime_type, file_size_bytes, notes, uploaded_by_role, uploaded_by_email, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, "customer", ?, ?)'
+        );
+        $evIns->execute([
+            $evId,
+            $caseId,
+            $evTitle,
+            $proofCategory,
+            $sourceUrl,
+            $proofFileName,
+            $digest,
+            $proofMime,
+            strlen($proofFileBytes),
+            $proofNotes !== '' ? $proofNotes : 'Uploaded during Stage 2 guided intake.',
+            $user['email'],
+            $now,
+        ]);
+        $actStmt->execute([
+            uuid_short('act-'),
+            $caseId,
+            "Initial proof archived (AES-256-GCM encrypted): \"{$evTitle}\" ({$digest}).",
+            $now,
+        ]);
+    }
+}
+
 add_notification(
     $user['email'],
     "Case {$caseNumber} & Invoice {$invNumber} ready",
@@ -91,6 +172,8 @@ record_audit(
         'service_code' => $pkg['code'],
         'invoice_number' => $invNumber,
         'amount_usd' => $pkg['priceUsd'],
+        'authorization_accepted' => $authAccepted,
+        'has_initial_proof' => $proofFileBytes !== null,
     ]
 );
 record_audit(

@@ -60,6 +60,7 @@ import {
   mergeWorkspaceToastAlerts,
   normalizeKycStatus,
   pickDefaultActiveCaseForUpload,
+  resolveClientPortalStage,
   resolveServicePackageForCase,
   SERVICE_PACKAGES,
   validateKycUploadFile,
@@ -81,6 +82,8 @@ import { CaseActivityLog } from './CaseActivityLog';
 import { CaseJourneyIndicator } from './CaseJourneyIndicator';
 import { CasePhaseTracker, type CustomerWsStatus } from './CasePhaseTracker';
 import { CaseWorkflowPipeline } from './CaseWorkflowPipeline';
+import { ClientGuidedFlow } from './ClientGuidedFlow';
+import { ClientStageTimeline } from './ClientStageTimeline';
 import {
   EvidenceDropZone,
   type StagedEvidenceUploadFile,
@@ -282,16 +285,30 @@ export function WorkspacePage({
   const [printableReportCases, setPrintableReportCases] = useState<ProtectionCase[] | null>(null);
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
 
+  const stageResolution = useMemo(
+    () =>
+      data
+        ? resolveClientPortalStage({
+            userRole: data.user.role,
+            cases: data.cases,
+            invoices: data.invoices,
+            payments: data.payments,
+          })
+        : null,
+    [data]
+  );
+
   useEffect(() => {
     const onShortcut = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        if (stageResolution?.workspaceLocked) return;
         e.preventDefault();
         setQuickJumpOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onShortcut);
     return () => window.removeEventListener('keydown', onShortcut);
-  }, []);
+  }, [stageResolution?.workspaceLocked]);
 
   // New Case Form
   const [newTitle, setNewTitle] = useState('');
@@ -349,7 +366,7 @@ export function WorkspacePage({
         const res = await authFetch('/api/workspace.php');
         if (res.status === 401) {
           onNavigate('/login');
-          return;
+          return null;
         }
         const json = (await res.json()) as WorkspacePayload;
         setWsStatus('live');
@@ -403,8 +420,15 @@ export function WorkspacePage({
         if (!payInvoiceId && firstPayable) {
           setPayInvoiceId(firstPayable.id);
         }
+        return resolveClientPortalStage({
+          userRole: json.user.role,
+          cases: json.cases,
+          invoices: json.invoices,
+          payments: json.payments,
+        });
       } catch {
         setBanner({ kind: 'error', text: PORTAL_TRANSLATIONS[langRef.current].workspace.loadError });
+        return null;
       } finally {
         if (!silent) setLoading(false);
       }
@@ -1215,6 +1239,119 @@ export function WorkspacePage({
       ]
     : [];
 
+  const statementModal = statementInvoice ? (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#081121]/55 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full max-w-[600px] rounded-2xl border border-slate-200/80 bg-white p-8 text-[#081121] shadow-2xl shadow-[#081121]/20">
+        <div className="flex items-start justify-between border-b border-slate-200/80 pb-4">
+          <div>
+            <div className="text-xs font-semibold text-[#0E7490]">
+              {t.workspace.billingTab.statementEyebrow}
+            </div>
+            <h2 className="mt-1 font-display text-2xl font-extrabold" dir="ltr">
+              {statementInvoice.invoice_number}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatementInvoice(null)}
+            aria-label={t.common.close}
+            className="no-print rounded-lg border border-slate-200/80 p-1.5 text-slate-500 hover:text-[#081121] cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="mt-6 grid grid-cols-2 gap-4 text-xs">
+          <div>
+            <div className="text-slate-500">{t.workspace.billingTab.billedAccount}</div>
+            <div className="mt-0.5 font-semibold">{data?.user.name}</div>
+            <div className="font-mono text-slate-600" dir="ltr">
+              {statementInvoice.customer_email}
+            </div>
+          </div>
+          <div className="text-end">
+            <div className="text-slate-500">{t.workspace.billingTab.statusDate}</div>
+            <div className="mt-0.5 font-bold">
+              {translateStatus(statementInvoice.status, lang)}
+            </div>
+            <div className="font-mono text-slate-600" dir="ltr">
+              {statementInvoice.created_at.slice(0, 10)}
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-6 border-y border-slate-200/80 py-4 text-xs">
+          <div className="flex items-center justify-between font-semibold">
+            <span>
+              {statementInvoice.service_name} (
+              <span className="font-mono" dir="ltr">
+                {statementInvoice.case_number}
+              </span>
+              )
+            </span>
+            <span className="font-mono text-base font-bold tabular-nums" dir="ltr">
+              {formatCurrencyUsd(statementInvoice.amount_usd)} {t.common.usd}
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-6 flex justify-end gap-3 no-print">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#081121] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span>{t.workspace.billingTab.printBtn}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  if (loading && !data) {
+    return (
+      <div
+        dir={lang === 'ar' || lang === 'ku' ? 'rtl' : 'ltr'}
+        className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#F7F9FC] px-4 text-[#081121]"
+      >
+        <BrandLogoMark size="md" tone="light" label={t.common.brand} />
+        <div className="flex items-center gap-2.5 text-xs font-medium text-slate-500">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-[#0B4EA2]" />
+          <span>{t.workspace.loadingText}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (data && stageResolution?.workspaceLocked) {
+    return (
+      <>
+        <ClientGuidedFlow
+          lang={lang}
+          onChangeLang={onChangeLang}
+          onNavigate={onNavigate}
+          onSignOut={() => void handleSignOut()}
+          user={data.user}
+          cases={data.cases}
+          invoices={data.invoices}
+          payments={data.payments}
+          resolution={stageResolution}
+          banner={banner}
+          onDismissBanner={() => setBanner(null)}
+          onRefreshWorkspace={loadWorkspace}
+          onNotify={(kind, text) => setBanner({ kind, text })}
+          onOpenStatement={(inv) => setStatementInvoice(inv)}
+        />
+        {statementModal}
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F7F9FC] text-[#081121] flex overflow-x-hidden">
       {sidebarOpen && (
@@ -1470,6 +1607,40 @@ export function WorkspacePage({
               <>
                 {tab === 'overview' && (
                   <div className="space-y-6 min-w-0">
+                    {stageResolution?.isCustomerGuided && (
+                      <section
+                        data-testid="workspace-unlocked-monitoring-banner"
+                        className="space-y-4"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-emerald-200/90 bg-white p-5 shadow-[0_14px_38px_-28px_rgba(8,17,33,0.16)]">
+                          <div className="flex items-start gap-3.5 min-w-0">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+                              <ShieldCheck className="h-5 w-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <h2 className="font-display text-sm font-bold text-[#081121]">
+                                {t.guidedFlow.unlockedStage.bannerTitle}
+                              </h2>
+                              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                                {t.guidedFlow.unlockedStage.bannerSubtitle(
+                                  stageResolution.approvedCaseCount
+                                )}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setTab('submit')}
+                            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#081121] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
+                          >
+                            <FolderPlus className="h-3.5 w-3.5 text-[#7DD3FC]" />
+                            <span>{t.workspace.newCaseBtn}</span>
+                          </button>
+                        </div>
+                        <ClientStageTimeline currentStep={5} lang={lang} variant="compact" />
+                      </section>
+                    )}
+
                     {/* High-level Workspace Summary Statistics Card */}
                     <section
                       aria-label={t.workspace.summary.title}
@@ -3315,6 +3486,20 @@ export function WorkspacePage({
                 <div className="mt-1 font-mono text-[11px] text-slate-500 break-all" dir="ltr">
                   {selectedCase.source_url}
                 </div>
+                {selectedCase.authorization_accepted && (
+                  <div
+                    data-testid="workspace-case-auth-badge"
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+                    <span>
+                      {t.guidedFlow.requestStage.authBadgeDone}
+                      {selectedCase.authorization_signer_name
+                        ? ` · ${selectedCase.authorization_signer_name}`
+                        : ''}
+                    </span>
+                  </div>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
@@ -3746,79 +3931,7 @@ export function WorkspacePage({
       )}
 
       {/* Printable Invoice Statement Modal */}
-      {statementInvoice && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#081121]/55 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-[600px] rounded-2xl border border-slate-200/80 bg-white p-8 text-[#081121] shadow-2xl shadow-[#081121]/20">
-            <div className="flex items-start justify-between border-b border-slate-200/80 pb-4">
-              <div>
-                <div className="text-xs font-semibold text-[#0E7490]">
-                  {t.workspace.billingTab.statementEyebrow}
-                </div>
-                <h2 className="mt-1 font-display text-2xl font-extrabold" dir="ltr">
-                  {statementInvoice.invoice_number}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setStatementInvoice(null)}
-                aria-label={t.common.close}
-                className="no-print rounded-lg border border-slate-200/80 p-1.5 text-slate-500 hover:text-[#081121] cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-6 grid grid-cols-2 gap-4 text-xs">
-              <div>
-                <div className="text-slate-500">{t.workspace.billingTab.billedAccount}</div>
-                <div className="mt-0.5 font-semibold">{data?.user.name}</div>
-                <div className="font-mono text-slate-600" dir="ltr">
-                  {statementInvoice.customer_email}
-                </div>
-              </div>
-              <div className="text-end">
-                <div className="text-slate-500">{t.workspace.billingTab.statusDate}</div>
-                <div className="mt-0.5 font-bold">
-                  {translateStatus(statementInvoice.status, lang)}
-                </div>
-                <div className="font-mono text-slate-600" dir="ltr">
-                  {statementInvoice.created_at.slice(0, 10)}
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 border-y border-slate-200/80 py-4 text-xs">
-              <div className="flex items-center justify-between font-semibold">
-                <span>
-                  {statementInvoice.service_name} (
-                  <span className="font-mono" dir="ltr">
-                    {statementInvoice.case_number}
-                  </span>
-                  )
-                </span>
-                <span className="font-mono text-base font-bold tabular-nums" dir="ltr">
-                  {formatCurrencyUsd(statementInvoice.amount_usd)} {t.common.usd}
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-6 flex justify-end gap-3 no-print">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#081121] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
-              >
-                <Printer className="h-3.5 w-3.5" />
-                <span>{t.workspace.billingTab.printBtn}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {statementModal}
 
       {((previewScope === 'modal' && Boolean(evStagedFile)) ||
         (previewScope === 'overview' && Boolean(overviewStagedFile))) && (

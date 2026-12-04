@@ -110,8 +110,16 @@ export interface PortalCopy {
     backHome: string;
     portalTag: string;
     eyebrow: string;
+    signInMode: string;
+    registerMode: string;
     title: string;
+    registerTitle: string;
     subtitle: string;
+    registerSubtitle: string;
+    fullNameLabel: string;
+    fullNamePlaceholder: string;
+    phoneLabel: string;
+    phonePlaceholder: string;
     emailLabel: string;
     emailPlaceholder: string;
     sendCode: string;
@@ -127,6 +135,128 @@ export interface PortalCopy {
     codeSendFailed: string;
     codeInvalid: string;
     securityNote: string;
+  };
+  guidedFlow: {
+    stageBadge: (step: number, total: number) => string;
+    timelineAriaLabel: string;
+    steps: Array<{
+      step: number;
+      id: 'portal' | 'new_request' | 'payment' | 'approval' | 'workspace';
+      title: string;
+      desc: string;
+    }>;
+    stepStates: {
+      done: string;
+      active: string;
+      pendingApproval: string;
+      locked: string;
+      upcoming: string;
+    };
+    requestStage: {
+      eyebrow: string;
+      title: string;
+      subtitle: string;
+      isolatedNotice: string;
+      submitCta: string;
+      submittingCta: string;
+      proofUploadLabel: string;
+      proofUploadHint: string;
+      proofAttachBtn: string;
+      proofPreviewBtn: string;
+      proofClearBtn: string;
+      proofErrorUnsupported: string;
+      proofErrorSize: string;
+      authTitle: string;
+      authCheckboxLabel: string;
+      authSignerLabel: string;
+      authSignerPlaceholder: string;
+      authRequiredError: string;
+      authBadgeDone: string;
+    };
+    paymentStage: {
+      eyebrow: string;
+      title: string;
+      subtitle: string;
+      invoiceSummaryLabel: string;
+      caseRefLabel: string;
+      servicePlanLabel: string;
+      totalDueLabel: string;
+      payingNowLabel: string;
+      remainingAfterLabel: string;
+      planTitle: string;
+      planHint: string;
+      planFull: string;
+      planFullSub: string;
+      planDeposit50: string;
+      planDeposit50Sub: string;
+      planDeposit30: string;
+      planDeposit30Sub: string;
+      planInstallment3: string;
+      planInstallment3Sub: string;
+      planPayLinkLabel: string;
+      selectMethodTitle: string;
+      selectMethodHint: string;
+      methods: {
+        zaincash: { label: string; sub: string };
+        qicard: { label: string; sub: string };
+        fib: { label: string; sub: string };
+        bank_transfer: { label: string; sub: string };
+        card_transfer: { label: string; sub: string };
+        cash: { label: string; sub: string };
+        gammal_tech: { label: string; sub: string };
+      };
+      walletDestinationLabel: string;
+      copyWalletBtn: string;
+      copiedWalletBtn: string;
+      txRefLabel: string;
+      txRefPlaceholder: string;
+      cardAuthPlaceholder: string;
+      payerNameLabel: string;
+      payerNamePlaceholder: string;
+      receiptUploadLabel: string;
+      receiptUploadHint: string;
+      receiptSelectBtn: string;
+      receiptPreviewBtn: string;
+      receiptClearBtn: string;
+      receiptErrorType: string;
+      receiptErrorSize: string;
+      notesLabel: string;
+      notesPlaceholder: string;
+      submitProofBtn: string;
+      submittingProofBtn: string;
+      rejectedTitle: string;
+      rejectedFallback: string;
+      submittedSuccess: (ref: string) => string;
+      viewStatementBtn: string;
+    };
+    approvalStage: {
+      eyebrow: string;
+      lockTitle: string;
+      lockSubtitle: string;
+      statusLabel: string;
+      statusPending: string;
+      autoCheckingNote: string;
+      checkNowBtn: string;
+      checkingBtn: string;
+      receiptSummaryTitle: string;
+      invoiceCol: string;
+      caseCol: string;
+      methodCol: string;
+      refCol: string;
+      amountCol: string;
+      submittedAtCol: string;
+      receiptFileCol: string;
+      previewReceiptBtn: string;
+      lockedModulesTitle: string;
+      lockedModulesDesc: string;
+      viewStatementBtn: string;
+      contactSupportBtn: string;
+      stillPendingToast: string;
+    };
+    unlockedStage: {
+      bannerTitle: string;
+      bannerSubtitle: (approvedCount: number) => string;
+    };
   };
   workspace: {
     roleLabel: string;
@@ -693,6 +823,9 @@ export interface PortalCopy {
       notePlaceholder: string;
       approveBtn: string;
       rejectBtn: string;
+      previewReceiptBtn: string;
+      downloadReceiptBtn: string;
+      noReceiptFile: string;
     };
     casesView: {
       searchPlaceholder: string;
@@ -1328,19 +1461,28 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
     login: {
       backHome: 'Back to home',
       portalTag: 'Private Client Portal',
-      eyebrow: 'Sign in',
+      eyebrow: 'Client portal access',
+      signInMode: 'Sign in',
+      registerMode: 'Create account',
       title: 'Welcome back to Full Remove',
+      registerTitle: 'Create your private client portal',
       subtitle:
-        'Check your open cases, upload proof safely, view invoices, and message your team using a one-time email code.',
+        'Sign in using your email and one-time verification code to continue your protection workflow.',
+      registerSubtitle:
+        'Register your private client account with a one-time email verification code, then submit your removal request.',
+      fullNameLabel: 'Full name',
+      fullNamePlaceholder: 'Your full name or studio',
+      phoneLabel: 'Phone / WhatsApp',
+      phonePlaceholder: '+964 7xx xxx xxxx',
       emailLabel: 'Your email address',
       emailPlaceholder: 'you@example.com',
-      sendCode: 'Send one-time login code',
+      sendCode: 'Send one-time verification code',
       sendingCode: 'Sending code...',
-      codeSentToast: (email) => `We created a one-time login code for ${email}.`,
+      codeSentToast: (email) => `We created a one-time verification code for ${email}.`,
       devCodePrefix: 'Your login code:',
-      codeLabel: '6-digit login code',
-      signInBtn: 'Sign in to workspace',
-      signingInBtn: 'Signing in...',
+      codeLabel: '6-digit verification code',
+      signInBtn: 'Continue to Client Portal',
+      signingInBtn: 'Verifying...',
       changeEmail: 'Change email',
       networkErrorStart: 'Could not reach the server. Please try again.',
       networkErrorVerify: 'Could not verify the code right now. Please try again.',
@@ -1997,6 +2139,9 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         notePlaceholder: 'Short note...',
         approveBtn: 'Approve',
         rejectBtn: 'Reject',
+        previewReceiptBtn: 'Preview receipt',
+        downloadReceiptBtn: 'Download receipt',
+        noReceiptFile: 'Ref only',
       },
       casesView: {
         searchPlaceholder: 'Search by case #, client, platform, or status...',
@@ -2440,6 +2585,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           fib: 'FIB (First Iraqi Bank)',
           gammal_pay: 'Gammal Tech',
           card_gateway: 'Instant Card',
+          card_transfer: 'Card Checkout Proof',
           bank_transfer: 'Bank transfer / Wire',
           cash: 'Office Cash',
           manual: 'Manual Receipt',
@@ -2619,6 +2765,130 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       finishProcessHint: 'Completes Step 4 and marks the case resolved with final confirmation.',
       adminStatusLockedNote: 'Processing statuses remain locked until the client invoice is paid or approved.',
     },
+    guidedFlow: {
+      stageBadge: (step, total) => `Stage 0${step} of 0${total}`,
+      timelineAriaLabel: 'Client case onboarding and activation progress',
+      steps: [
+        { step: 1, id: 'portal', title: 'Client Portal', desc: 'Verified access' },
+        { step: 2, id: 'new_request', title: 'New Request', desc: 'Submit case details' },
+        { step: 3, id: 'payment', title: 'Payment', desc: 'Select method & proof' },
+        { step: 4, id: 'approval', title: 'Payment Approval', desc: 'Verification lock' },
+        { step: 5, id: 'workspace', title: 'Workspace & Monitor', desc: 'Live case tracking' },
+      ],
+      stepStates: {
+        done: 'Completed',
+        active: 'Current stage',
+        pendingApproval: 'Under review',
+        locked: 'Locked',
+        upcoming: 'Next',
+      },
+      requestStage: {
+        eyebrow: 'Stage 02 · Case Submission',
+        title: 'Submit your removal request',
+        subtitle: 'Fill in the offending content link and choose your removal service plan. Your workspace will proceed straight to invoice settlement next.',
+        isolatedNotice: 'Guided flow active: complete your case request and payment approval before monitoring modules unlock.',
+        submitCta: 'Submit Request & Continue to Payment',
+        submittingCta: 'Submitting request...',
+        proofUploadLabel: 'Initial screenshot or proof (optional)',
+        proofUploadHint: 'PNG, JPG, PDF, or MP4 up to 25 MB — encrypted immediately into your case vault.',
+        proofAttachBtn: 'Attach proof file',
+        proofPreviewBtn: 'Preview',
+        proofClearBtn: 'Remove',
+        proofErrorUnsupported: 'Please upload PNG, JPG, PDF, MP4, WebM, or MOV proof files.',
+        proofErrorSize: 'Initial proof file exceeds the 25 MB limit.',
+        authTitle: 'Authority to Act & Takedown Authorization',
+        authCheckboxLabel: 'I confirm I am the affected person or authorized representative, authorize Full Remove to prepare and file DMCA, privacy, or impersonation takedown notices on my behalf, and certify the information above is accurate.',
+        authSignerLabel: 'Full legal name for takedown authorization',
+        authSignerPlaceholder: 'Type your full name as authorization signature',
+        authRequiredError: 'Please check the Takedown Authorization consent box before submitting.',
+        authBadgeDone: 'Signed Takedown Authority',
+      },
+      paymentStage: {
+        eyebrow: 'Stage 03 · Payment Submission',
+        title: 'Complete your invoice payment',
+        subtitle: 'Choose full payment or a deposit/installment plan, select your payment channel, and submit your transfer reference with an optional receipt screenshot or PDF.',
+        invoiceSummaryLabel: 'Issued Invoice',
+        caseRefLabel: 'Case Reference',
+        servicePlanLabel: 'Service Plan',
+        totalDueLabel: 'Total Invoice',
+        payingNowLabel: 'Due Now',
+        remainingAfterLabel: 'Remaining Later',
+        planTitle: '1. Choose settlement option',
+        planHint: 'Pay in full or start case processing right away with an approved deposit or installment.',
+        planFull: 'Full Settlement',
+        planFullSub: '100% paid at once',
+        planDeposit50: '50% Deposit',
+        planDeposit50Sub: 'Unlock case, pay 50% later',
+        planDeposit30: '30% Starter Deposit',
+        planDeposit30Sub: 'Minimum upfront activation',
+        planInstallment3: '3-Part Installment',
+        planInstallment3Sub: '1st of 3 equal payments',
+        planPayLinkLabel: 'Staff Pay Link',
+        selectMethodTitle: '2. Select payment method',
+        selectMethodHint: 'Choose one channel to view exact destination details and submit your receipt proof.',
+        methods: {
+          zaincash: { label: 'ZainCash Wallet', sub: 'Mobile transfer & ref' },
+          qicard: { label: 'QiCard', sub: 'Card wallet transfer' },
+          fib: { label: 'FIB Bank', sub: 'First Iraqi Bank QR/ID' },
+          bank_transfer: { label: 'Bank Wire', sub: 'IBAN / SWIFT transfer' },
+          card_transfer: { label: 'Card Checkout', sub: 'Cardholder & auth code' },
+          cash: { label: 'Office Cash', sub: 'Receipt voucher #' },
+          gammal_tech: { label: 'Gammal Tech', sub: 'Hosted online gateway' },
+        },
+        walletDestinationLabel: 'Official settlement account / number',
+        copyWalletBtn: 'Copy account',
+        copiedWalletBtn: 'Copied',
+        txRefLabel: 'Transaction / receipt reference',
+        txRefPlaceholder: 'Enter transfer ID, receipt #, or wallet confirmation code',
+        cardAuthPlaceholder: 'Card authorization code / last 4 digits reference (e.g. AUTH-4242)',
+        payerNameLabel: 'Payer / sender name',
+        payerNamePlaceholder: 'Name on sending wallet, bank account, or card',
+        receiptUploadLabel: 'Upload payment receipt screenshot or PDF (recommended)',
+        receiptUploadHint: 'PNG, JPG, WebP, or PDF up to 15 MB — encrypted in vault for instant Core Admin verification.',
+        receiptSelectBtn: 'Attach receipt screenshot / PDF',
+        receiptPreviewBtn: 'Preview receipt',
+        receiptClearBtn: 'Remove',
+        receiptErrorType: 'Receipt must be PNG, JPG, WebP, or PDF.',
+        receiptErrorSize: 'Receipt file exceeds the 15 MB maximum.',
+        notesLabel: 'Additional payment details (optional)',
+        notesPlaceholder: 'Transfer time, branch, or extra verification note...',
+        submitProofBtn: 'Submit Payment Details for Approval',
+        submittingProofBtn: 'Submitting payment...',
+        rejectedTitle: 'Previous payment proof could not be confirmed',
+        rejectedFallback: 'Please double-check your transfer reference and resubmit payment details.',
+        submittedSuccess: (ref) => `Payment proof (${ref}) submitted. Your workspace is awaiting Core Admin approval.`,
+        viewStatementBtn: 'View / Print Invoice',
+      },
+      approvalStage: {
+        eyebrow: 'Stage 04 · Payment Approval Lock',
+        lockTitle: 'Workspace locked until payment approval',
+        lockSubtitle: 'We received your payment details. For security and operational verification, your workspace and live case monitoring remain locked until Core Admin approves this payment completely.',
+        statusLabel: 'Verification status',
+        statusPending: 'Awaiting Core Admin approval',
+        autoCheckingNote: 'Status updates automatically every 8 seconds',
+        checkNowBtn: 'Check approval status',
+        checkingBtn: 'Checking...',
+        receiptSummaryTitle: 'Submitted payment dossier',
+        invoiceCol: 'Invoice',
+        caseCol: 'Case',
+        methodCol: 'Payment method',
+        refCol: 'Reference',
+        amountCol: 'Amount',
+        submittedAtCol: 'Submitted',
+        receiptFileCol: 'Attached receipt',
+        previewReceiptBtn: 'Preview encrypted receipt',
+        lockedModulesTitle: 'What unlocks immediately upon approval',
+        lockedModulesDesc: 'Full case monitoring timeline, encrypted evidence vault, direct specialist messaging, and automated takedown watchlist tracking.',
+        viewStatementBtn: 'View / Print Statement',
+        contactSupportBtn: 'Message Billing Desk',
+        stillPendingToast: 'Payment is still awaiting Core Admin approval. Please check again shortly.',
+      },
+      unlockedStage: {
+        bannerTitle: 'Payment Approved · Full Workspace & Live Monitoring Unlocked',
+        bannerSubtitle: (approvedCount) =>
+          `${approvedCount} cleared ${approvedCount === 1 ? 'case is' : 'cases are'} now active for staff processing and continuous removal monitoring.`,
+      },
+    },
   },
 
   ar: {
@@ -2775,19 +3045,28 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
     login: {
       backHome: 'العودة للرئيسية',
       portalTag: 'بوابة العملاء الخاصة',
-      eyebrow: 'تسجيل الدخول',
+      eyebrow: 'الدخول إلى بوابة العميل',
+      signInMode: 'تسجيل الدخول',
+      registerMode: 'إنشاء حساب',
       title: 'أهلاً بك في Full Remove',
+      registerTitle: 'أنشئ حسابك في بوابة العملاء',
       subtitle:
-        'تابع حالاتك المفتوحة، وارفع ملفات الإثبات بأمان، واطلع على الفواتير، وتواصل مع الفريق عبر رمز لمرة واحدة.',
+        'سجّل الدخول ببريدك الإلكتروني ورمز التحقق لمرة واحدة لمتابعة مسار الحماية الخاص بك.',
+      registerSubtitle:
+        'أنشئ حساب العميل الخاص بك برمز تحقق عبر البريد الإلكتروني ثم قدّم طلب الإزالة مباشرة.',
+      fullNameLabel: 'الاسم الكامل',
+      fullNamePlaceholder: 'الاسم الكامل أو اسم المكتب',
+      phoneLabel: 'الهاتف / واتساب',
+      phonePlaceholder: '+964 7xx xxx xxxx',
       emailLabel: 'بريدك الإلكتروني',
       emailPlaceholder: 'you@example.com',
-      sendCode: 'إرسال رمز الدخول',
+      sendCode: 'إرسال رمز التحقق لمرة واحدة',
       sendingCode: 'جارٍ الإرسال...',
       codeSentToast: (email) => `تم إنشاء رمز دخول لمرة واحدة للبريد ${email}.`,
       devCodePrefix: 'رمز الدخول الخاص بك:',
       codeLabel: 'رمز التحقق من ٦ أرقام',
-      signInBtn: 'الدخول إلى المساحة',
-      signingInBtn: 'جارٍ الدخول...',
+      signInBtn: 'المتابعة إلى البوابة',
+      signingInBtn: 'جارٍ التحقق...',
       changeEmail: 'تغيير البريد',
       networkErrorStart: 'تعذر الاتصال بالخادم. حاول مرة أخرى.',
       networkErrorVerify: 'تعذر التحقق من الرمز الآن. حاول مرة أخرى.',
@@ -3444,6 +3723,9 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         notePlaceholder: 'ملاحظة قصيرة...',
         approveBtn: 'اعتماد',
         rejectBtn: 'رفض',
+        previewReceiptBtn: 'معاينة الإيصال',
+        downloadReceiptBtn: 'تنزيل الإيصال',
+        noReceiptFile: 'مرجع فقط',
       },
       casesView: {
         searchPlaceholder: 'ابحث برقم الحالة أو العميل أو المنصة...',
@@ -3887,6 +4169,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           fib: 'مصرف العراق الأول (FIB)',
           gammal_pay: 'Gammal Tech',
           card_gateway: 'دفع فوري بالبطاقة',
+          card_transfer: 'إثبات دفع بالبطاقة',
           bank_transfer: 'حوالة بنكية',
           cash: 'نقداً في المكتب',
           manual: 'إيصال يدوي',
@@ -4065,6 +4348,130 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       finishProcessHint: 'يُكمل المرحلة 4 ويُغلق المعالجة بتأكيد الحل النهائي.',
       adminStatusLockedNote: 'حالات المعالجة مقفلة لحين سداد أو اعتماد فاتورة العميل.',
     },
+    guidedFlow: {
+      stageBadge: (step, total) => `المرحلة 0${step} من 0${total}`,
+      timelineAriaLabel: 'مراحل تسجيل العميل وتفعيل مساحة العمل',
+      steps: [
+        { step: 1, id: 'portal', title: 'بوابة العميل', desc: 'تسجيل ودخول آمن' },
+        { step: 2, id: 'new_request', title: 'طلب جديد', desc: 'إدخال تفاصيل الحالة' },
+        { step: 3, id: 'payment', title: 'الدفع', desc: 'اختيار الطريقة والإثبات' },
+        { step: 4, id: 'approval', title: 'اعتماد الدفع', desc: 'قفل لحين التأكيد' },
+        { step: 5, id: 'workspace', title: 'المساحة والمراقبة', desc: 'متابعة حية للحالة' },
+      ],
+      stepStates: {
+        done: 'مكتمل',
+        active: 'المرحلة الحالية',
+        pendingApproval: 'قيد المراجعة',
+        locked: 'مقفل',
+        upcoming: 'التالي',
+      },
+      requestStage: {
+        eyebrow: 'المرحلة 02 · تقديم الطلب',
+        title: 'قدّم طلب الإزالة الجديد',
+        subtitle: 'أدخل رابط المحتوى المخالف واختر باقة الخدمة المناسبة. سينتقل النظام مباشرة إلى خطوة الدفع بعد الإرسال.',
+        isolatedNotice: 'المسار الموجّه مفعّل: أكمل تقديم الطلب واعتماد الدفع قبل فتح أدوات المساحة والمراقبة.',
+        submitCta: 'إرسال الطلب والمتابعة للدفع',
+        submittingCta: 'جارٍ إرسال الطلب...',
+        proofUploadLabel: 'إرفاق لقطة شاشة أو دليل أولي (اختياري)',
+        proofUploadHint: 'PNG أو JPG أو PDF أو MP4 بحد أقصى ٢٥ ميجابايت — يُشفّر فوراً في خزنة الحالة.',
+        proofAttachBtn: 'إرفاق ملف الإثبات',
+        proofPreviewBtn: 'معاينة',
+        proofClearBtn: 'إزالة',
+        proofErrorUnsupported: 'يرجى إرفاق ملف بصيغة PNG أو JPG أو PDF أو MP4 أو WebM أو MOV.',
+        proofErrorSize: 'يتجاوز حجم ملف الإثبات الحد الأقصى ٢٥ ميجابايت.',
+        authTitle: 'تفويض التصرف وإزالة المحتوى (Authority to Act)',
+        authCheckboxLabel: 'أقرّ بأنني الشخص المتضرر أو المفوض القانوني، وأفوض Full Remove بإعداد وتقديم بلاغات الإزالة وحماية الخصوصية أو حقوق النشر نيابةً عني، وأؤكد صحة البيانات أعلاه.',
+        authSignerLabel: 'الاسم القانوني الكامل للتفويض',
+        authSignerPlaceholder: 'اكتب اسمك الكامل كتوقيع للتفويض',
+        authRequiredError: 'يرجى الموافقة على مربع تفويض الإزالة قبل إرسال الطلب.',
+        authBadgeDone: 'تم توقيع تفويض الإزالة',
+      },
+      paymentStage: {
+        eyebrow: 'المرحلة 03 · دفع الفاتورة',
+        title: 'أكمل دفع الفاتورة',
+        subtitle: 'اختر الدفع الكامل أو خطة الدفعة المقدمة/التقسيط، ثم حدد وسيلة الدفع وأرفق مرجع التحويل وصورة أو ملف الإيصال.',
+        invoiceSummaryLabel: 'الفاتورة الصادرة',
+        caseRefLabel: 'مرجع الحالة',
+        servicePlanLabel: 'باقة الخدمة',
+        totalDueLabel: 'إجمالي الفاتورة',
+        payingNowLabel: 'المستحق الآن',
+        remainingAfterLabel: 'المتبقي لاحقاً',
+        planTitle: '١. اختر خطة السداد',
+        planHint: 'ادفع المبلغ كاملاً أو ابدأ تنفيذ الحالة فوراً بدفعة مقدمة أو قسط.',
+        planFull: 'سداد كامل',
+        planFullSub: '١٠٠٪ دفعة واحدة',
+        planDeposit50: 'دفعة مقدمة ٥٠٪',
+        planDeposit50Sub: 'تفعيل الحالة والباقي لاحقاً',
+        planDeposit30: 'دفعة أولية ٣٠٪',
+        planDeposit30Sub: 'أقل دفعة لبدء العمل',
+        planInstallment3: '٣ أقساط شهرية',
+        planInstallment3Sub: 'القسط الأول من ٣ دفعات',
+        planPayLinkLabel: 'رابط دفع من الفريق',
+        selectMethodTitle: '٢. اختر وسيلة الدفع',
+        selectMethodHint: 'اختر قناة الدفع لعرض بيانات التحويل الدقيقة وإدخال مرجع الإثبات.',
+        methods: {
+          zaincash: { label: 'محفظة زين كاش', sub: 'تحويل فوري ومرجع' },
+          qicard: { label: 'كي كارد (QiCard)', sub: 'تحويل محفظة/بطاقة' },
+          fib: { label: 'مصرف FIB', sub: 'تحويل بنكي / QR' },
+          bank_transfer: { label: 'حوالة بنكية', sub: 'IBAN / تحويل مصرفي' },
+          card_transfer: { label: 'تفاصيل بطاقة الدفع', sub: 'اسم الحامل ورمز التفويض' },
+          cash: { label: 'دفع نقدي', sub: 'رقم وصل المكتب' },
+          gammal_tech: { label: 'Gammal Tech', sub: 'بوابة دفع إلكترونية' },
+        },
+        walletDestinationLabel: 'حساب / رقم الاستلام الرسمي',
+        copyWalletBtn: 'نسخ الحساب',
+        copiedWalletBtn: 'تم النسخ',
+        txRefLabel: 'رقم العملية أو مرجع الإيصال',
+        txRefPlaceholder: 'أدخل رقم التحويل أو رمز العملية أو رقم الوصل',
+        cardAuthPlaceholder: 'رمز تفويض البطاقة أو آخر ٤ أرقام (مثال: AUTH-4242)',
+        payerNameLabel: 'اسم المرسل / صاحب الحساب',
+        payerNamePlaceholder: 'الاسم الظاهر في التحويل أو المحفظة أو البطاقة',
+        receiptUploadLabel: 'رفع صورة إيصال الدفع أو PDF (موصى به)',
+        receiptUploadHint: 'PNG أو JPG أو WebP أو PDF بحد أقصى ١٥ ميجابايت — يُحفظ مشفراً لمطابقة أسرع.',
+        receiptSelectBtn: 'إرفاق صورة الإيصال / PDF',
+        receiptPreviewBtn: 'معاينة الإيصال',
+        receiptClearBtn: 'إزالة',
+        receiptErrorType: 'يجب أن يكون الإيصال بصيغة PNG أو JPG أو WebP أو PDF.',
+        receiptErrorSize: 'يتجاوز حجم ملف الإيصال الحد الأقصى ١٥ ميجابايت.',
+        notesLabel: 'تفاصيل إضافية (اختياري)',
+        notesPlaceholder: 'وقت التحويل أو أي ملاحظة تساعد في المطابقة السريعة...',
+        submitProofBtn: 'إرسال تفاصيل الدفع للاعتماد',
+        submittingProofBtn: 'جارٍ إرسال الإثبات...',
+        rejectedTitle: 'تعذر تأكيد إثبات الدفع السابق',
+        rejectedFallback: 'يرجى التحقق من مرجع العملية وإعادة إرسال تفاصيل الدفع.',
+        submittedSuccess: (ref) => `تم إرسال إثبات الدفع (${ref}). مساحة العمل بانتظار اعتماد الإدارة.`,
+        viewStatementBtn: 'عرض / طباعة الفاتورة',
+      },
+      approvalStage: {
+        eyebrow: 'المرحلة 04 · قفل انتظار اعتماد الدفع',
+        lockTitle: 'مساحة العمل مقفلة لحين اعتماد الدفع بالكامل',
+        lockSubtitle: 'تم استلام تفاصيل الدفع بنجاح. تبقى لوحة العمل ومراقبة الحالات مقفلة لحين مراجعة الإدارة المركزية واعتماد الدفعة بشكل كامل.',
+        statusLabel: 'حالة التحقق',
+        statusPending: 'بانتظار اعتماد الإدارة المركزية',
+        autoCheckingNote: 'يتم فحص الحالة تلقائياً كل ٨ ثوانٍ',
+        checkNowBtn: 'فحص حالة الاعتماد الآن',
+        checkingBtn: 'جارٍ الفحص...',
+        receiptSummaryTitle: 'ملخص طلب الدفع المُرسل',
+        invoiceCol: 'الفاتورة',
+        caseCol: 'الحالة',
+        methodCol: 'الوسيلة',
+        refCol: 'المرجع',
+        amountCol: 'المبلغ',
+        submittedAtCol: 'تاريخ الإرسال',
+        receiptFileCol: 'الإيصال المرفق',
+        previewReceiptBtn: 'معاينة الإيصال المشفّر',
+        lockedModulesTitle: 'ما يفتح لك فور اعتماد الدفع',
+        lockedModulesDesc: 'مراقبة الحالة المباشرة، خزنة الأدلة المشفرة، المراسلة الفورية مع الفريق، وتقارير التحقق من الإزالة.',
+        viewStatementBtn: 'عرض / طباعة البيان',
+        contactSupportBtn: 'مراسلة قسم المدفوعات',
+        stillPendingToast: 'الدفع لا يزال قيد مراجعة الإدارة المركزية. يرجى المحاولة بعد قليل.',
+      },
+      unlockedStage: {
+        bannerTitle: 'تم اعتماد الدفع · تم فتح مساحة العمل والمراقبة المباشرة',
+        bannerSubtitle: (approvedCount) =>
+          `لديك ${approvedCount} ${approvedCount === 1 ? 'حالة مفعّلة' : 'حالات مفعّلة'} الآن قيد المعالجة والمتابعة المستمرة حتى الإغلاق النهائي.`,
+      },
+    },
   },
 
   ku: {
@@ -4221,19 +4628,28 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
     login: {
       backHome: 'گەڕانەوە بۆ سەرەکی',
       portalTag: 'پۆرتاڵی تایبەتی بەکارهێنەر',
-      eyebrow: 'چوونەژوورەوە',
+      eyebrow: 'چوونەژوورەوەی پۆرتاڵی کڕیار',
+      signInMode: 'چوونەژوورەوە',
+      registerMode: 'دروستکردنی هەژمار',
       title: 'بەخێربێیتەوە بۆ Full Remove',
+      registerTitle: 'هەژماری تایبەتی کڕیار دروست بکە',
       subtitle:
-        'سەیری کەیسە کراوەکانت بکە، بەڵگەکان بە پارێزراوی باربکە، پسوڵەکان ببینە، و بە کۆدێکی یەکجارەکی قسە لەگەڵ تیمەکە بکە.',
+        'بە ئیمەیڵ و کۆدی یەکجارەکی بچۆرەژوورەوە بۆ بەردەوامبوون لە ڕێڕەوی پاراستن.',
+      registerSubtitle:
+        'بە کۆدی پشتڕاستکردنەوەی ئیمەیڵ هەژماری خۆت تۆمار بکە و پاشان داواکاری لابردن بنێرە.',
+      fullNameLabel: 'ناوی تەواو',
+      fullNamePlaceholder: 'ناوی تەواو یان نووسینگە',
+      phoneLabel: 'تەلەفۆن / واتساپ',
+      phonePlaceholder: '+964 7xx xxx xxxx',
       emailLabel: 'ئیمەیڵەکەت',
       emailPlaceholder: 'you@example.com',
-      sendCode: 'ناردنی کۆدی چوونەژوورەوە',
+      sendCode: 'ناردنی کۆدی پشتڕاستکردنەوە',
       sendingCode: 'دەنێردرێت...',
       codeSentToast: (email) => `کۆدێکی یەکجارەکی بۆ ${email} دروستکرا.`,
       devCodePrefix: 'کۆدی چوونەژوورەوەت:',
       codeLabel: 'کۆدی ٦ ژمارەیی',
-      signInBtn: 'چوونە ناو شوێنکار',
-      signingInBtn: 'دەچێتەژوورەوە...',
+      signInBtn: 'بەردەوامبوون بۆ پۆرتاڵ',
+      signingInBtn: 'دەپشکنرێت...',
       changeEmail: 'گۆڕینی ئیمەیڵ',
       networkErrorStart: 'پەیوەندی بە سێرڤەرەوە نەکرا. تکایە دووبارە هەوڵبدە.',
       networkErrorVerify: 'پشکنینی کۆد سەرکەوتوو نەبوو. دووبارە هەوڵبدە.',
@@ -4888,6 +5304,9 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         notePlaceholder: 'تێبینی کورت...',
         approveBtn: 'پەسەندکردن',
         rejectBtn: 'ڕەتکردنەوە',
+        previewReceiptBtn: 'بینینی پسوڵە',
+        downloadReceiptBtn: 'داگرتنی پسوڵە',
+        noReceiptFile: 'تەنها ژمارەی مامەڵە',
       },
       casesView: {
         searchPlaceholder: 'گەڕان بە ژمارەی کەیس، بەکارهێنەر، پلاتفۆرم...',
@@ -5331,6 +5750,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           fib: 'بانکی عێراقی یەکەم (FIB)',
           gammal_pay: 'Gammal Tech',
           card_gateway: 'کارتی خێرا',
+          card_transfer: 'بەڵگەی پارەدان بە کارت',
           bank_transfer: 'حەواڵەی بانکی',
           cash: 'کاش لە نووسینگە',
           manual: 'پسوڵەی دەستی',
@@ -5508,6 +5928,130 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       finishProcessBtn: 'تەواوکردنی پڕۆسە',
       finishProcessHint: 'قۆناغی ٤ تەواو دەکات و کەیسەکە بە چارەسەرکراو دادەنێت.',
       adminStatusLockedNote: 'دۆخەکانی چارەسەرکردن قفڵن تا پسوڵەی کڕیار دەدرێت یان پەسەند دەکرێت.',
+    },
+    guidedFlow: {
+      stageBadge: (step, total) => `قۆناغی 0${step} لە 0${total}`,
+      timelineAriaLabel: 'ڕێڕەوی قۆناغەکانی کڕیار و چالاککردنی شوێنکار',
+      steps: [
+        { step: 1, id: 'portal', title: 'پۆرتاڵی کڕیار', desc: 'چوونەژوورەوەی پارێزراو' },
+        { step: 2, id: 'new_request', title: 'داواکاری نوێ', desc: 'ناردنی زانیاری کەیس' },
+        { step: 3, id: 'payment', title: 'پارەدان', desc: 'هەڵبژاردنی شێواز و بەڵگە' },
+        { step: 4, id: 'approval', title: 'پەسەندکردنی پارەدان', desc: 'قفڵ تا پەسەندکردن' },
+        { step: 5, id: 'workspace', title: 'شوێنکار و چاودێری', desc: 'بەدواداچوونی ڕاستەوخۆ' },
+      ],
+      stepStates: {
+        done: 'تەواوبوو',
+        active: 'قۆناغی ئێستا',
+        pendingApproval: 'لە پشکنیندایە',
+        locked: 'قفڵکراوە',
+        upcoming: 'داهاتوو',
+      },
+      requestStage: {
+        eyebrow: 'قۆناغی 02 · ناردنی داواکاری',
+        title: 'داواکاری لابردنی نوێ بنێرە',
+        subtitle: 'بەستەری ناوەڕۆکە نایاساییەکە و پاکێجی خزمەتگوزاری هەڵبژێرە. پاش ناردن ڕاستەوخۆ دەچیتە قۆناغی پارەدان.',
+        isolatedNotice: 'ڕێڕەوی قۆناغەکان چالاکە: پێش کرانەوەی شوێنکار و چاودێری، داواکاری و پەسەندکردنی پارەدان تەواو بکە.',
+        submitCta: 'ناردنی داواکاری و چوونە قۆناغی پارەدان',
+        submittingCta: 'داواکاری دەنێردرێت...',
+        proofUploadLabel: 'هاوپێچکردنی وێنە یان بەڵگەی سەرەتایی (ئارەزوومەندانە)',
+        proofUploadHint: 'PNG، JPG، PDF یان MP4 تا ٢٥ مێگابایت — ڕاستەوخۆ بە پارێزراوی هەڵدەگیرێت.',
+        proofAttachBtn: 'هاوپێچکردنی فایلی بەڵگە',
+        proofPreviewBtn: 'پیشاندان',
+        proofClearBtn: 'لابردن',
+        proofErrorUnsupported: 'تکایە فایلی PNG، JPG، PDF، MP4، WebM، یان MOV هاوپێچ بکە.',
+        proofErrorSize: 'قەبارەی فایلی بەڵگە لە سنووری ٢٥ مێگابایت زیاترە.',
+        authTitle: 'ڕێگەپێدانی یاسایی و مۆڵەتی لابردن (Authority to Act)',
+        authCheckboxLabel: 'دڵنیای دەدەم کە کەسی زیانلێکەوتووم یان نوێنەری ڕێگەپێدراوم، و ڕێگە بە Full Remove دەدەم ئاگاداری لابردن (DMCA / پاراستنی تایبەتمەندی) بەناوی من بنێرێت.',
+        authSignerLabel: 'ناوی تەواوی یاسایی بۆ ڕێگەپێدان',
+        authSignerPlaceholder: 'ناوی تەواوت بنووسە وەک واژۆی ڕێگەپێدان',
+        authRequiredError: 'تکایە سەرەتا خانەی ڕەزامەندی مۆڵەتی لابردن پڕبکەرەوە.',
+        authBadgeDone: 'مۆڵەتی لابردن واژۆ کرا',
+      },
+      paymentStage: {
+        eyebrow: 'قۆناغی 03 · ناردنی پارەدان',
+        title: 'پارەدانی پسوڵەکەت تەواو بکە',
+        subtitle: 'پارەدانی تەواو یان پێشەکی/قیست هەڵبژێرە، شێوازەکە دیاری بکە و ژمارەی حەواڵە لەگەڵ وێنەی پسوڵە بنێرە.',
+        invoiceSummaryLabel: 'پسوڵەی دەرچوو',
+        caseRefLabel: 'ژمارەی کەیس',
+        servicePlanLabel: 'پاکێجی خزمەتگوزاری',
+        totalDueLabel: 'کۆی پسوڵە',
+        payingNowLabel: 'ئێستا دەدرێت',
+        remainingAfterLabel: 'ماوە بۆ دواتر',
+        planTitle: '١. هەڵبژاردنی شێوازی بڕی پارەدان',
+        planHint: 'دەتوانیت تەواوی پارە بدەیت یان بە پێشەکی و قیست کەیسەکەت چالاک بکەیت.',
+        planFull: 'پارەدانی تەواو',
+        planFullSub: '١٠٠٪ بە یەک جار',
+        planDeposit50: 'پێشەکی ٥٠٪',
+        planDeposit50Sub: 'چالاککردن و ماوەکە دواتر',
+        planDeposit30: 'پێشەکی سەرەتایی ٣٠٪',
+        planDeposit30Sub: 'کەمترین بڕ بۆ دەستپێکردن',
+        planInstallment3: '٣ قیست',
+        planInstallment3Sub: 'قیستی ١ لە ٣ بەش',
+        planPayLinkLabel: 'بەستەری پارەدانی تیم',
+        selectMethodTitle: '٢. شێوازی پارەدان هەڵبژێرە',
+        selectMethodHint: 'کەناڵێک هەڵبژێرە بۆ بینینی زانیاری و ناردنی بەڵگەی پارەدان.',
+        methods: {
+          zaincash: { label: 'جزدانى ZainCash', sub: 'ناردنی حەواڵە و کۆد' },
+          qicard: { label: 'QiCard', sub: 'گواستنەوەی کارت/جزدان' },
+          fib: { label: 'بانکی FIB', sub: 'گواستنەوەی بانکی / QR' },
+          bank_transfer: { label: 'حەواڵەی بانکی', sub: 'IBAN / گواستنەوەی بانکی' },
+          card_transfer: { label: 'زانیاری کارت', sub: 'ناو و کۆدی پشتڕاستکردنەوە' },
+          cash: { label: 'کاش لە نووسینگە', sub: 'ژمارەی پسوڵەی کاش' },
+          gammal_tech: { label: 'Gammal Tech', sub: 'دەروازەی پارەدانی ئۆنلاین' },
+        },
+        walletDestinationLabel: 'هەژمار / ژمارەی فەرمی وەرگرتن',
+        copyWalletBtn: 'کۆپیکردن',
+        copiedWalletBtn: 'کۆپی کرا',
+        txRefLabel: 'ژمارەی حەواڵە یان پسوڵە',
+        txRefPlaceholder: 'ژمارەی حەواڵە، پسوڵە، یان کۆدی دڵنیاکردنەوە بنووسە',
+        cardAuthPlaceholder: 'کۆدی پشتڕاستکردنەوەی کارت یان ٤ ژمارەی کۆتایی (نموونە: AUTH-4242)',
+        payerNameLabel: 'ناوی نێرەر / خاوەنی هەژمار',
+        payerNamePlaceholder: 'ئەو ناوەی لەسەر جزدان، حەواڵە یان کارتەکەیە',
+        receiptUploadLabel: 'بارکردنی وێنەی پسوڵەی پارەدان یان PDF (پێشنیارکراوە)',
+        receiptUploadHint: 'PNG، JPG، WebP، یان PDF تا ١٥ مێگابایت — بە پارێزراوی هەڵدەگیرێت بۆ پشکنینی خێرا.',
+        receiptSelectBtn: 'هاوپێچکردنی وێنەی پسوڵە / PDF',
+        receiptPreviewBtn: 'پیشاندانی پسوڵە',
+        receiptClearBtn: 'لابردن',
+        receiptErrorType: 'پسوڵە دەبێت PNG، JPG، WebP، یان PDF بێت.',
+        receiptErrorSize: 'قەبارەی فایلی پسوڵە لە ١٥ مێگابایت زیاترە.',
+        notesLabel: 'تێبینی زیاتر (ئارەزوومەندانە)',
+        notesPlaceholder: 'کاتی ناردن یان هەر زانیارییەکی یارمەتیدەر...',
+        submitProofBtn: 'ناردنی بەڵگەی پارەدان بۆ پەسەندکردن',
+        submittingProofBtn: 'بەڵگە دەنێردرێت...',
+        rejectedTitle: 'بەڵگەی پارەدانی پێشوو پشتڕاست نەکرایەوە',
+        rejectedFallback: 'تکایە ژمارەی حەواڵەکەت بپشکنەوە و دووبارە بینێرەرەوە.',
+        submittedSuccess: (ref) => `بەڵگەی پارەدان (${ref}) نێردرا. شوێنکار چاوەڕوانی پەسەندکردنی بەڕێوەبەرە.`,
+        viewStatementBtn: 'بینین / چاپکردنی پسوڵە',
+      },
+      approvalStage: {
+        eyebrow: 'قۆناغی 04 · قفڵی پەسەندکردنی پارەدان',
+        lockTitle: 'شوێنکار قفڵکراوە تا پەسەندکردنی تەواوی پارەدان',
+        lockSubtitle: 'زانیاری پارەدانەکەت وەرگیرا. بۆ دڵنیایی و پاراستن، شوێنکار و چاودێری کەیس بە قفڵکراوی دەمێنێتەوە تا بەڕێوەبەری سەرەکی پارەدانەکە بە تەواوی پەسەند دەکات.',
+        statusLabel: 'دۆخی پشتڕاستکردنەوە',
+        statusPending: 'چاوەڕوانی پەسەندکردنی بەڕێوەبەری سەرەکی',
+        autoCheckingNote: 'دۆخەکە هەموو ٨ چرکەیەک بە خۆکار نوێدەکرێتەوە',
+        checkNowBtn: 'پشکنینی دۆخی پەسەندکردن',
+        checkingBtn: 'دەپشکنرێت...',
+        receiptSummaryTitle: 'دۆسیەی پارەدانی نێردراو',
+        invoiceCol: 'پسوڵە',
+        caseCol: 'کەیس',
+        methodCol: 'شێوازی پارەدان',
+        refCol: 'ژمارەی بەڵگە',
+        amountCol: 'بڕی پارە',
+        submittedAtCol: 'کاتی ناردن',
+        receiptFileCol: 'پسوڵەی هاوپێچ',
+        previewReceiptBtn: 'بینینی پسوڵەی پارێزراو',
+        lockedModulesTitle: 'چی دەکرێتەوە ڕاستەوخۆ دوای پەسەندکردن',
+        lockedModulesDesc: 'چاودێری ڕاستەوخۆی کەیس، خەزێنەی بەڵگە پارێزراوەکان، نامەگۆڕینەوەی ڕاستەوخۆ لەگەڵ تیم و ڕاپۆرتی لابردن.',
+        viewStatementBtn: 'بینین / چاپکردنی پسوڵە',
+        contactSupportBtn: 'پەیوەندی بە بەشی پارەدان',
+        stillPendingToast: 'پارەدان هێشتا لە چاوەڕوانی پەسەندکردنی بەڕێوەبەردایە. تکایە کەمێکی تر دووبارە تاقی بکەرەوە.',
+      },
+      unlockedStage: {
+        bannerTitle: 'پارەدان پەسەندکرا · شوێنکار و چاودێری ڕاستەوخۆ کرایەوە',
+        bannerSubtitle: (approvedCount) =>
+          `${approvedCount} کەیس ئێستا چالاکە بۆ چارەسەری تیم و چاودێری بەردەوام تا تەواوبوون.`,
+      },
     },
   },
 };

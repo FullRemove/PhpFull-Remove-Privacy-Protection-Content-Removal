@@ -685,6 +685,7 @@ function delete_vault_file(string $evidenceId): bool
 
 const MAX_EVIDENCE_UPLOAD_BYTES = 26214400; // 25 MB
 const MAX_KYC_UPLOAD_BYTES = 10485760; // 10 MB
+const MAX_RECEIPT_UPLOAD_BYTES = 15728640; // 15 MB
 
 function sanitize_upload_filename(string $rawName, string $fallback = 'upload.bin'): string
 {
@@ -737,6 +738,32 @@ function validate_evidence_upload(string $fileName, string $mime, int $size): ar
     }
     if ($size < 0 || $size > MAX_EVIDENCE_UPLOAD_BYTES) {
         return ['ok' => false, 'error' => 'Uploaded evidence file exceeds 25 MB maximum limit.'];
+    }
+    return ['ok' => true, 'mime' => $normalizedMime];
+}
+
+function validate_receipt_upload(string $fileName, string $mime, int $size): array
+{
+    $cleanName = strtolower(trim($fileName));
+    $ext = str_contains($cleanName, '.') ? strtolower((string) pathinfo($cleanName, PATHINFO_EXTENSION)) : '';
+    $m = strtolower(trim($mime));
+
+    $normalizedMime = null;
+    if ($m === 'application/pdf' || $ext === 'pdf') {
+        $normalizedMime = 'application/pdf';
+    } elseif ($m === 'image/png' || $ext === 'png') {
+        $normalizedMime = 'image/png';
+    } elseif ($m === 'image/jpeg' || $m === 'image/jpg' || $ext === 'jpg' || $ext === 'jpeg') {
+        $normalizedMime = 'image/jpeg';
+    } elseif ($m === 'image/webp' || $ext === 'webp') {
+        $normalizedMime = 'image/webp';
+    }
+
+    if ($normalizedMime === null) {
+        return ['ok' => false, 'error' => 'Receipt must be a PNG, JPG, WebP image or PDF document.'];
+    }
+    if ($size <= 0 || $size > MAX_RECEIPT_UPLOAD_BYTES) {
+        return ['ok' => false, 'error' => 'Uploaded receipt file must be between 1 byte and 15 MB.'];
     }
     return ['ok' => true, 'mime' => $normalizedMime];
 }

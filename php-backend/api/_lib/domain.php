@@ -439,6 +439,15 @@ function hydrate_cases(array $caseRows, bool $customerSanitized = false): array
         if (!empty($r['service_code'])) $caseObj['service_code'] = $r['service_code'];
         if (!empty($r['assigned_to'])) $caseObj['assigned_to'] = $r['assigned_to'];
         if (!empty($r['last_monitored_at'])) $caseObj['last_monitored_at'] = $r['last_monitored_at'];
+        if (!empty($r['authorization_accepted'])) {
+            $caseObj['authorization_accepted'] = true;
+            if (!empty($r['authorization_accepted_at'])) {
+                $caseObj['authorization_accepted_at'] = $r['authorization_accepted_at'];
+            }
+            if (!empty($r['authorization_signer_name'])) {
+                $caseObj['authorization_signer_name'] = $r['authorization_signer_name'];
+            }
+        }
         if (!empty($r['mirrors_json'])) {
             $decodedMirrors = json_decode((string) $r['mirrors_json'], true);
             if (is_array($decodedMirrors)) {
@@ -589,6 +598,15 @@ function format_payment_row(array $r): array
     ];
     if (!empty($r['payment_type'])) $out['payment_type'] = $r['payment_type'];
     if (!empty($r['payment_link_id'])) $out['payment_link_id'] = $r['payment_link_id'];
+    if (!empty($r['receipt_vault_id'])) {
+        $out['has_encrypted_receipt'] = true;
+        if (!empty($r['receipt_file_name'])) $out['receipt_file_name'] = $r['receipt_file_name'];
+        if (!empty($r['receipt_mime_type'])) $out['receipt_mime_type'] = $r['receipt_mime_type'];
+        if (isset($r['receipt_size_bytes']) && $r['receipt_size_bytes'] !== null) {
+            $out['receipt_size_bytes'] = (int) $r['receipt_size_bytes'];
+        }
+        if (!empty($r['receipt_sha256_preview'])) $out['receipt_sha256_preview'] = $r['receipt_sha256_preview'];
+    }
     if (!empty($r['admin_note'])) $out['admin_note'] = $r['admin_note'];
     if (!empty($r['reviewed_by'])) $out['reviewed_by'] = $r['reviewed_by'];
     if (!empty($r['reviewed_at'])) $out['reviewed_at'] = $r['reviewed_at'];
@@ -1924,6 +1942,30 @@ function ensure_payment_links_schema(PDO $pdo): void
         if (!$pdo->query("SHOW COLUMNS FROM `payments` LIKE 'payment_link_id'")->fetch()) {
             $pdo->exec('ALTER TABLE `payments` ADD COLUMN `payment_link_id` VARCHAR(64) DEFAULT NULL');
         }
+        if (!$pdo->query("SHOW COLUMNS FROM `payments` LIKE 'receipt_vault_id'")->fetch()) {
+            $pdo->exec('ALTER TABLE `payments` ADD COLUMN `receipt_vault_id` VARCHAR(100) DEFAULT NULL');
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM `payments` LIKE 'receipt_file_name'")->fetch()) {
+            $pdo->exec('ALTER TABLE `payments` ADD COLUMN `receipt_file_name` VARCHAR(255) DEFAULT NULL');
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM `payments` LIKE 'receipt_mime_type'")->fetch()) {
+            $pdo->exec('ALTER TABLE `payments` ADD COLUMN `receipt_mime_type` VARCHAR(120) DEFAULT NULL');
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM `payments` LIKE 'receipt_size_bytes'")->fetch()) {
+            $pdo->exec('ALTER TABLE `payments` ADD COLUMN `receipt_size_bytes` BIGINT DEFAULT NULL');
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM `payments` LIKE 'receipt_sha256_preview'")->fetch()) {
+            $pdo->exec('ALTER TABLE `payments` ADD COLUMN `receipt_sha256_preview` VARCHAR(64) DEFAULT NULL');
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM `cases` LIKE 'authorization_accepted'")->fetch()) {
+            $pdo->exec('ALTER TABLE `cases` ADD COLUMN `authorization_accepted` TINYINT(1) NOT NULL DEFAULT 0');
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM `cases` LIKE 'authorization_accepted_at'")->fetch()) {
+            $pdo->exec('ALTER TABLE `cases` ADD COLUMN `authorization_accepted_at` VARCHAR(40) DEFAULT NULL');
+        }
+        if (!$pdo->query("SHOW COLUMNS FROM `cases` LIKE 'authorization_signer_name'")->fetch()) {
+            $pdo->exec('ALTER TABLE `cases` ADD COLUMN `authorization_signer_name` VARCHAR(160) DEFAULT NULL');
+        }
         $defaults = default_clinic_wallets();
         $ins = $pdo->prepare(
             'INSERT IGNORE INTO `clinic_wallets`
@@ -2003,6 +2045,63 @@ function compute_invoice_balance_summary(PDO $pdo, array $invoiceRow): array
         'approvedPaidUsd' => $approved,
         'pendingUsd' => $pending,
         'remainingUsd' => $remaining,
+    ];
+}
+
+function compute_guided_payment_allocation(float $remainingUsd, string $rawPlan, ?array $activePayLink = null): array
+{
+    $remaining = max(0.0, round($remainingUsd, 2));
+    $plan = strtolower(trim($rawPlan ?: 'full'));
+
+    if ($plan === 'pay_link' && is_array($activePayLink) && (float) ($activePayLink['amount_usd'] ?? 0) > 0 && $remaining > 0) {
+        $linkAmt = min($remaining, max(1.0, round((float) $activePayLink['amount_usd'], 2)));
+        $remAfter = max(0.0, round($remaining - $linkAmt, 2));
+        $pt = $remAfter <= 0.01 ? 'full' : ((string) ($activePayLink['payment_type'] ?? 'deposit') ?: 'deposit');
+        if (!in_array($pt, ['full', 'deposit', 'installment'], true)) {
+            $pt = 'deposit';
+        }
+        return [
+            'plan' => 'pay_link',
+            'payment_type' => $pt,
+            'amount_usd' => $linkAmt,
+            'remaining_after_usd' => $remAfter,
+            'payment_link_id' => (string) $activePayLink['id'],
+        ];
+    }
+
+    if (($plan === 'deposit_50' || $plan === 'deposit_30') && $remaining > 1.0) {
+        $pct = $plan === 'deposit_30' ? 30 : 50;
+        $rawAmt = round(($remaining * $pct) / 100.0, 2);
+        $amount = min($remaining, max(1.0, $rawAmt));
+        $remAfter = max(0.0, round($remaining - $amount, 2));
+        return [
+            'plan' => $plan,
+            'payment_type' => $remAfter <= 0.01 ? 'full' : 'deposit',
+            'amount_usd' => $amount,
+            'remaining_after_usd' => $remAfter,
+            'payment_link_id' => null,
+        ];
+    }
+
+    if ($plan === 'installment_3' && $remaining > 1.0) {
+        $rawAmt = round($remaining / 3.0, 2);
+        $amount = min($remaining, max(1.0, $rawAmt));
+        $remAfter = max(0.0, round($remaining - $amount, 2));
+        return [
+            'plan' => 'installment_3',
+            'payment_type' => $remAfter <= 0.01 ? 'full' : 'installment',
+            'amount_usd' => $amount,
+            'remaining_after_usd' => $remAfter,
+            'payment_link_id' => null,
+        ];
+    }
+
+    return [
+        'plan' => 'full',
+        'payment_type' => 'full',
+        'amount_usd' => $remaining,
+        'remaining_after_usd' => 0.0,
+        'payment_link_id' => null,
     ];
 }
 
