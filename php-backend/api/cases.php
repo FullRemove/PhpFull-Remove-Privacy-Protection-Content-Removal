@@ -6,14 +6,35 @@ require_once __DIR__ . '/_lib/domain.php';
 require_method('POST');
 
 $user = require_active_user();
+$pdo = db();
+ensure_payment_links_schema($pdo);
+
+$controls = fetch_system_controls($pdo);
+if (!empty($controls['case_submissions_paused'])) {
+    $pauseMsg = trim((string) ($controls['case_pause_message'] ?? ''));
+    $err = $pauseMsg !== ''
+        ? $pauseMsg
+        : 'New case submissions are temporarily paused by administration. Existing active cases and billing continue normally.';
+    write_audit_log(
+        $user['email'],
+        'case_submission_paused_blocked',
+        'case',
+        'new_case',
+        get_customer_workspace_name($user['email']),
+        ['paused_by_admin' => true],
+        ['actor_role' => (string) ($user['role'] ?? 'customer'), 'category' => 'system_modification', 'severity' => 'info', 'outcome' => 'denied']
+    );
+    json_response([
+        'error' => $err,
+        'code' => 'CASE_SUBMISSIONS_PAUSED',
+    ], 403);
+}
+
 $body = read_json_body();
 $valid = validate_case_input($body);
 if (!$valid['ok']) {
     json_response(['error' => $valid['error']], 400);
 }
-
-$pdo = db();
-ensure_payment_links_schema($pdo);
 
 $requireAuthorization = !empty($body['require_authorization']);
 $authAccepted = !empty($body['authorization_accepted']);
@@ -188,6 +209,22 @@ record_audit(
         'amount_usd' => $pkg['priceUsd'],
     ]
 );
+
+notify_core_admin_new_case([
+    'case_number' => $caseNumber,
+    'title' => $title,
+    'customer_name' => $user['name'] ?: $user['email'],
+    'customer_email' => $user['email'],
+    'platform' => $platform,
+    'complaint_type' => $complaintType,
+    'source_url' => $sourceUrl,
+    'service_name' => $pkg['name'],
+    'invoice_number' => $invNumber,
+    'amount_usd' => $pkg['priceUsd'],
+    'signer_name' => $authAccepted ? ($authSigner !== '' ? $authSigner : ($user['name'] ?: $user['email'])) : '',
+    'has_initial_proof' => $proofFileBytes !== null,
+    'submitted_at' => $now,
+]);
 
 $safeNewCase = fetch_case_by_id($caseId, true);
 $invStmt = $pdo->prepare('SELECT * FROM invoices WHERE id = ? LIMIT 1');

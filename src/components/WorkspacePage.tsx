@@ -76,7 +76,13 @@ import {
   type WorkspaceCaseAlert,
 } from '../lib/caseLogic';
 import { triggerBlobDownload, triggerCertificatePrint } from '../lib/downloadFile';
-import { computeInvoiceBalanceSummary } from '../lib/paymentLinks';
+import {
+  computeInvoiceBalanceSummary,
+  DEFAULT_SYSTEM_CONTROLS,
+  isPaymentMethodEnabledForCustomers,
+  normalizeSystemControls,
+  type SystemControlsConfig,
+} from '../lib/paymentLinks';
 import { BrandLogoMark } from './BrandLogoMark';
 import { CaseActivityLog } from './CaseActivityLog';
 import { CaseJourneyIndicator } from './CaseJourneyIndicator';
@@ -185,6 +191,7 @@ interface WorkspacePayload {
     status: string;
     created_at: string;
   }[];
+  system_controls?: SystemControlsConfig;
 }
 
 function statusTextTone(status: string): string {
@@ -298,6 +305,27 @@ export function WorkspacePage({
     [data]
   );
 
+  const resolvedControls = useMemo(
+    () => normalizeSystemControls(data?.system_controls || DEFAULT_SYSTEM_CONTROLS),
+    [data?.system_controls]
+  );
+  const caseSubmissionsPaused = resolvedControls.case_submissions_paused;
+  const gammalEnabledByControls = isPaymentMethodEnabledForCustomers(
+    resolvedControls,
+    'gammal_tech'
+  );
+  const cardTransferEnabled = isPaymentMethodEnabledForCustomers(
+    resolvedControls,
+    'card_transfer'
+  );
+  const availableManualMethods = useMemo(
+    () =>
+      (['zaincash', 'qicard', 'fib', 'bank_transfer', 'cash'] as const).filter((m) =>
+        isPaymentMethodEnabledForCustomers(resolvedControls, m)
+      ),
+    [resolvedControls]
+  );
+
   useEffect(() => {
     const onShortcut = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -328,7 +356,19 @@ export function WorkspacePage({
   const [pkgCaseId, setPkgCaseId] = useState('');
   const [pkgCode, setPkgCode] = useState(SERVICE_PACKAGES[0].code);
   const [payInvoiceId, setPayInvoiceId] = useState('');
-  const [payMethod, setPayMethod] = useState<'bank_transfer' | 'cash' | 'manual'>('bank_transfer');
+  const [payMethod, setPayMethod] = useState<
+    'zaincash' | 'qicard' | 'fib' | 'bank_transfer' | 'cash' | 'manual'
+  >('bank_transfer');
+  useEffect(() => {
+    if (
+      availableManualMethods.length > 0 &&
+      !availableManualMethods.includes(
+        payMethod as 'zaincash' | 'qicard' | 'fib' | 'bank_transfer' | 'cash'
+      )
+    ) {
+      setPayMethod(availableManualMethods[0]);
+    }
+  }, [availableManualMethods, payMethod]);
   const [payRef, setPayRef] = useState('');
   const [cardHolder, setCardHolder] = useState('');
   const [cardLast4, setCardLast4] = useState('');
@@ -716,6 +756,15 @@ export function WorkspacePage({
   const handleCreateCase = async (e: FormEvent) => {
     e.preventDefault();
     setBanner(null);
+    if (caseSubmissionsPaused) {
+      setBanner({
+        kind: 'error',
+        text:
+          resolvedControls.case_pause_message ||
+          t.paymentsModule.systemControls.clientPausedDefaultBody,
+      });
+      return;
+    }
     const chosenPackage = resolveServicePackageForCase(newServiceCode, newType);
     const res = await authFetch('/api/cases.php', {
       method: 'POST',
@@ -1340,6 +1389,7 @@ export function WorkspacePage({
           cases={data.cases}
           invoices={data.invoices}
           payments={data.payments}
+          systemControls={resolvedControls}
           resolution={stageResolution}
           banner={banner}
           onDismissBanner={() => setBanner(null)}
@@ -2337,6 +2387,26 @@ export function WorkspacePage({
                         </p>
                       </div>
 
+                      {caseSubmissionsPaused && (
+                        <div
+                          data-testid="workspace-intake-paused-banner"
+                          role="alert"
+                          className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-1 text-amber-950"
+                        >
+                          <div className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                            {t.paymentsModule.systemControls.clientPausedBadge}
+                          </div>
+                          <div className="text-xs font-bold">
+                            {t.paymentsModule.systemControls.clientPausedTitle}
+                          </div>
+                          <p className="text-xs leading-relaxed text-amber-900">
+                            {resolvedControls.case_pause_message ||
+                              t.paymentsModule.systemControls.clientPausedDefaultBody}
+                          </p>
+                        </div>
+                      )}
+
+                      <fieldset disabled={caseSubmissionsPaused} className="space-y-5 disabled:opacity-55">
                       <div className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] p-3.5 space-y-2.5">
                         <div>
                           <div className="text-xs font-semibold text-[#081121]">
@@ -2478,11 +2548,14 @@ export function WorkspacePage({
                         />
                       </div>
 
+                      </fieldset>
+
                       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                         <button
                           type="submit"
+                          disabled={caseSubmissionsPaused}
                           data-testid="submit-new-case-btn"
-                          className="rounded-xl bg-[#081121] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
+                          className="rounded-xl bg-[#081121] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] disabled:opacity-55 disabled:cursor-not-allowed transition cursor-pointer"
                         >
                           {t.workspace.submitForm.submitBtn}
                         </button>
@@ -2745,6 +2818,7 @@ export function WorkspacePage({
                     <PayLinksPanel
                       mode="customer"
                       lang={lang}
+                      externalSystemControls={resolvedControls}
                       selectedInvoiceId={payInvoiceId}
                       onLinkActivity={() => {
                         setBillingRefreshSeq((s) => s + 1);
@@ -2841,122 +2915,155 @@ export function WorkspacePage({
                       selectedInvoiceId={payInvoiceId}
                       onSelectInvoice={setPayInvoiceId}
                       lang={lang}
+                      enabled={gammalEnabledByControls}
                       onError={(text) => setBanner({ kind: 'error', text })}
                     />
 
+                    {!gammalEnabledByControls &&
+                      !cardTransferEnabled &&
+                      availableManualMethods.length === 0 && (
+                        <div
+                          data-testid="workspace-no-methods-banner"
+                          role="alert"
+                          className="rounded-2xl border border-amber-300 bg-amber-50 p-5 space-y-1 text-amber-950"
+                        >
+                          <div className="text-xs font-bold">
+                            {t.paymentsModule.systemControls.clientNoMethodsTitle}
+                          </div>
+                          <p className="text-xs leading-relaxed text-amber-900">
+                            {t.paymentsModule.systemControls.clientNoMethodsBody}
+                          </p>
+                        </div>
+                      )}
+
                     <div className="grid gap-6 lg:grid-cols-2">
                       {/* Instant Card / Digital Gateway Settlement */}
-                      <form
-                        onSubmit={handleInstantCheckout}
-                        className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4"
-                      >
-                        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                          <h2 className="font-display text-sm font-bold text-[#081121]">
-                            {t.workspace.billingTab.cardTitle}
-                          </h2>
-                          <span className="text-[11px] font-semibold text-emerald-700">
-                            {t.workspace.billingTab.autoVerified}
-                          </span>
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <select
-                            aria-label={t.workspace.billingTab.selectUnpaidInvoice}
-                            value={payInvoiceId}
-                            onChange={(e) => setPayInvoiceId(e.target.value)}
-                            className="sm:col-span-2 rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
-                          >
-                            <option value="">{t.workspace.billingTab.selectUnpaidInvoice}</option>
-                            {data.invoices.map((inv) => (
-                              <option key={inv.id} value={inv.id}>
-                                {inv.invoice_number} ({formatCurrencyUsd(inv.amount_usd)}) ·{' '}
-                                {translateStatus(inv.status, lang)}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            required
-                            value={cardHolder}
-                            onChange={(e) => setCardHolder(e.target.value)}
-                            placeholder={t.workspace.billingTab.cardHolderPlaceholder}
-                            className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
-                          />
-                          <input
-                            type="text"
-                            required
-                            dir="ltr"
-                            maxLength={4}
-                            value={cardLast4}
-                            onChange={(e) =>
-                              setCardLast4(e.target.value.replace(/\D/g, '').slice(0, 4))
-                            }
-                            placeholder={t.workspace.billingTab.cardLast4Placeholder}
-                            className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 font-mono text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white text-start transition"
-                          />
-                        </div>
-                        <button
-                          type="submit"
-                          disabled={cardBusy}
-                          className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 transition cursor-pointer"
+                      {cardTransferEnabled && (
+                        <form
+                          data-testid="workspace-instant-card-form"
+                          onSubmit={handleInstantCheckout}
+                          className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4"
                         >
-                          {cardBusy ? t.workspace.billingTab.payingBtn : t.workspace.billingTab.payNowBtn}
-                        </button>
-                      </form>
+                          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                            <h2 className="font-display text-sm font-bold text-[#081121]">
+                              {t.workspace.billingTab.cardTitle}
+                            </h2>
+                            <span className="text-[11px] font-semibold text-emerald-700">
+                              {t.workspace.billingTab.autoVerified}
+                            </span>
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <select
+                              aria-label={t.workspace.billingTab.selectUnpaidInvoice}
+                              value={payInvoiceId}
+                              onChange={(e) => setPayInvoiceId(e.target.value)}
+                              className="sm:col-span-2 rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
+                            >
+                              <option value="">{t.workspace.billingTab.selectUnpaidInvoice}</option>
+                              {data.invoices.map((inv) => (
+                                <option key={inv.id} value={inv.id}>
+                                  {inv.invoice_number} ({formatCurrencyUsd(inv.amount_usd)}) ·{' '}
+                                  {translateStatus(inv.status, lang)}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              required
+                              value={cardHolder}
+                              onChange={(e) => setCardHolder(e.target.value)}
+                              placeholder={t.workspace.billingTab.cardHolderPlaceholder}
+                              className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                            />
+                            <input
+                              type="text"
+                              required
+                              dir="ltr"
+                              maxLength={4}
+                              value={cardLast4}
+                              onChange={(e) =>
+                                setCardLast4(e.target.value.replace(/\D/g, '').slice(0, 4))
+                              }
+                              placeholder={t.workspace.billingTab.cardLast4Placeholder}
+                              className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 font-mono text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white text-start transition"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={cardBusy}
+                            className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 transition cursor-pointer"
+                          >
+                            {cardBusy ? t.workspace.billingTab.payingBtn : t.workspace.billingTab.payNowBtn}
+                          </button>
+                        </form>
+                      )}
 
                       {/* Manual Bank Wire / Office Cash Receipt Proof */}
-                      <form
-                        onSubmit={handleSubmitPayment}
-                        className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4"
-                      >
-                        <div className="border-b border-slate-100 pb-3">
-                          <h2 className="font-display text-sm font-bold text-[#081121]">
-                            {t.workspace.billingTab.manualTitle}
-                          </h2>
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <select
-                            aria-label={t.workspace.billingTab.selectInvoice}
-                            value={payInvoiceId}
-                            onChange={(e) => setPayInvoiceId(e.target.value)}
-                            className="sm:col-span-2 rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
-                          >
-                            <option value="">{t.workspace.billingTab.selectInvoice}</option>
-                            {data.invoices.map((inv) => (
-                              <option key={inv.id} value={inv.id}>
-                                {inv.invoice_number} ({formatCurrencyUsd(inv.amount_usd)}) ·{' '}
-                                {translateStatus(inv.status, lang)}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={payMethod}
-                            onChange={(e) =>
-                              setPayMethod(e.target.value as 'bank_transfer' | 'cash' | 'manual')
-                            }
-                            className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
-                          >
-                            <option value="bank_transfer">
-                              {t.workspace.billingTab.methods.bank_transfer}
-                            </option>
-                            <option value="cash">{t.workspace.billingTab.methods.cash}</option>
-                            <option value="manual">{t.workspace.billingTab.methods.manual}</option>
-                          </select>
-                          <input
-                            type="text"
-                            required
-                            value={payRef}
-                            onChange={(e) => setPayRef(e.target.value)}
-                            placeholder={t.workspace.billingTab.receiptCodePlaceholder}
-                            className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
-                          />
-                        </div>
-                        <button
-                          type="submit"
-                          className="w-full rounded-xl bg-[#081121] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
+                      {availableManualMethods.length > 0 && (
+                        <form
+                          data-testid="workspace-manual-payment-form"
+                          onSubmit={handleSubmitPayment}
+                          className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4"
                         >
-                          {t.workspace.billingTab.submitProofBtn}
-                        </button>
-                      </form>
+                          <div className="border-b border-slate-100 pb-3">
+                            <h2 className="font-display text-sm font-bold text-[#081121]">
+                              {t.workspace.billingTab.manualTitle}
+                            </h2>
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <select
+                              aria-label={t.workspace.billingTab.selectInvoice}
+                              value={payInvoiceId}
+                              onChange={(e) => setPayInvoiceId(e.target.value)}
+                              className="sm:col-span-2 rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
+                            >
+                              <option value="">{t.workspace.billingTab.selectInvoice}</option>
+                              {data.invoices.map((inv) => (
+                                <option key={inv.id} value={inv.id}>
+                                  {inv.invoice_number} ({formatCurrencyUsd(inv.amount_usd)}) ·{' '}
+                                  {translateStatus(inv.status, lang)}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              data-testid="workspace-manual-method-select"
+                              value={payMethod}
+                              onChange={(e) =>
+                                setPayMethod(
+                                  e.target.value as
+                                    | 'zaincash'
+                                    | 'qicard'
+                                    | 'fib'
+                                    | 'bank_transfer'
+                                    | 'cash'
+                                    | 'manual'
+                                )
+                              }
+                              className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
+                            >
+                              {availableManualMethods.map((m) => (
+                                <option key={m} value={m}>
+                                  {t.paymentsModule.paymentHistory.methodLabels[m] || m}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              required
+                              value={payRef}
+                              onChange={(e) => setPayRef(e.target.value)}
+                              placeholder={t.workspace.billingTab.receiptCodePlaceholder}
+                              className="rounded-xl border border-slate-200/80 bg-[#F7F9FC] px-3.5 py-2.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            className="w-full rounded-xl bg-[#081121] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0B4EA2] transition cursor-pointer"
+                          >
+                            {t.workspace.billingTab.submitProofBtn}
+                          </button>
+                        </form>
+                      )}
                     </div>
 
                     {/* Full Authenticated Payment & Transaction History */}

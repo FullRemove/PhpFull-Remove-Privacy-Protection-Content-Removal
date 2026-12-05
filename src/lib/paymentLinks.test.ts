@@ -6,9 +6,14 @@ import {
   calculatePaymentLinkAmount,
   canCreatePaymentLinks,
   canManageClinicWallets,
+  canManageSystemControls,
   computeInvoiceBalanceSummary,
+  DEFAULT_SYSTEM_CONTROLS,
   evaluatePayLinkSettlement,
   filterAndSortPaymentHistory,
+  filterVisibleCustomerPaymentMethods,
+  isPaymentMethodEnabledForCustomers,
+  normalizeSystemControls,
   normalizeWhatsAppPhone,
   sanitizeWalletConfigInput,
   validateWalletAddress,
@@ -292,3 +297,87 @@ test('filterAndSortPaymentHistory computes totals and filters by method, status,
   assert.equal(sortedAll.items[0].id, 'p2');
   assert.equal(sortedAll.items[1].id, 'p1');
 });
+
+test('canManageSystemControls enforces core admin access strictly', () => {
+  assert.equal(canManageSystemControls('owner', 'analyst'), true);
+  assert.equal(canManageSystemControls('admin', 'support_agent'), true);
+  assert.equal(canManageSystemControls('analyst', 'operations_admin'), true);
+  assert.equal(canManageSystemControls('analyst', 'billing_admin'), false);
+  assert.equal(canManageSystemControls('viewer', 'operations_admin'), true);
+  assert.equal(canManageSystemControls('customer', 'operations_admin'), false);
+  assert.equal(canManageSystemControls('', ''), false);
+});
+
+test('normalizeSystemControls merges individual payment toggles and sanitizes pause message', () => {
+  const step1 = normalizeSystemControls({
+    payment_methods: { zaincash: true, qicard: false, fib: true, gammal_tech: false },
+    case_submissions_paused: true,
+    case_pause_message: '  <script>Temporary</script> maintenance pause\nuntil tomorrow.  ',
+  });
+  assert.equal(step1.payment_methods.zaincash, true);
+  assert.equal(step1.payment_methods.qicard, false);
+  assert.equal(step1.payment_methods.fib, true);
+  assert.equal(step1.payment_methods.gammal_tech, false);
+  assert.equal(step1.payment_methods.bank_transfer, true);
+  assert.equal(step1.case_submissions_paused, true);
+  assert.equal(step1.case_pause_message.includes('<script>'), false);
+
+  // Toggling a single field later preserves existing flags
+  const step2 = normalizeSystemControls(
+    { qicard_enabled: 1, case_submissions_paused: 'false' },
+    step1
+  );
+  assert.equal(step2.payment_methods.qicard, true);
+  assert.equal(step2.payment_methods.gammal_tech, false);
+  assert.equal(step2.case_submissions_paused, false);
+  assert.equal(step2.case_pause_message, step1.case_pause_message);
+});
+
+test('filterVisibleCustomerPaymentMethods hides deactivated core payment methods', () => {
+  const controls = normalizeSystemControls(
+    {
+      payment_methods: {
+        zaincash: true,
+        qicard: false,
+        fib: false,
+        gammal_tech: true,
+        bank_transfer: true,
+        card_transfer: false,
+        cash: false,
+      },
+    },
+    DEFAULT_SYSTEM_CONTROLS
+  );
+  const catalog = [
+    { id: 'zaincash' },
+    { id: 'qicard' },
+    { id: 'fib' },
+    { id: 'gammal_tech' },
+    { id: 'bank_transfer' },
+    { id: 'card_transfer' },
+    { id: 'cash' },
+  ];
+
+  // When Gammal Tech gateway is configured and enabled:
+  const visibleWithGammal = filterVisibleCustomerPaymentMethods(catalog, controls, {
+    gammalConfigured: true,
+  });
+  assert.deepEqual(
+    visibleWithGammal.map((m) => m.id),
+    ['zaincash', 'gammal_tech', 'bank_transfer']
+  );
+
+  // When Gammal Tech gateway is not configured on host yet, customer shouldn't see gammal_tech even if toggle is on:
+  const visibleNoGammal = filterVisibleCustomerPaymentMethods(catalog, controls, {
+    gammalConfigured: false,
+  });
+  assert.deepEqual(
+    visibleNoGammal.map((m) => m.id),
+    ['zaincash', 'bank_transfer']
+  );
+
+  assert.equal(isPaymentMethodEnabledForCustomers(controls, 'qicard'), false);
+  assert.equal(isPaymentMethodEnabledForCustomers(controls, 'card_gateway'), false);
+  assert.equal(isPaymentMethodEnabledForCustomers(controls, 'zaincash'), true);
+});
+

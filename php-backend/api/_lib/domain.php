@@ -1988,9 +1988,187 @@ function ensure_payment_links_schema(PDO $pdo): void
             'UPDATE `clinic_wallets` SET `fib_wallet` = ?, `fib_label` = ? WHERE `id` = "default" AND (`fib_wallet` = "" OR `fib_wallet` IS NULL) AND `updated_by` = "system"'
         );
         $backfill->execute([$defaults['fib_wallet'], $defaults['fib_label']]);
+
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS `system_controls` (
+                `id` VARCHAR(32) NOT NULL,
+                `zaincash_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+                `qicard_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+                `fib_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+                `gammal_tech_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+                `bank_transfer_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+                `card_transfer_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+                `cash_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+                `case_submissions_paused` TINYINT(1) NOT NULL DEFAULT 0,
+                `case_pause_message` VARCHAR(400) NOT NULL DEFAULT "",
+                `updated_by` VARCHAR(191) NOT NULL DEFAULT "system",
+                `updated_at` VARCHAR(40) NOT NULL,
+                PRIMARY KEY (`id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        $insCtrl = $pdo->prepare(
+            'INSERT IGNORE INTO `system_controls`
+             (`id`, `zaincash_enabled`, `qicard_enabled`, `fib_enabled`, `gammal_tech_enabled`, `bank_transfer_enabled`, `card_transfer_enabled`, `cash_enabled`, `case_submissions_paused`, `case_pause_message`, `updated_by`, `updated_at`)
+             VALUES ("default", 1, 1, 1, 1, 1, 1, 1, 0, "", "system", ?)'
+        );
+        $insCtrl->execute([iso_now()]);
     } catch (Throwable) {
         // Safe no-op if schema already imported and runtime DB user lacks DDL privilege
     }
+}
+
+function default_system_controls(): array
+{
+    return [
+        'payment_methods' => [
+            'zaincash' => true,
+            'qicard' => true,
+            'fib' => true,
+            'gammal_tech' => true,
+            'bank_transfer' => true,
+            'card_transfer' => true,
+            'cash' => true,
+        ],
+        'case_submissions_paused' => false,
+        'case_pause_message' => '',
+        'updated_by' => 'system',
+        'updated_at' => '2026-01-01T00:00:00.000Z',
+    ];
+}
+
+function can_manage_system_controls(string $accountRole, string $platformRole = ''): bool
+{
+    $cleanAcc = strtolower(trim($accountRole));
+    if ($cleanAcc === '' || $cleanAcc === 'customer') {
+        return false;
+    }
+    if (in_array($cleanAcc, ['owner', 'admin'], true)) {
+        return true;
+    }
+    return strtolower(trim($platformRole)) === 'operations_admin';
+}
+
+function coerce_control_bool(mixed $raw, bool $fallback): bool
+{
+    if (is_bool($raw)) {
+        return $raw;
+    }
+    if (is_int($raw) || is_float($raw)) {
+        return ((int) $raw) !== 0;
+    }
+    if (is_string($raw)) {
+        $clean = strtolower(trim($raw));
+        if (in_array($clean, ['true', '1', 'yes', 'on'], true)) {
+            return true;
+        }
+        if (in_array($clean, ['false', '0', 'no', 'off'], true)) {
+            return false;
+        }
+    }
+    return $fallback;
+}
+
+function normalize_system_controls_input(array $input, ?array $existing = null): array
+{
+    $base = $existing ?? default_system_controls();
+    $baseMethods = is_array($base['payment_methods'] ?? null) ? $base['payment_methods'] : default_system_controls()['payment_methods'];
+    $srcMethods = is_array($input['payment_methods'] ?? null) ? $input['payment_methods'] : $input;
+
+    $keys = [
+        'zaincash' => 'zaincash_enabled',
+        'qicard' => 'qicard_enabled',
+        'fib' => 'fib_enabled',
+        'gammal_tech' => 'gammal_tech_enabled',
+        'bank_transfer' => 'bank_transfer_enabled',
+        'card_transfer' => 'card_transfer_enabled',
+        'cash' => 'cash_enabled',
+    ];
+
+    $methods = [];
+    foreach ($keys as $key => $col) {
+        $rawVal = $srcMethods[$key] ?? $input[$col] ?? null;
+        $methods[$key] = $rawVal !== null
+            ? coerce_control_bool($rawVal, (bool) ($baseMethods[$key] ?? true))
+            : (bool) ($baseMethods[$key] ?? true);
+    }
+
+    $paused = array_key_exists('case_submissions_paused', $input)
+        ? coerce_control_bool($input['case_submissions_paused'], (bool) ($base['case_submissions_paused'] ?? false))
+        : (bool) ($base['case_submissions_paused'] ?? false);
+
+    $pauseMessage = array_key_exists('case_pause_message', $input)
+        ? strip_safe_text($input['case_pause_message'], 400)
+        : (string) ($base['case_pause_message'] ?? '');
+
+    return [
+        'payment_methods' => $methods,
+        'case_submissions_paused' => $paused,
+        'case_pause_message' => $pauseMessage,
+        'updated_by' => (string) ($base['updated_by'] ?? 'system'),
+        'updated_at' => (string) ($base['updated_at'] ?? iso_now()),
+    ];
+}
+
+function fetch_system_controls(PDO $pdo): array
+{
+    ensure_payment_links_schema($pdo);
+    $defaults = default_system_controls();
+    try {
+        $row = $pdo->query('SELECT * FROM `system_controls` WHERE `id` = "default" LIMIT 1')->fetch();
+        if (is_array($row)) {
+            return [
+                'payment_methods' => [
+                    'zaincash' => coerce_control_bool($row['zaincash_enabled'] ?? 1, true),
+                    'qicard' => coerce_control_bool($row['qicard_enabled'] ?? 1, true),
+                    'fib' => coerce_control_bool($row['fib_enabled'] ?? 1, true),
+                    'gammal_tech' => coerce_control_bool($row['gammal_tech_enabled'] ?? 1, true),
+                    'bank_transfer' => coerce_control_bool($row['bank_transfer_enabled'] ?? 1, true),
+                    'card_transfer' => coerce_control_bool($row['card_transfer_enabled'] ?? 1, true),
+                    'cash' => coerce_control_bool($row['cash_enabled'] ?? 1, true),
+                ],
+                'case_submissions_paused' => coerce_control_bool($row['case_submissions_paused'] ?? 0, false),
+                'case_pause_message' => strip_safe_text($row['case_pause_message'] ?? '', 400),
+                'updated_by' => (string) ($row['updated_by'] ?? 'system'),
+                'updated_at' => (string) ($row['updated_at'] ?? iso_now()),
+            ];
+        }
+    } catch (Throwable) {
+        // Fallback below
+    }
+    return $defaults;
+}
+
+function get_public_system_controls(PDO $pdo): array
+{
+    $full = fetch_system_controls($pdo);
+    return [
+        'payment_methods' => $full['payment_methods'],
+        'case_submissions_paused' => $full['case_submissions_paused'],
+        'case_pause_message' => $full['case_pause_message'],
+    ];
+}
+
+function is_payment_method_enabled(array $controls, string $method): bool
+{
+    $methods = is_array($controls['payment_methods'] ?? null)
+        ? $controls['payment_methods']
+        : default_system_controls()['payment_methods'];
+    $key = strtolower(trim($method));
+    if ($key === 'card_gateway') {
+        return !empty($methods['card_transfer']);
+    }
+    if ($key === 'manual') {
+        foreach (['zaincash', 'qicard', 'fib', 'bank_transfer', 'card_transfer', 'cash'] as $k) {
+            if (!empty($methods[$k])) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (array_key_exists($key, $methods)) {
+        return !empty($methods[$key]);
+    }
+    return true;
 }
 
 function fetch_clinic_wallets(PDO $pdo): array
@@ -2319,5 +2497,431 @@ function record_case_payment_unlock_activity(PDO $pdo, string $caseId, string $m
     $upd = $pdo->prepare('UPDATE cases SET updated_at = ? WHERE id = ?');
     $upd->execute([$now, $caseId]);
 }
+
+function normalize_public_app_base_url(?string $candidate = null): string
+{
+    $raw = trim((string) ($candidate ?? ''));
+    if ($raw === '' || preg_match('/[\r\n\0\s]/', $raw)) {
+        return 'https://fremove.com';
+    }
+    $parts = @parse_url($raw);
+    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+        return 'https://fremove.com';
+    }
+    $scheme = strtolower((string) $parts['scheme']);
+    if ($scheme !== 'http' && $scheme !== 'https') {
+        return 'https://fremove.com';
+    }
+    $host = strtolower((string) $parts['host']);
+    if ($host === '' || !preg_match('/^[a-z0-9.-]+$/i', $host)) {
+        return 'https://fremove.com';
+    }
+    $port = isset($parts['port']) ? ':' . (int) $parts['port'] : '';
+    return "{$scheme}://{$host}{$port}";
+}
+
+function detect_public_app_base_url(): string
+{
+    $configured = sanitize_config_str(cfg('APP_URL', ''));
+    if ($configured !== '') {
+        return normalize_public_app_base_url($configured);
+    }
+    $origin = trim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''));
+    if ($origin !== '') {
+        return normalize_public_app_base_url($origin);
+    }
+    $hostHeader = str_replace(["\r", "\n", "\0"], '', trim((string) ($_SERVER['HTTP_HOST'] ?? '')));
+    if ($hostHeader !== '' && preg_match('/^[a-z0-9.-]+(?::\d{1,5})?$/i', $hostHeader)) {
+        $fwdProto = strtolower(trim((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
+        $isHttps = $fwdProto === 'https'
+            || (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off');
+        $scheme = $isHttps ? 'https' : 'http';
+        return normalize_public_app_base_url("{$scheme}://{$hostHeader}");
+    }
+    return 'https://fremove.com';
+}
+
+function resolve_core_admin_alert_recipients(): array
+{
+    $candidates = [
+        'fullremove2026@gmail.com',
+        'contact@fremove.com',
+    ];
+    $configuredRaw = trim((string) cfg('ALERT_STAFF_EMAILS', ''));
+    if ($configuredRaw !== '') {
+        foreach (explode(',', $configuredRaw) as $em) {
+            $clean = strtolower(str_replace(["\r", "\n", "\0"], '', trim($em)));
+            if ($clean !== '') {
+                $candidates[] = $clean;
+            }
+        }
+    }
+    $unique = [];
+    foreach ($candidates as $email) {
+        $clean = strtolower(str_replace(["\r", "\n", "\0"], '', trim((string) $email)));
+        if ($clean !== '' && validate_email_addr($clean) && !in_array($clean, $unique, true)) {
+            $unique[] = $clean;
+        }
+    }
+    return $unique;
+}
+
+function dispatch_transactional_email(array $recipients, string $subject, string $htmlBody): void
+{
+    if (!is_smtp_configured()) {
+        return;
+    }
+    $cleanSubject = str_replace(["\r", "\n", "\0"], ' ', trim($subject));
+    $seen = [];
+    foreach ($recipients as $recipient) {
+        $cleanRecipient = strtolower(str_replace(["\r", "\n", "\0"], '', trim((string) $recipient)));
+        if ($cleanRecipient === '' || isset($seen[$cleanRecipient]) || !validate_email_addr($cleanRecipient)) {
+            continue;
+        }
+        $seen[$cleanRecipient] = true;
+        try {
+            send_smtp_email_if_configured($cleanRecipient, $cleanSubject, $htmlBody);
+        } catch (Throwable $mailErr) {
+            error_log('[Full Remove Transactional Mail] Failed sending to ' . $cleanRecipient . ': ' . $mailErr->getMessage());
+        }
+    }
+}
+
+function render_full_remove_branded_email_html(array $opts): string
+{
+    $esc = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+    $safeUrl = static function (string $url) use ($esc): string {
+        $trimmed = str_replace(["\r", "\n", "\0"], '', trim($url));
+        return preg_match('/^https?:\/\//i', $trimmed) ? $esc($trimmed) : 'https://fremove.com';
+    };
+
+    $accentHex = (string) ($opts['accentHex'] ?? '#0B4EA2');
+    $rowsHtml = '';
+    foreach (($opts['rows'] ?? []) as $row) {
+        $val = trim((string) ($row['value'] ?? ''));
+        if ($val === '') {
+            continue;
+        }
+        $rowsHtml .= '<tr>'
+            . '<td style="padding:7px 10px 7px 0;font-size:12px;font-weight:700;color:#64748B;vertical-align:top;white-space:nowrap;">' . $esc((string) ($row['label'] ?? '')) . '</td>'
+            . '<td style="padding:7px 0;font-size:13px;color:#0F172A;word-break:break-word;">' . $esc($val) . '</td>'
+            . '</tr>';
+    }
+
+    $highlightHtml = '';
+    if (!empty($opts['highlightBox']) && is_array($opts['highlightBox'])) {
+        $box = $opts['highlightBox'];
+        $highlightHtml = '<div style="margin:16px 0;padding:14px 16px;background:' . $esc((string) ($box['bgHex'] ?? '#EFF6FF'))
+            . ';border:1px solid ' . $esc((string) ($box['borderHex'] ?? '#BFDBFE')) . ';border-radius:10px;">'
+            . '<div style="font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:' . $esc((string) ($box['titleColorHex'] ?? '#1D4ED8')) . ';margin-bottom:5px;">'
+            . $esc((string) ($box['title'] ?? '')) . '</div>'
+            . '<div style="font-size:13px;line-height:1.55;color:#1E293B;white-space:pre-line;">'
+            . $esc((string) ($box['body'] ?? '')) . '</div></div>';
+    }
+
+    $secondaryHtml = '';
+    if (!empty($opts['secondaryCta']) && is_array($opts['secondaryCta'])) {
+        $secondaryHtml = '<a href="' . $safeUrl((string) ($opts['secondaryCta']['url'] ?? '')) . '" style="display:inline-block;margin-left:10px;padding:11px 18px;border-radius:10px;border:1px solid #CBD5E1;background:#FFFFFF;color:#081121;font-size:13px;font-weight:700;text-decoration:none;">'
+            . $esc((string) ($opts['secondaryCta']['label'] ?? '')) . '</a>';
+    }
+
+    return '<div style="font-family:\'Segoe UI\',Arial,sans-serif;max-width:600px;margin:0 auto;background:#F7F9FC;padding:20px;">'
+        . '<div style="background:#FFFFFF;border:1px solid #DCE7F2;border-radius:16px;overflow:hidden;">'
+        . '<div style="background:#081121;padding:18px 24px;color:#FFFFFF;">'
+        . '<div style="font-size:11px;font-weight:700;letter-spacing:0.12em;color:#38BDF8;text-transform:uppercase;">FULL REMOVE · PRIVACY &amp; CONTENT REMOVAL</div>'
+        . '</div>'
+        . '<div style="padding:24px;">'
+        . '<span style="display:inline-block;padding:4px 10px;border-radius:6px;background:#F1F5F9;border:1px solid #E2E8F0;font-size:11px;font-weight:700;letter-spacing:0.04em;color:' . $esc($accentHex) . ';text-transform:uppercase;">' . $esc((string) ($opts['badgeText'] ?? '')) . '</span>'
+        . '<h2 style="margin:12px 0 8px;font-size:21px;line-height:1.3;color:#081121;">' . $esc((string) ($opts['headline'] ?? '')) . '</h2>'
+        . '<p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">' . $esc((string) ($opts['introText'] ?? '')) . '</p>'
+        . '<div style="padding:14px 16px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;margin-bottom:16px;">'
+        . '<table style="width:100%;border-collapse:collapse;">' . $rowsHtml . '</table>'
+        . '</div>'
+        . $highlightHtml
+        . '<div style="margin-top:20px;">'
+        . '<a href="' . $safeUrl((string) ($opts['ctaUrl'] ?? '')) . '" style="display:inline-block;padding:12px 20px;border-radius:10px;background:' . $esc($accentHex) . ';color:#FFFFFF;font-size:13px;font-weight:700;text-decoration:none;">' . $esc((string) ($opts['ctaLabel'] ?? '')) . '</a>'
+        . $secondaryHtml
+        . '</div>'
+        . '<p style="margin:22px 0 0;padding-top:16px;border-top:1px solid #E2E8F0;font-size:12px;line-height:1.5;color:#64748B;">' . $esc((string) ($opts['footerNote'] ?? '')) . '</p>'
+        . '</div></div></div>';
+}
+
+function notify_core_admin_new_case(array $input): void
+{
+    $baseUrl = detect_public_app_base_url();
+    $opsUrl = $baseUrl . '/platform-ops';
+    $caseNumber = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($input['case_number'] ?? 'CASE')));
+    $platform = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($input['platform'] ?? 'Platform')));
+    $title = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($input['title'] ?? 'New removal request')));
+    $customerName = trim((string) ($input['customer_name'] ?? ''));
+    $customerEmail = trim((string) ($input['customer_email'] ?? ''));
+    $customerLabel = ($customerName !== '' && $customerName !== $customerEmail)
+        ? "{$customerName} ({$customerEmail})"
+        : $customerEmail;
+    $amountLabel = '$' . number_format((float) ($input['amount_usd'] ?? 0), 2) . ' USD';
+    $invNum = (string) ($input['invoice_number'] ?? '');
+    $serviceName = (string) ($input['service_name'] ?? '');
+    $authLabel = !empty($input['signer_name']) ? 'Signed by ' . (string) $input['signer_name'] : 'Recorded on file';
+    $proofLabel = !empty($input['has_initial_proof'])
+        ? 'Attached & AES-256-GCM encrypted in Vault'
+        : 'None attached at intake';
+
+    $subject = "[Full Remove Admin Alert] New case {$caseNumber} submitted ({$platform})";
+    $html = render_full_remove_branded_email_html([
+        'accentHex' => '#0B4EA2',
+        'badgeText' => 'Admin Alert · New Case Submitted',
+        'headline' => "New intake case {$caseNumber} ready for ops tracking",
+        'introText' => "A client submitted a new takedown case ({$caseNumber}) and received invoice {$invNum} for {$amountLabel}.",
+        'rows' => [
+            ['label' => 'Case Number', 'value' => "{$caseNumber} — {$title}"],
+            ['label' => 'Client', 'value' => $customerLabel],
+            ['label' => 'Platform / Category', 'value' => "{$platform} · " . (string) ($input['complaint_type'] ?? 'privacy')],
+            ['label' => 'Target URL', 'value' => (string) ($input['source_url'] ?? '')],
+            ['label' => 'Package & Invoice', 'value' => "{$serviceName} ({$invNum} · {$amountLabel})"],
+            ['label' => 'Authority to Act', 'value' => $authLabel],
+            ['label' => 'Initial Proof', 'value' => $proofLabel],
+            ['label' => 'Submitted (UTC)', 'value' => (string) ($input['submitted_at'] ?? iso_now())],
+        ],
+        'ctaLabel' => 'Open Central Admin (/platform-ops)',
+        'ctaUrl' => $opsUrl,
+        'footerNote' => "Direct admin link: {$opsUrl} — Case processing remains locked until payment proof is approved.",
+    ]);
+
+    dispatch_transactional_email(resolve_core_admin_alert_recipients(), $subject, $html);
+}
+
+function notify_core_admin_pending_payment(array $input): void
+{
+    $baseUrl = detect_public_app_base_url();
+    $opsUrl = $baseUrl . '/platform-ops';
+    $invNum = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($input['invoice_number'] ?? 'INV')));
+    $caseNum = trim((string) ($input['case_number'] ?? ''));
+    $amountLabel = '$' . number_format((float) ($input['amount_usd'] ?? 0), 2) . ' USD';
+    $methodLabel = strtoupper(str_replace(["\r", "\n", "\0"], ' ', trim((string) ($input['method'] ?? 'manual'))));
+    $typeLabel = strtoupper(str_replace(["\r", "\n", "\0"], ' ', trim((string) ($input['payment_type'] ?? 'full'))));
+    $customerName = trim((string) ($input['customer_name'] ?? ''));
+    $customerEmail = trim((string) ($input['customer_email'] ?? ''));
+    $customerLabel = ($customerName !== '' && $customerName !== $customerEmail)
+        ? "{$customerName} ({$customerEmail})"
+        : $customerEmail;
+    $receiptLabel = !empty($input['has_encrypted_receipt'])
+        ? 'Encrypted receipt attached (' . ((string) ($input['receipt_file_name'] ?? 'receipt')) . ') — preview in Central Admin'
+        : 'Reference-only submission (no receipt file uploaded)';
+
+    $subject = "[Full Remove Billing Alert] Payment proof pending review · {$invNum} ({$amountLabel})";
+    $adminNote = trim((string) ($input['admin_note'] ?? ''));
+    $html = render_full_remove_branded_email_html([
+        'accentHex' => '#B45309',
+        'badgeText' => 'Billing Alert · Pending Review',
+        'headline' => "Payment proof awaiting approval ({$amountLabel})",
+        'introText' => "A client payment submission for {$invNum} has entered pending review and requires verification before the client workspace unlocks.",
+        'rows' => [
+            ['label' => 'Payment ID', 'value' => (string) ($input['payment_id'] ?? '')],
+            ['label' => 'Invoice / Case', 'value' => $caseNum !== '' ? "{$invNum} · {$caseNum}" : $invNum],
+            ['label' => 'Client', 'value' => $customerLabel],
+            ['label' => 'Method & Plan', 'value' => "{$methodLabel} · {$typeLabel}"],
+            ['label' => 'Amount Due', 'value' => $amountLabel],
+            ['label' => 'Reference', 'value' => (string) ($input['reference'] ?? '')],
+            ['label' => 'Receipt File', 'value' => $receiptLabel],
+            ['label' => 'Submitted (UTC)', 'value' => (string) ($input['submitted_at'] ?? iso_now())],
+        ],
+        'highlightBox' => $adminNote !== '' ? [
+            'bgHex' => '#FFFBEB',
+            'borderHex' => '#FDE68A',
+            'titleColorHex' => '#92400E',
+            'title' => 'Submission Notes',
+            'body' => $adminNote,
+        ] : null,
+        'ctaLabel' => 'Review Receipt in Central Admin',
+        'ctaUrl' => $opsUrl,
+        'footerNote' => "Direct link to review & approve or reject: {$opsUrl}",
+    ]);
+
+    dispatch_transactional_email(resolve_core_admin_alert_recipients(), $subject, $html);
+}
+
+function notify_client_payment_decision(string $recipientEmail, array $input): void
+{
+    $baseUrl = detect_public_app_base_url();
+    $workspaceUrl = $baseUrl . '/workspace';
+    $stage3Url = $baseUrl . '/workspace?stage=payment';
+    $decision = ($input['decision'] ?? '') === 'approved' ? 'approved' : 'rejected';
+    $invNum = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($input['invoice_number'] ?? 'INV')));
+    $caseNum = trim((string) ($input['case_number'] ?? ''));
+    $reference = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($input['reference'] ?? 'N/A')));
+    $methodLabel = strtoupper(str_replace(["\r", "\n", "\0"], ' ', trim((string) ($input['method'] ?? 'manual'))));
+    $payType = trim((string) ($input['payment_type'] ?? ''));
+    $amountLabel = '$' . number_format((float) ($input['amount_usd'] ?? 0), 2) . ' USD';
+    $adminNote = trim((string) ($input['admin_note'] ?? ''));
+
+    if ($decision === 'approved') {
+        $remaining = max(0.0, (float) ($input['remaining_balance_usd'] ?? 0));
+        $balanceLabel = $remaining > 0.01
+            ? '$' . number_format($remaining, 2) . ' USD remaining on your payment plan'
+            : '$0.00 USD — Paid in full';
+        $subject = "[Full Remove] Payment Approved · Your workspace is unlocked ({$invNum})";
+        $html = render_full_remove_branded_email_html([
+            'accentHex' => '#047857',
+            'badgeText' => 'Payment Approved · Workspace Unlocked',
+            'headline' => 'Your workspace is unlocked—track your case live',
+            'introText' => "We have verified your {$methodLabel} payment ({$reference}) for invoice {$invNum}. Your removal specialists can now begin case execution, and you have full access to your live tracking workspace.",
+            'rows' => [
+                ['label' => 'Invoice / Case', 'value' => $caseNum !== '' ? "{$invNum} · {$caseNum}" : $invNum],
+                ['label' => 'Approved Amount', 'value' => $amountLabel],
+                ['label' => 'Payment Method', 'value' => $payType !== '' ? "{$methodLabel} ({$payType})" : $methodLabel],
+                ['label' => 'Reference', 'value' => $reference],
+                ['label' => 'Balance Status', 'value' => $balanceLabel],
+            ],
+            'highlightBox' => $adminNote !== '' ? [
+                'bgHex' => '#ECFDF5',
+                'borderHex' => '#A7F3D0',
+                'titleColorHex' => '#065F46',
+                'title' => 'Billing Desk Note',
+                'body' => $adminNote,
+            ] : null,
+            'ctaLabel' => 'Open Live Workspace',
+            'ctaUrl' => $workspaceUrl,
+            'footerNote' => "Sign in anytime at {$workspaceUrl} to upload additional evidence, message your removal analyst, and monitor live status updates.",
+        ]);
+        dispatch_transactional_email([$recipientEmail], $subject, $html);
+        return;
+    }
+
+    $reason = $adminNote !== ''
+        ? $adminNote
+        : 'The payment reference or transfer receipt could not be matched against our settlement ledger. Please double-check your reference and upload a clear receipt screenshot or PDF.';
+    $subject = "[Full Remove] Payment Proof Rejected · Action required for {$invNum}";
+    $html = render_full_remove_branded_email_html([
+        'accentHex' => '#B91C1C',
+        'badgeText' => 'Payment Rejected · Action Required',
+        'headline' => 'Payment verification requires resubmission',
+        'introText' => "Your recent {$methodLabel} payment submission ({$reference}) for invoice {$invNum} could not be approved. Please review the reason below and submit updated payment details in Stage 3.",
+        'rows' => [
+            ['label' => 'Invoice / Case', 'value' => $caseNum !== '' ? "{$invNum} · {$caseNum}" : $invNum],
+            ['label' => 'Submitted Amount', 'value' => $amountLabel],
+            ['label' => 'Method', 'value' => $methodLabel],
+            ['label' => 'Reference', 'value' => $reference],
+        ],
+        'highlightBox' => [
+            'bgHex' => '#FEF2F2',
+            'borderHex' => '#FECACA',
+            'titleColorHex' => '#991B1B',
+            'title' => 'Reason from Billing Review',
+            'body' => $reason,
+        ],
+        'ctaLabel' => 'Return to Stage 3 & Resubmit Payment',
+        'ctaUrl' => $stage3Url,
+        'footerNote' => "Open {$stage3Url} to upload a clearer receipt or choose another payment method.",
+    ]);
+    dispatch_transactional_email([$recipientEmail], $subject, $html);
+}
+
+function notify_client_staff_reply(array $caseRow, string $senderEmail, string $message): void
+{
+    $recipient = (string) ($caseRow['customer_email'] ?? '');
+    if ($recipient === '') {
+        return;
+    }
+    $baseUrl = detect_public_app_base_url();
+    $workspaceUrl = $baseUrl . '/workspace';
+    $caseNumber = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($caseRow['case_number'] ?? 'CASE')));
+    $title = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($caseRow['title'] ?? 'Active case')));
+    $platform = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($caseRow['platform'] ?? 'Platform')));
+    $subject = "[Full Remove] New team message on case {$caseNumber}";
+
+    $html = render_full_remove_branded_email_html([
+        'accentHex' => '#0E7490',
+        'badgeText' => 'Team Update · Case Message',
+        'headline' => "Your removal team replied on {$caseNumber}",
+        'introText' => 'A specialist on your case sent a new message in your private Full Remove workspace.',
+        'rows' => [
+            ['label' => 'Case', 'value' => "{$caseNumber} — {$title}"],
+            ['label' => 'Platform', 'value' => $platform],
+            ['label' => 'From', 'value' => $senderEmail],
+            ['label' => 'Sent (UTC)', 'value' => iso_now()],
+        ],
+        'highlightBox' => [
+            'bgHex' => '#EFF6FF',
+            'borderHex' => '#BFDBFE',
+            'titleColorHex' => '#1D4ED8',
+            'title' => 'Message from Specialist',
+            'body' => $message,
+        ],
+        'ctaLabel' => 'Reply in Case Workspace',
+        'ctaUrl' => $workspaceUrl,
+        'footerNote' => "Respond securely inside your encrypted case thread at {$workspaceUrl}.",
+    ]);
+
+    dispatch_transactional_email([$recipient], $subject, $html);
+}
+
+function notify_client_case_resolution_or_certificate(
+    array $caseRow,
+    string $eventKind = 'case_resolved',
+    string $diagnosticNote = ''
+): void {
+    $recipient = (string) ($caseRow['customer_email'] ?? '');
+    if ($recipient === '') {
+        return;
+    }
+    $baseUrl = detect_public_app_base_url();
+    $workspaceUrl = $baseUrl . '/workspace';
+    $caseNumber = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($caseRow['case_number'] ?? 'CASE')));
+    $title = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($caseRow['title'] ?? 'Takedown case')));
+    $platform = str_replace(["\r", "\n", "\0"], ' ', trim((string) ($caseRow['platform'] ?? 'Platform')));
+    $sealCode = compute_verification_seal_code($caseNumber);
+    $verifyUrl = $baseUrl . '/verify?code=' . urlencode($sealCode);
+    $statusLabel = str_replace('_', ' ', (string) ($caseRow['status'] ?? 'resolved'));
+
+    $badgeText = 'Removal Confirmed';
+    $subject = "[Full Remove] Content Removed on {$caseNumber} · {$platform}";
+    $headline = "Content confirmed removed for {$caseNumber}";
+    $introText = "Our takedown verification recorded confirmed removal of the reported content on {$platform}. Your verification seal is active for public and legal verification.";
+
+    if ($eventKind === 'case_resolved') {
+        $badgeText = 'Case Resolved · Certificate Ready';
+        $subject = "[Full Remove] Case {$caseNumber} Resolved · Final Removal Certificate Ready";
+        $headline = "Case {$caseNumber} is resolved—your Final Removal Certificate is ready";
+        $introText = "Processing on case {$caseNumber} is complete. Your official Final Removal Certificate and verification seal ({$sealCode}) are ready in your workspace.";
+    } elseif ($eventKind === 'certificate_issued') {
+        $badgeText = 'Official Final Removal Certificate';
+        $subject = "[Full Remove] Final Removal Certificate Issued · {$caseNumber} ({$sealCode})";
+        $headline = "Official Final Removal Certificate issued for {$caseNumber}";
+        $introText = "Your removal specialist issued your official Final Removal Certificate for {$platform}. Use the verification link below to validate authenticity or download your PDF dossier in the workspace.";
+    }
+
+    $cleanNote = trim($diagnosticNote);
+    $html = render_full_remove_branded_email_html([
+        'accentHex' => '#047857',
+        'badgeText' => $badgeText,
+        'headline' => $headline,
+        'introText' => $introText,
+        'rows' => [
+            ['label' => 'Case Number', 'value' => "{$caseNumber} — {$title}"],
+            ['label' => 'Platform', 'value' => $platform],
+            ['label' => 'Reported URL', 'value' => (string) ($caseRow['source_url'] ?? '')],
+            ['label' => 'Case Status', 'value' => $statusLabel],
+            ['label' => 'Verification Seal', 'value' => $sealCode],
+            ['label' => 'Updated (UTC)', 'value' => iso_now()],
+        ],
+        'highlightBox' => $cleanNote !== '' ? [
+            'bgHex' => '#ECFDF5',
+            'borderHex' => '#A7F3D0',
+            'titleColorHex' => '#065F46',
+            'title' => 'Verification & Resolution Summary',
+            'body' => $cleanNote,
+        ] : null,
+        'ctaLabel' => 'Verify Final Removal Certificate',
+        'ctaUrl' => $verifyUrl,
+        'secondaryCta' => [
+            'label' => 'Download Certificate in Workspace',
+            'url' => $workspaceUrl,
+        ],
+        'footerNote' => "Public verification link: {$verifyUrl} · Workspace: {$workspaceUrl}",
+    ]);
+
+    dispatch_transactional_email([$recipient], $subject, $html);
+}
+
 
 

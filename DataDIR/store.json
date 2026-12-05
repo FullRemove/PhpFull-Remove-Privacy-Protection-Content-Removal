@@ -8,6 +8,13 @@
       "access_status": "active",
       "role": "owner",
       "created_at": "2026-12-02T19:20:57.092Z"
+    },
+    "karwankareemsuli@gmail.com": {
+      "email": "karwankareemsuli@gmail.com",
+      "name": "karwankareemsuli",
+      "phone": "",
+      "role": "customer",
+      "created_at": "2026-12-05T15:04:00.860Z"
     }
   },
   "sessions": {},
@@ -39,8 +46,85 @@
       "created_at": "2026-12-02T19:20:57.092Z"
     }
   ],
-  "auditLog": [],
-  "visitorSessions": [],
+  "auditLog": [
+    {
+      "id": "aud-1832e5b9",
+      "actor": "karwankareemsuli@gmail.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "customer",
+      "organization_name": "karwankareemsuli",
+      "details": {
+        "method": "otp"
+      },
+      "created_at": "2026-12-05T15:04:00.861Z"
+    },
+    {
+      "id": "aud-0453f28c",
+      "actor": "karwankareemsuli@gmail.com",
+      "action": "otp_delivery_fallback",
+      "severity": "warning",
+      "outcome": "success",
+      "entity_type": "auth",
+      "entity_id": "karwankareemsuli@gmail.com",
+      "organization_name": "karwankareemsuli@gmail.com",
+      "details": {
+        "delivery": "preview",
+        "fallback_used": true,
+        "smtp_error_code": "EAUTH"
+      },
+      "created_at": "2026-12-05T15:03:59.427Z"
+    },
+    {
+      "id": "aud-52746f2d",
+      "actor": "fullremove2026@gmail.com",
+      "action": "user_authenticated",
+      "entity_type": "auth",
+      "entity_id": "owner",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "method": "otp"
+      },
+      "created_at": "2026-12-05T15:03:23.795Z"
+    },
+    {
+      "id": "aud-7c6f606b",
+      "actor": "fullremove2026@gmail.com",
+      "action": "otp_delivery_fallback",
+      "severity": "warning",
+      "outcome": "success",
+      "entity_type": "auth",
+      "entity_id": "fullremove2026@gmail.com",
+      "organization_name": "Full Remove Operations",
+      "details": {
+        "delivery": "preview",
+        "fallback_used": true,
+        "smtp_error_code": "EAUTH"
+      },
+      "created_at": "2026-12-05T15:03:14.460Z"
+    }
+  ],
+  "visitorSessions": [
+    {
+      "id": "vis-d2c33c10",
+      "visitor_key": "v-buoftk20",
+      "session_key": "s-rdvsesgg",
+      "ip_address": "151.236.170.218",
+      "country_code": "IQ",
+      "region": "",
+      "city": "",
+      "device_type": "desktop",
+      "browser": "Chrome",
+      "operating_system": "Windows",
+      "referrer_domain": "ais-dev-jpqevaije2bn5c23fafib2-161014789401.europe-west3.run.app",
+      "landing_page": "/",
+      "last_page": "/",
+      "page_views": 5,
+      "inquiry_submitted": false,
+      "started_at": "2026-12-05T15:03:00.317Z",
+      "last_seen_at": "2026-12-05T15:15:13.227Z"
+    }
+  ],
   "clinicWallets": {
     "zaincash_wallet": "+964 780 110 2233",
     "zaincash_label": "Full Remove Billing Desk (ZainCash)",
@@ -53,5 +137,20 @@
     "updated_by": "fullremove2026@gmail.com",
     "updated_at": "2026-12-01T11:33:40.233Z"
   },
-  "paymentLinks": []
+  "paymentLinks": [],
+  "systemControls": {
+    "payment_methods": {
+      "zaincash": true,
+      "qicard": true,
+      "fib": true,
+      "gammal_tech": true,
+      "bank_transfer": true,
+      "card_transfer": true,
+      "cash": true
+    },
+    "case_submissions_paused": false,
+    "case_pause_message": "",
+    "updated_by": "system",
+    "updated_at": "2026-12-02T19:20:57.092Z"
+  }
 }

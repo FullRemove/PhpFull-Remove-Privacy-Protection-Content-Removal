@@ -23,6 +23,7 @@ import {
   Menu,
   RefreshCw,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   UserCheck,
@@ -66,7 +67,12 @@ import {
 } from '../lib/caseLogic';
 import { triggerBlobDownload } from '../lib/downloadFile';
 import { buildGammalDashboardSetupValues } from '../lib/gammalPay';
-import { type ClinicWalletConfig } from '../lib/paymentLinks';
+import {
+  DEFAULT_SYSTEM_CONTROLS,
+  normalizeSystemControls,
+  type ClinicWalletConfig,
+  type SystemControlsConfig,
+} from '../lib/paymentLinks';
 import { BrandLogoMark } from './BrandLogoMark';
 import { CaseWorkflowPipeline } from './CaseWorkflowPipeline';
 import { ClinicWalletSettingsCard } from './ClinicWalletSettingsCard';
@@ -74,6 +80,7 @@ import type { StagedEvidencePreviewFile } from './FilePreviewModal';
 import { PayLinksPanel } from './PayLinksPanel';
 import { PortalLanguageSwitcher } from './PortalLanguageSwitcher';
 import { QuickJumpModal } from './QuickJumpModal';
+import { SystemControlsCard } from './SystemControlsCard';
 
 const RealTimeActivityLog = lazy(() =>
   import('./RealTimeActivityLog').then((m) => ({ default: m.RealTimeActivityLog }))
@@ -276,6 +283,8 @@ export function PlatformOpsPage({
   const [gammalDetailsOpen, setGammalDetailsOpen] = useState(false);
   const [clinicWallets, setClinicWallets] = useState<ClinicWalletConfig | null>(null);
   const [canManageWallets, setCanManageWallets] = useState(false);
+  const [systemControls, setSystemControls] = useState<SystemControlsConfig>(DEFAULT_SYSTEM_CONTROLS);
+  const [canManageSystemControlsFlag, setCanManageSystemControlsFlag] = useState(false);
   const [paySearch, setPaySearch] = useState('');
   const [payStatusFilter, setPayStatusFilter] = useState('all');
   const [payMethodFilter, setPayMethodFilter] = useState('all');
@@ -398,6 +407,13 @@ export function PlatformOpsPage({
         const json = await res.json();
         setActor(json.actor || '');
         setCurrentRole(json.current_role || 'operations_admin');
+
+        if (json.system_controls) {
+          setSystemControls(normalizeSystemControls(json.system_controls));
+        }
+        if (typeof json.can_manage_system_controls === 'boolean') {
+          setCanManageSystemControlsFlag(json.can_manage_system_controls);
+        }
 
         if (targetView === 'overview') {
           setOverview(json.overview);
@@ -1071,6 +1087,16 @@ export function PlatformOpsPage({
                     ))}
                   </div>
 
+                  <SystemControlsCard
+                    lang={lang}
+                    controls={systemControls}
+                    canManage={canManageSystemControlsFlag}
+                    gammalConfigured={gammalGatewayInfo?.configured}
+                    mode="full"
+                    onUpdated={(next) => setSystemControls(next)}
+                    onNotify={(kind, text) => setBanner({ kind, text })}
+                  />
+
                   <div className="grid gap-6 lg:grid-cols-12">
                     {/* Customer Broadcast Notice */}
                     <form
@@ -1358,6 +1384,17 @@ export function PlatformOpsPage({
                     </div>
                   </div>
 
+                  {/* Core Admin Payment Method Controls */}
+                  <SystemControlsCard
+                    lang={lang}
+                    controls={systemControls}
+                    canManage={canManageSystemControlsFlag}
+                    gammalConfigured={gammalGatewayInfo?.configured}
+                    mode="payments"
+                    onUpdated={(next) => setSystemControls(next)}
+                    onNotify={(kind, text) => setBanner({ kind, text })}
+                  />
+
                   {/* Admin-Only ZainCash, QiCard & FIB Wallet Management */}
                   <ClinicWalletSettingsCard
                     lang={lang}
@@ -1372,6 +1409,7 @@ export function PlatformOpsPage({
                     mode="staff"
                     lang={lang}
                     externalWallets={clinicWallets}
+                    externalSystemControls={systemControls}
                     onLinkActivity={() => void fetchView('payments')}
                     onNotify={(kind, text) => setBanner({ kind, text })}
                   />
@@ -1723,6 +1761,14 @@ export function PlatformOpsPage({
               {/* 4. CASES */}
               {view === 'cases' && (
                 <div className="space-y-4">
+                  <SystemControlsCard
+                    lang={lang}
+                    controls={systemControls}
+                    canManage={canManageSystemControlsFlag}
+                    mode="intake"
+                    onUpdated={(next) => setSystemControls(next)}
+                    onNotify={(kind, text) => setBanner({ kind, text })}
+                  />
                   <div className="flex flex-wrap items-center gap-2">
                     {(
                       [
@@ -2645,23 +2691,33 @@ export function PlatformOpsPage({
           aria-modal="true"
         >
           <div className="max-h-[90vh] w-full max-w-[920px] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl shadow-[#081121]/20 space-y-5">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200/90 pb-4">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-mono font-bold text-[#0B4EA2]" dir="ltr">
-                    {caseModalData.case.case_number}
-                  </span>
-                  <span className="text-slate-300">·</span>
-                  <span className="text-slate-600">{caseModalData.case.organization_name}</span>
+            <div className="space-y-3 border-b border-slate-200/90 pb-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-mono font-bold text-[#0B4EA2]" dir="ltr">
+                      {caseModalData.case.case_number}
+                    </span>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-slate-600">{caseModalData.case.organization_name}</span>
+                  </div>
+                  <h2 className="mt-1 font-display text-lg font-bold text-[#081121]">
+                    {caseModalData.case.title}
+                  </h2>
+                  <div className="mt-1 font-mono text-[11px] text-slate-500 break-all" dir="ltr">
+                    {caseModalData.case.source_url}
+                  </div>
                 </div>
-                <h2 className="mt-1 font-display text-lg font-bold text-[#081121]">
-                  {caseModalData.case.title}
-                </h2>
-                <div className="mt-1 font-mono text-[11px] text-slate-500 break-all" dir="ltr">
-                  {caseModalData.case.source_url}
-                </div>
+                <button
+                  type="button"
+                  aria-label={t.common.close}
+                  onClick={() => setCaseModalData(null)}
+                  className="shrink-0 rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-[#F7F9FC] hover:text-[#081121] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
                 {can('write_cases') && (
                   <button
                     type="button"
@@ -2698,6 +2754,39 @@ export function PlatformOpsPage({
                   <FileText className="h-3.5 w-3.5" />
                   <span>{t.enhancements.certificate.downloadBtn}</span>
                 </button>
+                {can('write_cases') && (() => {
+                  const hdrWf =
+                    caseModalData.workflow ||
+                    evaluateCaseWorkflowPipeline(
+                      caseModalData.case,
+                      caseModalData.invoices || [],
+                      caseModalData.payments || []
+                    );
+                  return (
+                    <button
+                      type="button"
+                      disabled={!hdrWf.paymentCleared}
+                      title={!hdrWf.paymentCleared ? t.workflowPipeline.adminStatusLockedNote : undefined}
+                      data-testid="admin-issue-cert-btn"
+                      onClick={async () => {
+                        await postOperation(
+                          {
+                            action: 'case_issue_certificate',
+                            id: caseModalData.case.id,
+                            message: caseReply.trim(),
+                          },
+                          t.enhancements.certificate.issueEmailSent(caseModalData.case.case_number)
+                        );
+                        setCaseReply('');
+                        await openCaseModal(caseModalData.case.id);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>{t.enhancements.certificate.issueEmailBtn}</span>
+                    </button>
+                  );
+                })()}
                 {can('write_cases') && (
                   <button
                     type="button"
@@ -2708,14 +2797,6 @@ export function PlatformOpsPage({
                     <span>{t.staff.caseModal.draftNoticeBtn}</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  aria-label={t.common.close}
-                  onClick={() => setCaseModalData(null)}
-                  className="rounded-lg border border-slate-200/90 p-1.5 text-slate-500 hover:bg-[#F7F9FC] hover:text-[#081121] cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
               </div>
             </div>
 

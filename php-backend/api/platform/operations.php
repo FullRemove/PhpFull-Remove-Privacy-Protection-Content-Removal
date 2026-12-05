@@ -41,11 +41,13 @@ $actionPermMap = [
     'payment_review' => 'write_payments',
     'payment_whatsapp_status' => 'write_payments',
     'wallet_update' => 'write_payments',
+    'system_controls_update' => 'write_payments',
     'case_note' => 'write_cases',
     'case_reply' => 'write_cases',
     'case_status' => 'write_cases',
     'case_assign' => 'write_cases',
     'case_toggle_monitor' => 'write_cases',
+    'case_issue_certificate' => 'write_cases',
     'case_submission' => 'write_cases',
     'case_verification' => 'write_cases',
     'check_url' => 'write_cases',
@@ -117,6 +119,9 @@ if ($method === 'GET') {
         }));
         $inquiriesNew = count(array_filter($inquiries, static fn($i) => empty($i['status']) || $i['status'] === 'new'));
 
+        $gammalPidRaw = preg_replace('/^#+\s*/', '', trim((string) cfg('GAMMAL_PROJECT_ID', '')));
+        $gammalConfigured = trim((string) ($gammalPidRaw ?? '')) !== '';
+
         json_response([
             'current_role' => $currentRole,
             'actor' => $actor,
@@ -130,6 +135,9 @@ if ($method === 'GET') {
                 'inquiries_new' => $inquiriesNew,
             ],
             'security_posture' => compute_security_posture(),
+            'system_controls' => fetch_system_controls($pdo),
+            'can_manage_system_controls' => can_manage_system_controls((string) ($user['role'] ?? 'customer'), $currentRole),
+            'gammal_configured' => $gammalConfigured,
             'inquiries' => $inquiries,
             'events' => array_map('format_audit_row', $auditRows),
         ]);
@@ -225,11 +233,17 @@ if ($method === 'GET') {
                 'created_at' => $p['submitted_at'],
             ];
         }
+        $gammalPidRaw = preg_replace('/^#+\s*/', '', trim((string) cfg('GAMMAL_PROJECT_ID', '')));
+        $gammalConfigured = trim((string) ($gammalPidRaw ?? '')) !== '';
+
         json_response([
             'current_role' => $currentRole,
             'account_role' => $user['role'],
             'can_manage_wallets' => can_manage_clinic_wallets((string) ($user['role'] ?? 'customer')),
+            'can_manage_system_controls' => can_manage_system_controls((string) ($user['role'] ?? 'customer'), $currentRole),
             'wallets' => fetch_clinic_wallets($pdo),
+            'system_controls' => fetch_system_controls($pdo),
+            'gammal_configured' => $gammalConfigured,
             'actor' => $actor,
             'sections' => $sections,
             'payments' => $payments,
@@ -315,7 +329,14 @@ if ($method === 'GET') {
             $c['last_activity_at'] = $c['updated_at'];
             $cases[] = $c;
         }
-        json_response(['current_role' => $currentRole, 'actor' => $actor, 'sections' => $sections, 'cases' => $cases]);
+        json_response([
+            'current_role' => $currentRole,
+            'actor' => $actor,
+            'sections' => $sections,
+            'system_controls' => fetch_system_controls($pdo),
+            'can_manage_system_controls' => can_manage_system_controls((string) ($user['role'] ?? 'customer'), $currentRole),
+            'cases' => $cases,
+        ]);
     }
 
     if ($view === 'case') {
@@ -652,9 +673,11 @@ if ($action === 'payment_review') {
         $updPl->execute([$now, $payment['id'], $payment['reference'], $payment['payment_link_id']]);
     }
 
+    $remainingUsdAfter = 0.0;
     if ($invCaseRow) {
         $bal = compute_invoice_balance_summary($pdo, $invCaseRow);
-        $invStatus = $bal['remainingUsd'] <= 0.01 ? 'paid' : ($bal['pendingUsd'] > 0 ? 'pending_review' : 'unpaid');
+        $remainingUsdAfter = (float) ($bal['remainingUsd'] ?? 0.0);
+        $invStatus = $remainingUsdAfter <= 0.01 ? 'paid' : ($bal['pendingUsd'] > 0 ? 'pending_review' : 'unpaid');
         $updInv = $pdo->prepare('UPDATE invoices SET status = ? WHERE id = ?');
         $updInv->execute([$invStatus, $payment['invoice_id']]);
     }
@@ -699,6 +722,17 @@ if ($action === 'payment_review') {
             'outcome' => 'success',
         ]
     );
+    notify_client_payment_decision((string) $payment['customer_email'], [
+        'decision' => $decision,
+        'invoice_number' => (string) $payment['invoice_number'],
+        'case_number' => (string) ($invCaseRow['case_number'] ?? ''),
+        'reference' => (string) $payment['reference'],
+        'method' => (string) $payment['method'],
+        'payment_type' => (string) ($payment['payment_type'] ?? ''),
+        'amount_usd' => (float) $payment['amount_usd'],
+        'remaining_balance_usd' => $remainingUsdAfter,
+        'admin_note' => $note,
+    ]);
     $stmt->execute([$id]);
     json_response(['ok' => true, 'payment' => format_payment_row($stmt->fetch())]);
 }
@@ -782,6 +816,71 @@ if ($action === 'wallet_update') {
     json_response(['ok' => true, 'wallets' => fetch_clinic_wallets($pdo)]);
 }
 
+if ($action === 'system_controls_update') {
+    $accRole = (string) ($user['role'] ?? 'customer');
+    if (!can_manage_system_controls($accRole, $currentRole)) {
+        write_audit_log(
+            $actor,
+            'system_controls_denied',
+            'system_controls',
+            'default',
+            'Central Operations',
+            ['account_role' => $accRole, 'platform_role' => $currentRole],
+            ['actor_role' => $currentRole, 'category' => 'security_role', 'severity' => 'warning', 'outcome' => 'denied']
+        );
+        json_response([
+            'error' => 'Only Core Administrators may activate or deactivate payment methods or pause new case submissions.',
+        ], 403);
+    }
+    $existingControls = fetch_system_controls($pdo);
+    $nextControls = normalize_system_controls_input($body, $existingControls);
+    $pm = $nextControls['payment_methods'];
+    $upsertCtrl = $pdo->prepare(
+        'INSERT INTO `system_controls`
+         (`id`, `zaincash_enabled`, `qicard_enabled`, `fib_enabled`, `gammal_tech_enabled`, `bank_transfer_enabled`, `card_transfer_enabled`, `cash_enabled`, `case_submissions_paused`, `case_pause_message`, `updated_by`, `updated_at`)
+         VALUES ("default", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           zaincash_enabled = VALUES(zaincash_enabled),
+           qicard_enabled = VALUES(qicard_enabled),
+           fib_enabled = VALUES(fib_enabled),
+           gammal_tech_enabled = VALUES(gammal_tech_enabled),
+           bank_transfer_enabled = VALUES(bank_transfer_enabled),
+           card_transfer_enabled = VALUES(card_transfer_enabled),
+           cash_enabled = VALUES(cash_enabled),
+           case_submissions_paused = VALUES(case_submissions_paused),
+           case_pause_message = VALUES(case_pause_message),
+           updated_by = VALUES(updated_by),
+           updated_at = VALUES(updated_at)'
+    );
+    $upsertCtrl->execute([
+        !empty($pm['zaincash']) ? 1 : 0,
+        !empty($pm['qicard']) ? 1 : 0,
+        !empty($pm['fib']) ? 1 : 0,
+        !empty($pm['gammal_tech']) ? 1 : 0,
+        !empty($pm['bank_transfer']) ? 1 : 0,
+        !empty($pm['card_transfer']) ? 1 : 0,
+        !empty($pm['cash']) ? 1 : 0,
+        !empty($nextControls['case_submissions_paused']) ? 1 : 0,
+        $nextControls['case_pause_message'],
+        $actor,
+        $now,
+    ]);
+    write_audit_log(
+        $actor,
+        'system_controls_updated',
+        'system_controls',
+        'default',
+        'Central Operations',
+        [
+            'payment_methods' => $pm,
+            'case_submissions_paused' => (bool) $nextControls['case_submissions_paused'],
+            'has_pause_message' => $nextControls['case_pause_message'] !== '',
+        ],
+        ['actor_role' => $currentRole, 'category' => 'system_modification', 'severity' => 'warning', 'outcome' => 'success']
+    );
+    json_response(['ok' => true, 'system_controls' => fetch_system_controls($pdo)]);
+}
+
 if (in_array($action, ['case_note', 'case_reply', 'case_status'], true)) {
     $target = fetch_case_by_id($id, false);
     if (!$target) {
@@ -789,6 +888,10 @@ if (in_array($action, ['case_note', 'case_reply', 'case_status'], true)) {
     }
     $orgName = get_customer_workspace_name($target['customer_email']);
     $msg = trim((string) ($body['message'] ?? ''));
+
+    $notifyReply = false;
+    $notifyResolutionEvent = null;
+    $notifyResolutionSummary = '';
 
     if ($action === 'case_note') {
         if ($msg === '') {
@@ -805,6 +908,7 @@ if (in_array($action, ['case_note', 'case_reply', 'case_status'], true)) {
         $insMsg->execute([uuid_short('msg-'), $id, $actor, $msg, $now]);
         add_notification($target['customer_email'], 'New message on ' . $target['case_number'], mb_substr($msg, 0, 140));
         record_audit($actor, 'case_customer_reply', 'case', $target['case_number'], $orgName);
+        $notifyReply = true;
     } else {
         $prevStatus = (string) $target['status'];
         $status = trim((string) ($body['status'] ?? 'reviewing')) ?: 'reviewing';
@@ -840,10 +944,64 @@ if (in_array($action, ['case_note', 'case_reply', 'case_status'], true)) {
                 'severity' => in_array($status, ['rejected', 'disputed'], true) ? 'warning' : 'info',
             ]
         );
+        if ($status === 'action_taken') {
+            $notifyResolutionEvent = 'content_removed';
+            $notifyResolutionSummary = $summary;
+        } elseif (in_array($status, ['resolved', 'closed'], true)) {
+            $notifyResolutionEvent = 'case_resolved';
+            $notifyResolutionSummary = $summary;
+        }
     }
     $updTime = $pdo->prepare('UPDATE cases SET updated_at = ? WHERE id = ?');
     $updTime->execute([$now, $id]);
-    json_response(['ok' => true, 'case' => fetch_case_by_id($id, false)]);
+    $updatedCase = fetch_case_by_id($id, false) ?: $target;
+    if ($notifyReply) {
+        notify_client_staff_reply($updatedCase, $actor, $msg);
+    } elseif ($notifyResolutionEvent !== null) {
+        notify_client_case_resolution_or_certificate($updatedCase, $notifyResolutionEvent, $notifyResolutionSummary);
+    }
+    json_response(['ok' => true, 'case' => $updatedCase]);
+}
+
+if ($action === 'case_issue_certificate') {
+    $target = fetch_case_by_id($id, false);
+    if (!$target) {
+        json_response(['error' => 'Case not found.'], 404);
+    }
+    $wf = evaluate_case_workflow_pipeline($pdo, $target);
+    if (empty($wf['paymentCleared'])) {
+        json_response([
+            'error' => 'Client invoice payment is required before issuing a Final Removal Certificate.',
+            'code' => 'PAYMENT_REQUIRED',
+            'invoice_number' => $wf['invoiceNumber'] ?? null,
+        ], 409);
+    }
+    $msg = trim((string) ($body['message'] ?? ''));
+    $sealCode = compute_verification_seal_code((string) $target['case_number']);
+    $certMsg = $msg !== ''
+        ? "Final Removal Certificate issued ({$sealCode}): {$msg}"
+        : "Official Final Removal Certificate issued and emailed ({$sealCode}).";
+    $insAct = $pdo->prepare('INSERT INTO case_activity (id, case_id, activity_type, message, visibility, created_at) VALUES (?, ?, "certificate_issued", ?, "customer", ?)');
+    $insAct->execute([uuid_short('act-'), $id, $certMsg, $now]);
+    $updTime = $pdo->prepare('UPDATE cases SET updated_at = ? WHERE id = ?');
+    $updTime->execute([$now, $id]);
+    add_notification(
+        $target['customer_email'],
+        "Final Removal Certificate issued · {$target['case_number']}",
+        $certMsg
+    );
+    write_audit_log(
+        $actor,
+        'final_certificate_issued',
+        'case',
+        (string) $target['case_number'],
+        get_customer_workspace_name($target['customer_email']),
+        ['seal_code' => $sealCode, 'note' => $msg],
+        ['actor_role' => $currentRole, 'category' => 'case_workflow']
+    );
+    $updatedCase = fetch_case_by_id($id, false) ?: $target;
+    notify_client_case_resolution_or_certificate($updatedCase, 'certificate_issued', $certMsg);
+    json_response(['ok' => true, 'case' => $updatedCase, 'seal_code' => $sealCode, 'message' => $certMsg]);
 }
 
 if ($action === 'case_toggle_monitor') {
@@ -948,12 +1106,16 @@ if ($action === 'check_url') {
         'http_status' => $probe['http_status'],
         'checked_url' => $checkedUrl,
     ]);
+    $updatedCase = fetch_case_by_id($id, false) ?: $target;
+    if ($probe['result'] === 'confirmed_removed') {
+        notify_client_case_resolution_or_certificate($updatedCase, 'content_removed', (string) $probe['diagnostic_note']);
+    }
     json_response([
         'ok' => true,
         'verification' => $verification,
         'http_status' => $probe['http_status'],
         'diagnostic_note' => $probe['diagnostic_note'],
-        'case' => fetch_case_by_id($id, false),
+        'case' => $updatedCase,
     ]);
 }
 
@@ -1325,7 +1487,17 @@ if ($action === 'case_verification') {
         'result' => $result,
         'checked_url' => $checkedUrl,
     ]);
-    json_response(['ok' => true, 'case' => fetch_case_by_id($id, false)]);
+    $updatedCase = fetch_case_by_id($id, false) ?: $target;
+    if ($result === 'confirmed_removed') {
+        $verSummary = $notes !== '' ? $notes : "Removal verified at {$checkedUrl}.";
+        add_notification(
+            $target['customer_email'],
+            'Removal verified on ' . $target['case_number'],
+            $verSummary
+        );
+        notify_client_case_resolution_or_certificate($updatedCase, 'content_removed', $verSummary);
+    }
+    json_response(['ok' => true, 'case' => $updatedCase]);
 }
 
 if ($action === 'broadcast_notice') {

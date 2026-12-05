@@ -72,4 +72,5 @@ json_response([
     'payments' => $payments,
     'supportTickets' => $supportTickets,
     'dataRequests' => $dataRequests,
+    'system_controls' => fetch_system_controls($pdo),
 ]);

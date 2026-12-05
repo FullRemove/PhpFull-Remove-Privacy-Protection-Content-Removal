@@ -42,6 +42,7 @@ interface PublicPayLinkPayload {
     payment_id?: string;
     transaction_ref?: string;
     instructions?: string;
+    provider_enabled?: boolean;
   };
   invoice_summary: {
     invoice_number: string;
@@ -246,6 +247,15 @@ export function PayLinkPage({
               </div>
             )}
 
+            {payload.link.provider_enabled === false && (
+              <div
+                data-testid="public-pay-method-disabled-banner"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800"
+              >
+                {t.paymentsModule.systemControls.clientNoMethodsBody}
+              </div>
+            )}
+
             {/* Invoice balance summary */}
             <div className="rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden">
               <div className="border-b border-slate-100 px-5 py-3.5 text-xs font-semibold text-[#081121]">
@@ -446,7 +456,11 @@ export function PayLinkPage({
 
                     <button
                       type="submit"
-                      disabled={submitting || payload.link.status !== 'pending'}
+                      disabled={
+                        submitting ||
+                        payload.link.status !== 'pending' ||
+                        payload.link.provider_enabled === false
+                      }
                       data-testid="public-pay-confirm-btn"
                       className="w-full rounded-xl bg-emerald-700 px-5 py-3 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-55 transition cursor-pointer"
                     >

@@ -39,5 +39,14 @@ record_audit(
     get_customer_workspace_name($target['customer_email'])
 );
 
+if ($senderRole === 'staff') {
+    add_notification(
+        $target['customer_email'],
+        'New team reply on ' . $target['case_number'],
+        mb_substr($text, 0, 140)
+    );
+    notify_client_staff_reply($target, $user['email'], $text);
+}
+
 $updated = fetch_case_by_id($caseId, $user['role'] === 'customer');
 json_response(['ok' => true, 'case' => $updated]);

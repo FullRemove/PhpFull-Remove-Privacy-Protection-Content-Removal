@@ -47,4 +47,15 @@ record_audit(
     ['result' => $result, 'checked_url' => $checkedUrl]
 );
 
-json_response(['ok' => true, 'case' => fetch_case_by_id($caseId, false)]);
+$updatedCase = fetch_case_by_id($caseId, false) ?: $target;
+if ($result === 'confirmed_removed') {
+    $verSummary = $notes !== '' ? $notes : "Live verification confirmed content removal on {$checkedUrl}.";
+    add_notification(
+        $target['customer_email'],
+        'Removal verified on ' . $target['case_number'],
+        $verSummary
+    );
+    notify_client_case_resolution_or_certificate($updatedCase, 'content_removed', $verSummary);
+}
+
+json_response(['ok' => true, 'case' => $updatedCase]);

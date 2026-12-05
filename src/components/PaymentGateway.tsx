@@ -26,6 +26,7 @@ export interface PaymentGatewayProps {
   selectedInvoiceId: string;
   onSelectInvoice: (invoiceId: string) => void;
   lang?: LangCode;
+  enabled?: boolean;
   initialConfig?: Partial<GammalGatewayConfig>;
   onError?: (message: string) => void;
   onCheckoutStarted?: (details: {
@@ -51,6 +52,7 @@ export function PaymentGateway({
   selectedInvoiceId,
   onSelectInvoice,
   lang = 'en',
+  enabled = true,
   initialConfig,
   onError,
   onCheckoutStarted,
@@ -63,6 +65,7 @@ export function PaymentGateway({
     ...DEFAULT_GATEWAY_CONFIG,
     ...initialConfig,
   }));
+  const [remoteEnabled, setRemoteEnabled] = useState(true);
   const [loadingConfig, setLoadingConfig] = useState(!initialConfig?.projectId);
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -74,6 +77,9 @@ export function PaymentGateway({
       .then((res) => (res.ok ? res.json() : null))
       .then((raw) => {
         if (!active || !raw) return;
+        if (typeof raw.enabled === 'boolean') {
+          setRemoteEnabled(raw.enabled);
+        }
         const parsed = parseGammalGatewayConfigResponse(raw);
         setConfig((prev) => ({
           configured: parsed.configured || Boolean(initialConfig?.configured),
@@ -175,6 +181,10 @@ export function PaymentGateway({
       setBusy(false);
     }
   };
+
+  if (!enabled || !remoteEnabled) {
+    return null;
+  }
 
   return (
     <form

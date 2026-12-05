@@ -11,10 +11,12 @@ $noFees = (bool) cfg('GAMMAL_NO_FEES', false);
 $publicKeyUrl = trim((string) cfg('GAMMAL_PUBLIC_KEY_URL', 'https://api.gammal.tech/api/token/public-key.php'));
 $verifyUrl = trim((string) cfg('GAMMAL_VERIFY_URL', 'https://api.gammal.tech/sdk/pay/link/verify.php'));
 $publicKeyPem = $projectId !== '' ? (string) (gammal_fetch_public_key(2) ?? '') : '';
+$controls = fetch_system_controls(db());
 
 json_response([
     'ok' => true,
     'configured' => $projectId !== '',
+    'enabled' => !empty($controls['payment_methods']['gammal_tech']),
     'project_id' => $projectId,
     'currency' => $currency === '' ? 'EGP' : $currency,
     'no_fees' => $noFees,

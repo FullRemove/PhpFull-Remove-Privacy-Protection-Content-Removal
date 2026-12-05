@@ -75,6 +75,7 @@ function app_config(): array
             'FROM_EMAIL',
             'CRON_SECRET',
             'ALERT_STAFF_EMAILS',
+            'APP_URL',
             'GAMMAL_PROJECT_ID',
             'GAMMAL_CURRENCY',
         ];

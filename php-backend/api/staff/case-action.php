@@ -123,7 +123,52 @@ if ($action === 'reply_customer') {
         $target['case_number'],
         get_customer_workspace_name($target['customer_email'])
     );
+    notify_client_staff_reply($target, $user['email'], $message);
     json_response(['ok' => true, 'case' => fetch_case_by_id($caseId, false), 'message' => 'Reply sent to customer.']);
+}
+
+if ($action === 'issue_certificate') {
+    $wf = evaluate_case_workflow_pipeline($pdo, $target);
+    if (empty($wf['paymentCleared'])) {
+        json_response([
+            'error' => 'Client invoice payment is required before issuing a Final Removal Certificate.',
+            'code' => 'PAYMENT_REQUIRED',
+            'invoice_number' => $wf['invoiceNumber'] ?? null,
+        ], 409);
+    }
+    $sealCode = compute_verification_seal_code((string) $target['case_number']);
+    $certMsg = $message !== ''
+        ? "Final Removal Certificate issued ({$sealCode}): {$message}"
+        : "Official Final Removal Certificate issued and emailed ({$sealCode}).";
+    $insAct = $pdo->prepare(
+        'INSERT INTO case_activity (id, case_id, activity_type, message, visibility, created_at)
+         VALUES (?, ?, "certificate_issued", ?, "customer", ?)'
+    );
+    $insAct->execute([uuid_short('act-'), $caseId, $certMsg, $now]);
+    $upd = $pdo->prepare('UPDATE cases SET updated_at = ? WHERE id = ?');
+    $upd->execute([$now, $caseId]);
+    add_notification(
+        $target['customer_email'],
+        "Final Removal Certificate issued · {$target['case_number']}",
+        $certMsg
+    );
+    write_audit_log(
+        $user['email'],
+        'final_certificate_issued',
+        'case',
+        (string) $target['case_number'],
+        get_customer_workspace_name($target['customer_email']),
+        ['seal_code' => $sealCode, 'note' => $message],
+        ['actor_role' => $user['role'], 'category' => 'case_workflow']
+    );
+    $updatedCase = fetch_case_by_id($caseId, false) ?: $target;
+    notify_client_case_resolution_or_certificate($updatedCase, 'certificate_issued', $certMsg);
+    json_response([
+        'ok' => true,
+        'case' => $updatedCase,
+        'message' => $certMsg,
+        'seal_code' => $sealCode,
+    ]);
 }
 
 $gate = check_staff_processing_payment_gate($pdo, $target, $action, 'action');
@@ -174,4 +219,11 @@ record_audit(
     ]
 );
 
-json_response(['ok' => true, 'case' => fetch_case_by_id($caseId, false), 'message' => $summary]);
+$updatedCase = fetch_case_by_id($caseId, false) ?: $target;
+if ($nextStatus === 'action_taken') {
+    notify_client_case_resolution_or_certificate($updatedCase, 'content_removed', $summary);
+} elseif (in_array($nextStatus, ['resolved', 'closed'], true)) {
+    notify_client_case_resolution_or_certificate($updatedCase, 'case_resolved', $summary);
+}
+
+json_response(['ok' => true, 'case' => $updatedCase, 'message' => $summary]);

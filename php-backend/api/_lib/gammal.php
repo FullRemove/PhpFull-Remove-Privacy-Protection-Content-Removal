@@ -11,6 +11,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === 'gammal.php') {
     exit('Forbidden');
 }
 
+require_once __DIR__ . '/domain.php';
+
 function gammal_base64url_decode(string $segment): ?string
 {
     if ($segment === '' || !preg_match('/^[A-Za-z0-9_-]+$/', $segment)) {
@@ -436,6 +438,17 @@ function gammal_settle_invoice(
             'verified_by' => $reviewedBy,
         ]
     );
+
+    notify_client_payment_decision((string) $invoiceRow['customer_email'], [
+        'decision' => 'approved',
+        'invoice_number' => (string) $invoiceRow['invoice_number'],
+        'case_number' => (string) ($invoiceRow['case_id'] ?? ''),
+        'reference' => $txn,
+        'method' => 'gammal_tech',
+        'payment_type' => 'full',
+        'amount_usd' => $invoiceUsd,
+        'remaining_balance_usd' => 0.0,
+    ]);
 
     $pStmt = $pdo->prepare('SELECT * FROM payments WHERE id = ? LIMIT 1');
     $pStmt->execute([$payId]);

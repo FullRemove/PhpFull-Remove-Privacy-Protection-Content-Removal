@@ -4354,6 +4354,7 @@ export function evaluateOtpVerificationAttempt(input: {
 export type SecurityPostureAlertCode =
   | 'dev_login_code_active'
   | 'smtp_unconfigured'
+  | 'smtp_auth_failed'
   | 'cron_secret_missing';
 
 export interface SecurityPostureSummary {
@@ -4361,6 +4362,7 @@ export interface SecurityPostureSummary {
   is_production_env: boolean;
   dev_login_code_enabled: boolean;
   smtp_configured: boolean;
+  smtp_auth_failed?: boolean;
   cron_secret_configured: boolean;
   config_local_present: boolean;
   alerts: SecurityPostureAlertCode[];
@@ -4373,12 +4375,14 @@ export function evaluateSecurityPosture(input: {
   isProductionEnv: boolean;
   devLoginCodeEnabled: boolean;
   smtpConfigured: boolean;
+  smtpAuthFailed?: boolean;
   cronSecretConfigured: boolean;
   configLocalPresent?: boolean;
 }): SecurityPostureSummary {
   const alerts: SecurityPostureAlertCode[] = [];
   if (input.devLoginCodeEnabled) alerts.push('dev_login_code_active');
   if (!input.smtpConfigured) alerts.push('smtp_unconfigured');
+  else if (input.smtpAuthFailed) alerts.push('smtp_auth_failed');
   if (!input.cronSecretConfigured) alerts.push('cron_secret_missing');
 
   return {
@@ -4386,6 +4390,7 @@ export function evaluateSecurityPosture(input: {
     is_production_env: input.isProductionEnv,
     dev_login_code_enabled: input.devLoginCodeEnabled,
     smtp_configured: input.smtpConfigured,
+    smtp_auth_failed: Boolean(input.smtpConfigured && input.smtpAuthFailed),
     cron_secret_configured: input.cronSecretConfigured,
     config_local_present: Boolean(input.configLocalPresent),
     alerts,
@@ -4793,8 +4798,17 @@ export function sanitizeConfigValue(rawValue?: string | null): string {
   return isPlaceholderConfigValue(val) ? '' : val;
 }
 
+export function normalizeSmtpAuthUser(rawUser?: string | null): string {
+  const cleaned = sanitizeConfigValue(rawUser);
+  if (!cleaned) return '';
+  const angleMatch = cleaned.match(/<([^<>\s]+@[^<>\s]+)>/);
+  const extracted = angleMatch ? angleMatch[1] : cleaned;
+  return extracted.replace(/[\r\n\0\s\u00A0]+/g, '').trim();
+}
+
 export function resolveSmtpPassCandidates(host: string, rawPass?: string | null): string[] {
-  const cleaned = sanitizeConfigValue(rawPass);
+  const normalizedRaw = String(rawPass ?? '').replace(/\u00A0/g, ' ');
+  const cleaned = sanitizeConfigValue(normalizedRaw);
   if (!cleaned) return [];
   const lowerHost = sanitizeConfigValue(host).toLowerCase();
   const isGoogleSmtp =
@@ -4802,13 +4816,65 @@ export function resolveSmtpPassCandidates(host: string, rawPass?: string | null)
     lowerHost === 'smtp.googlemail.com' ||
     lowerHost.endsWith('.gmail.com');
 
-  const isGroupedAppPassword = /^[a-zA-Z0-9]{4}(?:\s+[a-zA-Z0-9]{4}){3}$/.test(cleaned);
+  const isGroupedAppPassword = /^[a-zA-Z0-9]{4}(?:[\s-]+[a-zA-Z0-9]{4}){3}$/.test(cleaned);
   if (isGoogleSmtp && isGroupedAppPassword) {
-    const compact = cleaned.replace(/\s+/g, '');
+    const compact = cleaned.replace(/[\s-]+/g, '');
     return compact !== cleaned ? [compact, cleaned] : [cleaned];
   }
 
   return [cleaned];
+}
+
+export interface SmtpFailureClassification {
+  code: 'EAUTH' | 'ECONN' | 'SMTP_ERROR';
+  isAuthFailure: boolean;
+  safeMessage: string;
+}
+
+export function classifySmtpError(err: unknown): SmtpFailureClassification {
+  const errObj =
+    err && typeof err === 'object'
+      ? (err as { code?: unknown; responseCode?: unknown; message?: unknown })
+      : undefined;
+  const rawCode = String(errObj?.code || '').trim().toUpperCase();
+  const responseCode = Number(errObj?.responseCode || 0);
+  const rawMsg =
+    err instanceof Error
+      ? err.message
+      : String(errObj?.message ?? (typeof err === 'string' ? err : 'SMTP delivery failed'));
+  const normalizedMsg = rawMsg.replace(/[\r\n\0]+/g, ' ').trim();
+
+  if (
+    rawCode === 'EAUTH' ||
+    responseCode === 535 ||
+    /\b535\b|5\.7\.8|invalid login|authentication failed/i.test(normalizedMsg)
+  ) {
+    return {
+      code: 'EAUTH',
+      isAuthFailure: true,
+      safeMessage: 'SMTP authentication failed (535 5.7.8). Verify SMTP_USER and App Password / mailbox password.',
+    };
+  }
+
+  if (
+    rawCode === 'ETIMEDOUT' ||
+    rawCode === 'ECONNREFUSED' ||
+    rawCode === 'ENOTFOUND' ||
+    rawCode === 'ESOCKET' ||
+    /timed out|connect|socket|ehostunreach|econnreset/i.test(normalizedMsg)
+  ) {
+    return {
+      code: 'ECONN',
+      isAuthFailure: false,
+      safeMessage: normalizedMsg || 'Unable to reach SMTP server.',
+    };
+  }
+
+  return {
+    code: 'SMTP_ERROR',
+    isAuthFailure: false,
+    safeMessage: normalizedMsg || 'SMTP delivery failed.',
+  };
 }
 
 export interface SmtpTransportAttempt {
@@ -5333,4 +5399,556 @@ export function validateCaseAuthorizationInput(params: {
     .slice(0, 140);
   return { ok: true, signerName: cleanSigner };
 }
+
+export const ADMIN_OPERATIONAL_ALERT_EMAILS = [
+  'fullremove2026@gmail.com',
+  'contact@fremove.com',
+] as const;
+
+export interface TransactionalEmailPayload {
+  subject: string;
+  html: string;
+  text: string;
+}
+
+export function normalizePublicAppBaseUrl(candidate?: string | null): string {
+  const raw = String(candidate || '').trim();
+  if (!raw || /[\r\n\0\s]/.test(raw)) return 'https://fremove.com';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return 'https://fremove.com';
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    if (!hostname || !/^[a-z0-9.-]+$/i.test(hostname)) {
+      return 'https://fremove.com';
+    }
+    const portSuffix = parsed.port ? `:${parsed.port}` : '';
+    return `${parsed.protocol}//${hostname}${portSuffix}`;
+  } catch {
+    return 'https://fremove.com';
+  }
+}
+
+export function resolveCoreAdminAlertRecipients(configuredAlertEmails?: string | null): string[] {
+  const candidates: string[] = [...ADMIN_OPERATIONAL_ALERT_EMAILS];
+  const extraRaw = stripEmailHeaderControlChars(configuredAlertEmails || '');
+  if (extraRaw) {
+    for (const part of extraRaw.split(',')) {
+      const em = part.trim().toLowerCase();
+      if (em) candidates.push(em);
+    }
+  }
+  const seen = new Set<string>();
+  const valid: string[] = [];
+  for (const raw of candidates) {
+    const clean = stripEmailHeaderControlChars(raw).toLowerCase();
+    if (!clean || seen.has(clean)) continue;
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      seen.add(clean);
+      valid.push(clean);
+    }
+  }
+  return valid;
+}
+
+function renderFullRemoveBrandedEmailHtml(opts: {
+  accentHex: string;
+  badgeText: string;
+  headline: string;
+  introText: string;
+  rows: Array<{ label: string; value: string }>;
+  highlightBox?: {
+    bgHex: string;
+    borderHex: string;
+    titleColorHex: string;
+    title: string;
+    body: string;
+  };
+  ctaLabel: string;
+  ctaUrl: string;
+  secondaryCta?: { label: string; url: string };
+  footerNote: string;
+}): string {
+  const safeUrl = (u: string) => {
+    const trimmed = stripEmailHeaderControlChars(u);
+    return /^https?:\/\//i.test(trimmed) ? escapeHtmlForEmail(trimmed) : 'https://fremove.com';
+  };
+
+  const rowsHtml = opts.rows
+    .filter((r) => String(r.value || '').trim() !== '')
+    .map(
+      (r) =>
+        `<tr>` +
+        `<td style="padding:7px 10px 7px 0;font-size:12px;font-weight:700;color:#64748B;vertical-align:top;white-space:nowrap;">${escapeHtmlForEmail(r.label)}</td>` +
+        `<td style="padding:7px 0;font-size:13px;color:#0F172A;word-break:break-word;">${escapeHtmlForEmail(r.value)}</td>` +
+        `</tr>`
+    )
+    .join('');
+
+  const highlightHtml = opts.highlightBox
+    ? `<div style="margin:16px 0;padding:14px 16px;background:${opts.highlightBox.bgHex};border:1px solid ${opts.highlightBox.borderHex};border-radius:10px;">` +
+      `<div style="font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:${opts.highlightBox.titleColorHex};margin-bottom:5px;">${escapeHtmlForEmail(opts.highlightBox.title)}</div>` +
+      `<div style="font-size:13px;line-height:1.55;color:#1E293B;white-space:pre-line;">${escapeHtmlForEmail(opts.highlightBox.body)}</div>` +
+      `</div>`
+    : '';
+
+  const secondaryHtml = opts.secondaryCta
+    ? `<a href="${safeUrl(opts.secondaryCta.url)}" style="display:inline-block;margin-left:10px;padding:11px 18px;border-radius:10px;border:1px solid #CBD5E1;background:#FFFFFF;color:#081121;font-size:13px;font-weight:700;text-decoration:none;">${escapeHtmlForEmail(opts.secondaryCta.label)}</a>`
+    : '';
+
+  return (
+    `<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:600px;margin:0 auto;background:#F7F9FC;padding:20px;">` +
+    `<div style="background:#FFFFFF;border:1px solid #DCE7F2;border-radius:16px;overflow:hidden;">` +
+    `<div style="background:#081121;padding:18px 24px;color:#FFFFFF;">` +
+    `<div style="font-size:11px;font-weight:700;letter-spacing:0.12em;color:#38BDF8;text-transform:uppercase;">FULL REMOVE · PRIVACY &amp; CONTENT REMOVAL</div>` +
+    `</div>` +
+    `<div style="padding:24px;">` +
+    `<span style="display:inline-block;padding:4px 10px;border-radius:6px;background:#F1F5F9;border:1px solid #E2E8F0;font-size:11px;font-weight:700;letter-spacing:0.04em;color:${opts.accentHex};text-transform:uppercase;">${escapeHtmlForEmail(opts.badgeText)}</span>` +
+    `<h2 style="margin:12px 0 8px;font-size:21px;line-height:1.3;color:#081121;">${escapeHtmlForEmail(opts.headline)}</h2>` +
+    `<p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">${escapeHtmlForEmail(opts.introText)}</p>` +
+    `<div style="padding:14px 16px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;margin-bottom:16px;">` +
+    `<table style="width:100%;border-collapse:collapse;">${rowsHtml}</table>` +
+    `</div>` +
+    highlightHtml +
+    `<div style="margin-top:20px;">` +
+    `<a href="${safeUrl(opts.ctaUrl)}" style="display:inline-block;padding:12px 20px;border-radius:10px;background:${opts.accentHex};color:#FFFFFF;font-size:13px;font-weight:700;text-decoration:none;">${escapeHtmlForEmail(opts.ctaLabel)}</a>` +
+    secondaryHtml +
+    `</div>` +
+    `<p style="margin:22px 0 0;padding-top:16px;border-top:1px solid #E2E8F0;font-size:12px;line-height:1.5;color:#64748B;">${escapeHtmlForEmail(opts.footerNote)}</p>` +
+    `</div>` +
+    `</div>` +
+    `</div>`
+  );
+}
+
+export function buildAdminNewCaseAlertEmail(input: {
+  caseNumber: string;
+  title: string;
+  customerName: string;
+  customerEmail: string;
+  platform: string;
+  complaintType: string;
+  sourceUrl: string;
+  serviceName: string;
+  invoiceNumber: string;
+  amountUsd: number;
+  signerName?: string;
+  hasInitialProof?: boolean;
+  submittedAt?: string;
+  appBaseUrl?: string | null;
+}): TransactionalEmailPayload {
+  const baseUrl = normalizePublicAppBaseUrl(input.appBaseUrl);
+  const opsUrl = `${baseUrl}/platform-ops`;
+  const caseNumber = stripEmailHeaderControlChars(input.caseNumber || 'CASE');
+  const platform = stripEmailHeaderControlChars(input.platform || 'Platform');
+  const title = stripEmailHeaderControlChars(input.title || 'New removal request');
+  const customerLabel = stripEmailHeaderControlChars(
+    input.customerName && input.customerName !== input.customerEmail
+      ? `${input.customerName} (${input.customerEmail})`
+      : input.customerEmail
+  );
+  const amountLabel = `$${Number(input.amountUsd || 0).toFixed(2)} USD`;
+  const authLabel = input.signerName
+    ? `Signed by ${stripEmailHeaderControlChars(input.signerName)}`
+    : 'Recorded on file';
+  const proofLabel = input.hasInitialProof
+    ? 'Attached & AES-256-GCM encrypted in Vault'
+    : 'None attached at intake';
+  const submittedAt = stripEmailHeaderControlChars(input.submittedAt || new Date().toISOString());
+
+  const subject = `[Full Remove Admin Alert] New case ${caseNumber} submitted (${platform})`;
+  const introText = `A client submitted a new takedown case (${caseNumber}) and received invoice ${input.invoiceNumber} for ${amountLabel}.`;
+  const html = renderFullRemoveBrandedEmailHtml({
+    accentHex: '#0B4EA2',
+    badgeText: 'Admin Alert · New Case Submitted',
+    headline: `New intake case ${caseNumber} ready for ops tracking`,
+    introText,
+    rows: [
+      { label: 'Case Number', value: `${caseNumber} — ${title}` },
+      { label: 'Client', value: customerLabel },
+      { label: 'Platform / Category', value: `${platform} · ${input.complaintType}` },
+      { label: 'Target URL', value: input.sourceUrl },
+      { label: 'Package & Invoice', value: `${input.serviceName} (${input.invoiceNumber} · ${amountLabel})` },
+      { label: 'Authority to Act', value: authLabel },
+      { label: 'Initial Proof', value: proofLabel },
+      { label: 'Submitted (UTC)', value: submittedAt },
+    ],
+    ctaLabel: 'Open Central Admin (/platform-ops)',
+    ctaUrl: opsUrl,
+    footerNote: `Direct admin link: ${opsUrl} — Case processing remains locked until payment proof is approved.`,
+  });
+
+  const text = [
+    `FULL REMOVE · ADMIN ALERT — NEW CASE SUBMITTED`,
+    ``,
+    introText,
+    `Case: ${caseNumber} — ${title}`,
+    `Client: ${customerLabel}`,
+    `Platform: ${platform} (${input.complaintType})`,
+    `Target URL: ${input.sourceUrl}`,
+    `Package & Invoice: ${input.serviceName} (${input.invoiceNumber} · ${amountLabel})`,
+    `Authority to Act: ${authLabel}`,
+    `Initial Proof: ${proofLabel}`,
+    `Submitted (UTC): ${submittedAt}`,
+    ``,
+    `Open Central Admin: ${opsUrl}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function buildAdminPendingPaymentAlertEmail(input: {
+  paymentId: string;
+  invoiceNumber: string;
+  caseNumber?: string;
+  customerName?: string;
+  customerEmail: string;
+  method: string;
+  paymentType?: string;
+  reference: string;
+  amountUsd: number;
+  adminNote?: string;
+  hasEncryptedReceipt?: boolean;
+  receiptFileName?: string;
+  submittedAt?: string;
+  appBaseUrl?: string | null;
+}): TransactionalEmailPayload {
+  const baseUrl = normalizePublicAppBaseUrl(input.appBaseUrl);
+  const opsUrl = `${baseUrl}/platform-ops`;
+  const invoiceNumber = stripEmailHeaderControlChars(input.invoiceNumber || 'INV');
+  const amountLabel = `$${Number(input.amountUsd || 0).toFixed(2)} USD`;
+  const methodLabel = stripEmailHeaderControlChars(input.method || 'manual').toUpperCase();
+  const typeLabel = stripEmailHeaderControlChars(input.paymentType || 'full').toUpperCase();
+  const customerLabel = stripEmailHeaderControlChars(
+    input.customerName && input.customerName !== input.customerEmail
+      ? `${input.customerName} (${input.customerEmail})`
+      : input.customerEmail
+  );
+  const receiptLabel = input.hasEncryptedReceipt
+    ? `Encrypted receipt attached (${stripEmailHeaderControlChars(input.receiptFileName || 'receipt')}) — preview in Central Admin`
+    : 'Reference-only submission (no receipt file uploaded)';
+  const submittedAt = stripEmailHeaderControlChars(input.submittedAt || new Date().toISOString());
+
+  const subject = `[Full Remove Billing Alert] Payment proof pending review · ${invoiceNumber} (${amountLabel})`;
+  const introText = `A client payment submission for ${invoiceNumber} has entered pending review and requires verification before the client workspace unlocks.`;
+
+  const html = renderFullRemoveBrandedEmailHtml({
+    accentHex: '#B45309',
+    badgeText: 'Billing Alert · Pending Review',
+    headline: `Payment proof awaiting approval (${amountLabel})`,
+    introText,
+    rows: [
+      { label: 'Payment ID', value: input.paymentId },
+      { label: 'Invoice / Case', value: input.caseNumber ? `${invoiceNumber} · ${input.caseNumber}` : invoiceNumber },
+      { label: 'Client', value: customerLabel },
+      { label: 'Method & Plan', value: `${methodLabel} · ${typeLabel}` },
+      { label: 'Amount Due', value: amountLabel },
+      { label: 'Reference', value: input.reference },
+      { label: 'Receipt File', value: receiptLabel },
+      { label: 'Submitted (UTC)', value: submittedAt },
+    ],
+    highlightBox: input.adminNote
+      ? {
+          bgHex: '#FFFBEB',
+          borderHex: '#FDE68A',
+          titleColorHex: '#92400E',
+          title: 'Submission Notes',
+          body: input.adminNote,
+        }
+      : undefined,
+    ctaLabel: 'Review Receipt in Central Admin',
+    ctaUrl: opsUrl,
+    footerNote: `Direct link to review & approve or reject: ${opsUrl}`,
+  });
+
+  const text = [
+    `FULL REMOVE · BILLING ALERT — PAYMENT PENDING REVIEW`,
+    ``,
+    introText,
+    `Payment ID: ${input.paymentId}`,
+    `Invoice: ${invoiceNumber}${input.caseNumber ? ` (${input.caseNumber})` : ''}`,
+    `Client: ${customerLabel}`,
+    `Method & Plan: ${methodLabel} · ${typeLabel}`,
+    `Amount: ${amountLabel}`,
+    `Reference: ${input.reference}`,
+    `Receipt: ${receiptLabel}`,
+    ...(input.adminNote ? [`Notes: ${input.adminNote}`] : []),
+    `Submitted (UTC): ${submittedAt}`,
+    ``,
+    `Review in Central Admin: ${opsUrl}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function buildClientPaymentDecisionEmail(input: {
+  decision: 'approved' | 'rejected';
+  invoiceNumber: string;
+  caseNumber?: string;
+  reference: string;
+  method: string;
+  amountUsd: number;
+  remainingBalanceUsd?: number;
+  paymentType?: string;
+  adminNote?: string;
+  appBaseUrl?: string | null;
+}): TransactionalEmailPayload {
+  const baseUrl = normalizePublicAppBaseUrl(input.appBaseUrl);
+  const workspaceUrl = `${baseUrl}/workspace`;
+  const stage3Url = `${baseUrl}/workspace?stage=payment`;
+  const invoiceNumber = stripEmailHeaderControlChars(input.invoiceNumber || 'INV');
+  const reference = stripEmailHeaderControlChars(input.reference || 'N/A');
+  const methodLabel = stripEmailHeaderControlChars(input.method || 'manual').toUpperCase();
+  const amountLabel = `$${Number(input.amountUsd || 0).toFixed(2)} USD`;
+
+  if (input.decision === 'approved') {
+    const remainingUsd = Math.max(0, Number(input.remainingBalanceUsd || 0));
+    const balanceLabel =
+      remainingUsd > 0.01
+        ? `$${remainingUsd.toFixed(2)} USD remaining on your payment plan`
+        : '$0.00 USD — Paid in full';
+    const subject = `[Full Remove] Payment Approved · Your workspace is unlocked (${invoiceNumber})`;
+    const headline = 'Your workspace is unlocked—track your case live';
+    const introText = `We have verified your ${methodLabel} payment (${reference}) for invoice ${invoiceNumber}. Your removal specialists can now begin case execution, and you have full access to your live tracking workspace.`;
+
+    const html = renderFullRemoveBrandedEmailHtml({
+      accentHex: '#047857',
+      badgeText: 'Payment Approved · Workspace Unlocked',
+      headline,
+      introText,
+      rows: [
+        { label: 'Invoice / Case', value: input.caseNumber ? `${invoiceNumber} · ${input.caseNumber}` : invoiceNumber },
+        { label: 'Approved Amount', value: amountLabel },
+        { label: 'Payment Method', value: `${methodLabel}${input.paymentType ? ` (${input.paymentType})` : ''}` },
+        { label: 'Reference', value: reference },
+        { label: 'Balance Status', value: balanceLabel },
+      ],
+      highlightBox: input.adminNote
+        ? {
+            bgHex: '#ECFDF5',
+            borderHex: '#A7F3D0',
+            titleColorHex: '#065F46',
+            title: 'Billing Desk Note',
+            body: input.adminNote,
+          }
+        : undefined,
+      ctaLabel: 'Open Live Workspace',
+      ctaUrl: workspaceUrl,
+      footerNote: `Sign in anytime at ${workspaceUrl} to upload additional evidence, message your removal analyst, and monitor live status updates.`,
+    });
+
+    const text = [
+      `FULL REMOVE · ${headline.toUpperCase()}`,
+      ``,
+      introText,
+      `Invoice: ${invoiceNumber}${input.caseNumber ? ` (${input.caseNumber})` : ''}`,
+      `Approved Amount: ${amountLabel}`,
+      `Reference: ${reference}`,
+      `Balance Status: ${balanceLabel}`,
+      ...(input.adminNote ? [`Billing Desk Note: ${input.adminNote}`] : []),
+      ``,
+      `Open Live Workspace: ${workspaceUrl}`,
+    ].join('\n');
+
+    return { subject, html, text };
+  }
+
+  const rejectionReason =
+    stripEmailHeaderControlChars(input.adminNote || '') ||
+    'The payment reference or transfer receipt could not be matched against our settlement ledger. Please double-check your reference and upload a clear receipt screenshot or PDF.';
+  const subject = `[Full Remove] Payment Proof Rejected · Action required for ${invoiceNumber}`;
+  const headline = 'Payment verification requires resubmission';
+  const introText = `Your recent ${methodLabel} payment submission (${reference}) for invoice ${invoiceNumber} could not be approved. Please review the reason below and submit updated payment details in Stage 3.`;
+
+  const html = renderFullRemoveBrandedEmailHtml({
+    accentHex: '#B91C1C',
+    badgeText: 'Payment Rejected · Action Required',
+    headline,
+    introText,
+    rows: [
+      { label: 'Invoice / Case', value: input.caseNumber ? `${invoiceNumber} · ${input.caseNumber}` : invoiceNumber },
+      { label: 'Submitted Amount', value: amountLabel },
+      { label: 'Method', value: methodLabel },
+      { label: 'Reference', value: reference },
+    ],
+    highlightBox: {
+      bgHex: '#FEF2F2',
+      borderHex: '#FECACA',
+      titleColorHex: '#991B1B',
+      title: 'Reason from Billing Review',
+      body: rejectionReason,
+    },
+    ctaLabel: 'Return to Stage 3 & Resubmit Payment',
+    ctaUrl: stage3Url,
+    footerNote: `Open ${stage3Url} to upload a clearer receipt or choose another payment method.`,
+  });
+
+  const text = [
+    `FULL REMOVE · PAYMENT REJECTED`,
+    ``,
+    introText,
+    `Reason from Billing Review: ${rejectionReason}`,
+    `Invoice: ${invoiceNumber}`,
+    `Submitted Amount: ${amountLabel}`,
+    `Reference: ${reference}`,
+    ``,
+    `Return to Stage 3 & Resubmit Payment: ${stage3Url}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function buildClientStaffReplyEmail(input: {
+  caseNumber: string;
+  title: string;
+  platform: string;
+  senderEmail: string;
+  message: string;
+  sentAt?: string;
+  appBaseUrl?: string | null;
+}): TransactionalEmailPayload {
+  const baseUrl = normalizePublicAppBaseUrl(input.appBaseUrl);
+  const workspaceUrl = `${baseUrl}/workspace`;
+  const caseNumber = stripEmailHeaderControlChars(input.caseNumber || 'CASE');
+  const title = stripEmailHeaderControlChars(input.title || 'Active case');
+  const platform = stripEmailHeaderControlChars(input.platform || 'Platform');
+  const senderLabel = stripEmailHeaderControlChars(input.senderEmail || 'Full Remove Team');
+  const sentAt = stripEmailHeaderControlChars(input.sentAt || new Date().toISOString());
+
+  const subject = `[Full Remove] New team message on case ${caseNumber}`;
+  const headline = `Your removal team replied on ${caseNumber}`;
+  const introText = `A specialist on your case sent a new message in your private Full Remove workspace.`;
+
+  const html = renderFullRemoveBrandedEmailHtml({
+    accentHex: '#0E7490',
+    badgeText: 'Team Update · Case Message',
+    headline,
+    introText,
+    rows: [
+      { label: 'Case', value: `${caseNumber} — ${title}` },
+      { label: 'Platform', value: platform },
+      { label: 'From', value: senderLabel },
+      { label: 'Sent (UTC)', value: sentAt },
+    ],
+    highlightBox: {
+      bgHex: '#EFF6FF',
+      borderHex: '#BFDBFE',
+      titleColorHex: '#1D4ED8',
+      title: 'Message from Specialist',
+      body: input.message,
+    },
+    ctaLabel: 'Reply in Case Workspace',
+    ctaUrl: workspaceUrl,
+    footerNote: `Respond securely inside your encrypted case thread at ${workspaceUrl}.`,
+  });
+
+  const text = [
+    `FULL REMOVE · NEW TEAM MESSAGE ON ${caseNumber}`,
+    ``,
+    `Case: ${caseNumber} — ${title}`,
+    `Platform: ${platform}`,
+    `From: ${senderLabel}`,
+    `Sent (UTC): ${sentAt}`,
+    ``,
+    `Message:`,
+    input.message,
+    ``,
+    `Reply in Case Workspace: ${workspaceUrl}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function buildClientCaseResolutionOrCertificateEmail(input: {
+  eventKind: 'content_removed' | 'case_resolved' | 'certificate_issued';
+  caseNumber: string;
+  title: string;
+  platform: string;
+  sourceUrl: string;
+  status: string;
+  diagnosticNote?: string;
+  verificationSealCode?: string;
+  updatedAt?: string;
+  appBaseUrl?: string | null;
+}): TransactionalEmailPayload {
+  const baseUrl = normalizePublicAppBaseUrl(input.appBaseUrl);
+  const workspaceUrl = `${baseUrl}/workspace`;
+  const caseNumber = stripEmailHeaderControlChars(input.caseNumber || 'CASE');
+  const title = stripEmailHeaderControlChars(input.title || 'Takedown case');
+  const platform = stripEmailHeaderControlChars(input.platform || 'Platform');
+  const sealCode = stripEmailHeaderControlChars(
+    input.verificationSealCode || computeVerificationSealCode(caseNumber)
+  );
+  const verifyUrl = `${baseUrl}/verify?code=${encodeURIComponent(sealCode)}`;
+  const updatedAt = stripEmailHeaderControlChars(input.updatedAt || new Date().toISOString());
+  const statusLabel = stripEmailHeaderControlChars(String(input.status || 'resolved').replace(/_/g, ' '));
+
+  let badgeText = 'Removal Confirmed';
+  let subject = `[Full Remove] Content Removed on ${caseNumber} · ${platform}`;
+  let headline = `Content confirmed removed for ${caseNumber}`;
+  let introText = `Our takedown verification recorded confirmed removal of the reported content on ${platform}. Your verification seal is active for public and legal verification.`;
+
+  if (input.eventKind === 'case_resolved') {
+    badgeText = 'Case Resolved · Certificate Ready';
+    subject = `[Full Remove] Case ${caseNumber} Resolved · Final Removal Certificate Ready`;
+    headline = `Case ${caseNumber} is resolved—your Final Removal Certificate is ready`;
+    introText = `Processing on case ${caseNumber} is complete. Your official Final Removal Certificate and verification seal (${sealCode}) are ready in your workspace.`;
+  } else if (input.eventKind === 'certificate_issued') {
+    badgeText = 'Official Final Removal Certificate';
+    subject = `[Full Remove] Final Removal Certificate Issued · ${caseNumber} (${sealCode})`;
+    headline = `Official Final Removal Certificate issued for ${caseNumber}`;
+    introText = `Your removal specialist issued your official Final Removal Certificate for ${platform}. Use the verification link below to validate authenticity or download your PDF dossier in the workspace.`;
+  }
+
+  const html = renderFullRemoveBrandedEmailHtml({
+    accentHex: '#047857',
+    badgeText,
+    headline,
+    introText,
+    rows: [
+      { label: 'Case Number', value: `${caseNumber} — ${title}` },
+      { label: 'Platform', value: platform },
+      { label: 'Reported URL', value: input.sourceUrl },
+      { label: 'Case Status', value: statusLabel },
+      { label: 'Verification Seal', value: sealCode },
+      { label: 'Updated (UTC)', value: updatedAt },
+    ],
+    highlightBox: input.diagnosticNote
+      ? {
+          bgHex: '#ECFDF5',
+          borderHex: '#A7F3D0',
+          titleColorHex: '#065F46',
+          title: 'Verification & Resolution Summary',
+          body: input.diagnosticNote,
+        }
+      : undefined,
+    ctaLabel: 'Verify Final Removal Certificate',
+    ctaUrl: verifyUrl,
+    secondaryCta: {
+      label: 'Download Certificate in Workspace',
+      url: workspaceUrl,
+    },
+    footerNote: `Public verification link: ${verifyUrl} · Workspace: ${workspaceUrl}`,
+  });
+
+  const text = [
+    `FULL REMOVE · ${badgeText.toUpperCase()}`,
+    ``,
+    introText,
+    `Case: ${caseNumber} — ${title}`,
+    `Platform: ${platform}`,
+    `Reported URL: ${input.sourceUrl}`,
+    `Case Status: ${statusLabel}`,
+    `Verification Seal: ${sealCode}`,
+    ...(input.diagnosticNote ? [`Summary: ${input.diagnosticNote}`] : []),
+    `Updated (UTC): ${updatedAt}`,
+    ``,
+    `Verify Certificate: ${verifyUrl}`,
+    `Open Workspace: ${workspaceUrl}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
 

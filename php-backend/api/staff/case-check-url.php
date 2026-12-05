@@ -60,10 +60,15 @@ record_audit(
     ]
 );
 
+$updatedCase = fetch_case_by_id($caseId, false) ?: $target;
+if ($probe['result'] === 'confirmed_removed') {
+    notify_client_case_resolution_or_certificate($updatedCase, 'content_removed', (string) $probe['diagnostic_note']);
+}
+
 json_response([
     'ok' => true,
     'verification' => $verification,
     'http_status' => $probe['http_status'],
     'diagnostic_note' => $probe['diagnostic_note'],
-    'case' => fetch_case_by_id($caseId, false),
+    'case' => $updatedCase,
 ]);

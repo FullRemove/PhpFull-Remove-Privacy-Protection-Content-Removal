@@ -616,3 +616,183 @@ export function filterAndSortPaymentHistory(
     },
   };
 }
+
+export type PaymentMethodControlKey =
+  | 'zaincash'
+  | 'qicard'
+  | 'fib'
+  | 'gammal_tech'
+  | 'bank_transfer'
+  | 'card_transfer'
+  | 'cash';
+
+export const CORE_PAYMENT_METHOD_KEYS: Array<'zaincash' | 'qicard' | 'fib' | 'gammal_tech'> = [
+  'zaincash',
+  'qicard',
+  'fib',
+  'gammal_tech',
+];
+
+export const SECONDARY_PAYMENT_METHOD_KEYS: Array<'bank_transfer' | 'card_transfer' | 'cash'> = [
+  'bank_transfer',
+  'card_transfer',
+  'cash',
+];
+
+export interface SystemPaymentMethodsConfig {
+  zaincash: boolean;
+  qicard: boolean;
+  fib: boolean;
+  gammal_tech: boolean;
+  bank_transfer: boolean;
+  card_transfer: boolean;
+  cash: boolean;
+}
+
+export interface SystemControlsConfig {
+  payment_methods: SystemPaymentMethodsConfig;
+  case_submissions_paused: boolean;
+  case_pause_message: string;
+  updated_by?: string;
+  updated_at?: string;
+}
+
+export const DEFAULT_SYSTEM_CONTROLS: SystemControlsConfig = {
+  payment_methods: {
+    zaincash: true,
+    qicard: true,
+    fib: true,
+    gammal_tech: true,
+    bank_transfer: true,
+    card_transfer: true,
+    cash: true,
+  },
+  case_submissions_paused: false,
+  case_pause_message: '',
+  updated_by: 'system',
+  updated_at: '2026-01-01T00:00:00.000Z',
+};
+
+/**
+ * Core Administrators ('owner', 'admin', or active non-customer 'operations_admin')
+ * may activate/deactivate payment methods and pause/resume new case submissions.
+ */
+export function canManageSystemControls(
+  accountRole?: string | null,
+  platformRole?: string | null
+): boolean {
+  const cleanAccount = String(accountRole || '').trim().toLowerCase();
+  if (!cleanAccount || cleanAccount === 'customer') return false;
+  if (cleanAccount === 'owner' || cleanAccount === 'admin') return true;
+  const cleanPlatform = String(platformRole || '').trim().toLowerCase();
+  return cleanPlatform === 'operations_admin';
+}
+
+function coerceControlBool(raw: unknown, fallback: boolean): boolean {
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'number') return raw !== 0;
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase();
+    if (clean === 'true' || clean === '1' || clean === 'yes' || clean === 'on') return true;
+    if (clean === 'false' || clean === '0' || clean === 'no' || clean === 'off') return false;
+  }
+  return fallback;
+}
+
+export function normalizeSystemControls(
+  raw?: unknown,
+  fallback: SystemControlsConfig = DEFAULT_SYSTEM_CONTROLS
+): SystemControlsConfig {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const srcMethods =
+    src.payment_methods && typeof src.payment_methods === 'object'
+      ? (src.payment_methods as Record<string, unknown>)
+      : src;
+
+  const methods: SystemPaymentMethodsConfig = {
+    zaincash: coerceControlBool(
+      srcMethods.zaincash ?? src.zaincash_enabled,
+      fallback.payment_methods.zaincash
+    ),
+    qicard: coerceControlBool(
+      srcMethods.qicard ?? src.qicard_enabled,
+      fallback.payment_methods.qicard
+    ),
+    fib: coerceControlBool(
+      srcMethods.fib ?? src.fib_enabled,
+      fallback.payment_methods.fib
+    ),
+    gammal_tech: coerceControlBool(
+      srcMethods.gammal_tech ?? src.gammal_tech_enabled,
+      fallback.payment_methods.gammal_tech
+    ),
+    bank_transfer: coerceControlBool(
+      srcMethods.bank_transfer ?? src.bank_transfer_enabled,
+      fallback.payment_methods.bank_transfer
+    ),
+    card_transfer: coerceControlBool(
+      srcMethods.card_transfer ?? src.card_transfer_enabled,
+      fallback.payment_methods.card_transfer
+    ),
+    cash: coerceControlBool(
+      srcMethods.cash ?? src.cash_enabled,
+      fallback.payment_methods.cash
+    ),
+  };
+
+  const paused = coerceControlBool(
+    src.case_submissions_paused,
+    fallback.case_submissions_paused
+  );
+  const pauseMessage =
+    src.case_pause_message !== undefined
+      ? stripDangerousText(src.case_pause_message, 400)
+      : fallback.case_pause_message;
+
+  return {
+    payment_methods: methods,
+    case_submissions_paused: paused,
+    case_pause_message: pauseMessage,
+    updated_by: stripDangerousText(src.updated_by ?? fallback.updated_by ?? 'system', 120) || 'system',
+    updated_at: stripDangerousText(src.updated_at ?? fallback.updated_at ?? '', 64) || undefined,
+  };
+}
+
+export function isPaymentMethodEnabledForCustomers(
+  controls: SystemControlsConfig | null | undefined,
+  method: string,
+  options?: { gammalConfigured?: boolean }
+): boolean {
+  const resolved = normalizeSystemControls(controls);
+  const key = String(method || '').trim().toLowerCase();
+  if (key === 'gammal_tech') {
+    if (!resolved.payment_methods.gammal_tech) return false;
+    if (options && options.gammalConfigured !== undefined) {
+      return Boolean(options.gammalConfigured);
+    }
+    return true;
+  }
+  if (key === 'card_gateway') {
+    return resolved.payment_methods.card_transfer;
+  }
+  if (
+    key === 'zaincash' ||
+    key === 'qicard' ||
+    key === 'fib' ||
+    key === 'bank_transfer' ||
+    key === 'card_transfer' ||
+    key === 'cash'
+  ) {
+    return resolved.payment_methods[key];
+  }
+  return true;
+}
+
+export function filterVisibleCustomerPaymentMethods<T extends { id: string }>(
+  methods: T[],
+  controls: SystemControlsConfig | null | undefined,
+  options?: { gammalConfigured?: boolean }
+): T[] {
+  return methods.filter((m) => isPaymentMethodEnabledForCustomers(controls, m.id, options));
+}
+

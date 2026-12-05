@@ -13,7 +13,9 @@ if ($method === 'GET') {
     json_response([
         'ok' => true,
         'wallets' => fetch_clinic_wallets($pdo),
+        'system_controls' => fetch_system_controls($pdo),
         'can_manage' => can_manage_clinic_wallets((string) ($user['role'] ?? 'customer')),
+        'can_manage_system_controls' => can_manage_system_controls((string) ($user['role'] ?? 'customer'), resolve_platform_role($user)),
     ]);
 }
 

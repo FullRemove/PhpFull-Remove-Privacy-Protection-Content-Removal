@@ -17,6 +17,23 @@ if ($projectId === '') {
 }
 
 $pdo = db();
+$controls = fetch_system_controls($pdo);
+if (empty($controls['payment_methods']['gammal_tech'])) {
+    write_audit_log(
+        $user['email'],
+        'payment_method_disabled_blocked',
+        'payment',
+        $invoiceId ?: 'gammal_tech',
+        get_customer_workspace_name($user['email']),
+        ['attempted_method' => 'gammal_tech'],
+        ['actor_role' => (string) ($user['role'] ?? 'customer'), 'category' => 'payment_billing', 'severity' => 'warning', 'outcome' => 'denied']
+    );
+    json_response([
+        'error' => 'Gammal Tech payment gateway is currently disabled by Core Administration.',
+        'code' => 'PAYMENT_METHOD_DISABLED',
+    ], 403);
+}
+
 $iStmt = $pdo->prepare('SELECT * FROM invoices WHERE id = ? AND LOWER(customer_email) = ? LIMIT 1');
 $iStmt->execute([$invoiceId, strtolower($user['email'])]);
 $invoice = $iStmt->fetch();

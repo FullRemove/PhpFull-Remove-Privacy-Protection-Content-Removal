@@ -42,8 +42,10 @@ return [
     // Secret token protecting HTTP /api/cron/watchlist-sweep.php calls (64 hex chars recommended)
     'CRON_SECRET' => '',
 
-    // Comma-separated staff emails alerted when monitored removed URLs reappear online
+    // Comma-separated staff emails alerted alongside fullremove2026@gmail.com and contact@fremove.com
     'ALERT_STAFF_EMAILS' => '',
+    // Optional explicit canonical URL (e.g. https://fremove.com) for links inside transactional emails
+    'APP_URL' => 'https://fremove.com',
 
     // Gammal Tech Payment Project ID (from my.gammal.tech -> Fremove -> Project Details)
     'GAMMAL_PROJECT_ID' => '',

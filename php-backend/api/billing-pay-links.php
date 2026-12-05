@@ -58,6 +58,7 @@ if ($method === 'GET') {
     json_response([
         'ok' => true,
         'wallets' => fetch_clinic_wallets($pdo),
+        'system_controls' => fetch_system_controls($pdo),
         'can_manage_wallets' => can_manage_clinic_wallets($role),
         'can_create_links' => can_create_payment_links($role),
         'links' => $linksOut,
@@ -171,6 +172,13 @@ if (!$invoice) {
 
 $rawProvider = strtolower(trim((string) ($body['provider'] ?? 'zaincash')));
 $provider = in_array($rawProvider, ['zaincash', 'qicard', 'fib'], true) ? $rawProvider : 'zaincash';
+$controls = fetch_system_controls($pdo);
+if (!is_payment_method_enabled($controls, $provider)) {
+    $label = get_provider_display_name($provider);
+    json_response([
+        'error' => "{$label} payment method is currently disabled by Core Administration. Activate it or pick another active method.",
+    ], 403);
+}
 $wallets = fetch_clinic_wallets($pdo);
 $walletAddress = $provider === 'zaincash'
     ? $wallets['zaincash_wallet']

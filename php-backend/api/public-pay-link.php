@@ -64,6 +64,7 @@ if ($method === 'GET') {
             'payment_id' => $linkRow['payment_id'],
             'transaction_ref' => $linkRow['transaction_ref'],
             'instructions' => $wallets['instructions'] ?? '',
+            'provider_enabled' => is_payment_method_enabled(fetch_system_controls($pdo), (string) $linkRow['provider']),
         ],
         'invoice_summary' => array_merge([
             'invoice_number' => $invoice['invoice_number'],
@@ -102,6 +103,10 @@ if (!$invoice) {
 
 if ($linkRow['status'] === 'cancelled') {
     json_response(['error' => 'This payment link has been cancelled.'], 409);
+}
+if (!is_payment_method_enabled(fetch_system_controls($pdo), (string) $linkRow['provider'])) {
+    $provLabel = get_provider_display_name((string) $linkRow['provider']);
+    json_response(['error' => "{$provLabel} payments are currently disabled by Core Administration."], 403);
 }
 if (!empty($linkRow['expires_at'])) {
     $expTs = strtotime((string) $linkRow['expires_at']);
@@ -222,6 +227,18 @@ write_audit_log(
     ],
     ['actor_role' => 'customer', 'category' => 'payment_billing']
 );
+
+notify_client_payment_decision((string) $invoice['customer_email'], [
+    'decision' => 'approved',
+    'invoice_number' => $invoice['invoice_number'],
+    'case_number' => $invoice['case_number'] ?? '',
+    'reference' => $rawRef,
+    'method' => $linkRow['provider'],
+    'payment_type' => $linkRow['payment_type'],
+    'amount_usd' => $linkAmount,
+    'remaining_balance_usd' => $newRemaining,
+    'admin_note' => $adminNote,
+]);
 
 $pStmt = $pdo->prepare('SELECT * FROM payments WHERE id = ? LIMIT 1');
 $pStmt->execute([$payId]);

@@ -46,8 +46,10 @@ return [
     // Set CRON_SECRET (32+ random characters) if triggering /api/cron/watchlist-sweep.php via HTTP/cURL.
     // CLI execution via Hostinger hPanel Cron Jobs runs directly without HTTP tokens.
     'CRON_SECRET' => '',
-    // Optional comma-separated staff emails notified alongside the customer when removed content reappears
+    // Optional comma-separated staff emails notified alongside fullremove2026@gmail.com and contact@fremove.com
     'ALERT_STAFF_EMAILS' => '',
+    // Optional public base URL for transactional email deep links (auto-detected from domain when empty)
+    'APP_URL' => '',
 
     // Set to false before launching publicly in production
     'ALLOW_DEV_LOGIN_CODE' => true,

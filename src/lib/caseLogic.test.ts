@@ -95,6 +95,14 @@ import {
   resolveSmtpPassCandidates,
   resolveSmtpTransportPlan,
   sanitizeConfigValue,
+  ADMIN_OPERATIONAL_ALERT_EMAILS,
+  normalizePublicAppBaseUrl,
+  resolveCoreAdminAlertRecipients,
+  buildAdminNewCaseAlertEmail,
+  buildAdminPendingPaymentAlertEmail,
+  buildClientPaymentDecisionEmail,
+  buildClientStaffReplyEmail,
+  buildClientCaseResolutionOrCertificateEmail,
   type AuditEventRecord,
   type InvoiceRecord,
   type PaymentSubmission,
@@ -2157,6 +2165,17 @@ test('evaluateSecurityPosture flags dev code preview in production and clears wh
   assert.equal(hardenedProd.needs_attention, false);
   assert.equal(hardenedProd.critical_production_warning, false);
   assert.deepEqual(hardenedProd.alerts, []);
+
+  const authFailedPosture = evaluateSecurityPosture({
+    runtime: 'node',
+    isProductionEnv: false,
+    devLoginCodeEnabled: true,
+    smtpConfigured: true,
+    smtpAuthFailed: true,
+    cronSecretConfigured: true,
+  });
+  assert.equal(authFailedPosture.smtp_auth_failed, true);
+  assert.deepEqual(authFailedPosture.alerts, ['dev_login_code_active', 'smtp_auth_failed']);
 });
 
 import {
@@ -2353,9 +2372,16 @@ test('sanitizeConfigValue, resolveSmtpTransportPlan, evaluateOtpStartDelivery, a
     ['abcdefghijklmnop', 'abcd efgh ijkl mnop']
   );
   assert.deepEqual(
+    resolveSmtpPassCandidates('smtp.gmail.com', 'abcd-efgh-ijkl-mnop'),
+    ['abcdefghijklmnop', 'abcd-efgh-ijkl-mnop']
+  );
+  assert.deepEqual(
     resolveSmtpPassCandidates('smtp.hostinger.com', '"MyPass 1234"'),
     ['MyPass 1234']
   );
+  assert.equal(normalizeSmtpAuthUser('"Full Remove <fullremove2026@gmail.com>"'), 'fullremove2026@gmail.com');
+  assert.equal(classifySmtpError(Object.assign(new Error('Invalid login: 535 5.7.8 Authentication failed.'), { code: 'EAUTH', responseCode: 535 })).isAuthFailure, true);
+  assert.equal(classifySmtpError(Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' })).code, 'ECONN');
 
   // 2. SMTP transport plan handles 465->587 fallback and forces STARTTLS (secure:false) on 587
   assert.deepEqual(resolveSmtpTransportPlan({ port: 465, secure: 'true' }), [
@@ -2715,4 +2741,132 @@ test('Stage 2 authorization validation, Stage 3 receipt file validation, and dep
   assert.equal(unlockedAfterDeposit.workspaceLocked, false);
   assert.equal(unlockedAfterDeposit.approvedCaseCount, 1);
 });
+
+test('Core Admin recipient resolver, public URL sanitizer, and transactional email builders protect against XSS & header injection', () => {
+  // Always includes both Core Admin mailboxes plus deduplicated ALERT_STAFF_EMAILS
+  const admins = resolveCoreAdminAlertRecipients('ops@fremove.com, fullremove2026@gmail.com, invalid-email, sec@example.com');
+  assert.deepEqual(admins, [
+    'fullremove2026@gmail.com',
+    'contact@fremove.com',
+    'ops@fremove.com',
+    'sec@example.com',
+  ]);
+  assert.ok(ADMIN_OPERATIONAL_ALERT_EMAILS.includes('contact@fremove.com'));
+
+  // URL sanitization blocks javascript: / malformed URLs
+  assert.equal(normalizePublicAppBaseUrl('https://fremove.com/'), 'https://fremove.com');
+  assert.equal(normalizePublicAppBaseUrl('http://localhost:3000/workspace'), 'http://localhost:3000');
+  assert.equal(normalizePublicAppBaseUrl('javascript:alert(1)'), 'https://fremove.com');
+  assert.equal(normalizePublicAppBaseUrl('https://fremove.com\r\nBcc: evil@x.com'), 'https://fremove.com');
+
+  // Admin alert: new case submitted with HTML/CRLF payloads escaped cleanly
+  const newCaseMail = buildAdminNewCaseAlertEmail({
+    caseNumber: 'FR-2026-4010\r\nBcc: attacker@x.com',
+    title: '<script>alert(1)</script> Impostor Account',
+    customerName: 'Zaid Hassan',
+    customerEmail: 'zaid@example.com',
+    platform: 'Instagram',
+    complaintType: 'impersonation',
+    sourceUrl: 'https://instagram.com/fake-zaid',
+    serviceName: 'Impostor Account Removal',
+    invoiceNumber: 'INV-2026-4010',
+    amountUsd: 150,
+    signerName: 'Zaid Hassan',
+    hasInitialProof: true,
+    appBaseUrl: 'https://fremove.com',
+  });
+  assert.ok(!newCaseMail.subject.includes('\r') && !newCaseMail.subject.includes('\n'));
+  assert.ok(newCaseMail.html.includes('https://fremove.com/platform-ops'));
+  assert.ok(newCaseMail.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(!newCaseMail.html.includes('<script>'));
+  assert.ok(newCaseMail.html.includes('AES-256-GCM encrypted in Vault'));
+
+  // Admin alert: pending payment proof
+  const pendingPayMail = buildAdminPendingPaymentAlertEmail({
+    paymentId: 'pay-9001',
+    invoiceNumber: 'INV-2026-4010',
+    caseNumber: 'FR-2026-4010',
+    customerEmail: 'zaid@example.com',
+    method: 'zaincash',
+    paymentType: 'deposit',
+    reference: 'ZC-88412',
+    amountUsd: 75,
+    hasEncryptedReceipt: true,
+    receiptFileName: 'receipt.pdf',
+    appBaseUrl: 'https://fremove.com',
+  });
+  assert.ok(pendingPayMail.subject.includes('INV-2026-4010'));
+  assert.ok(pendingPayMail.subject.includes('$75.00 USD'));
+  assert.ok(pendingPayMail.html.includes('https://fremove.com/platform-ops'));
+  assert.ok(pendingPayMail.html.includes('receipt.pdf'));
+
+  // Client decision: Approved
+  const approvedMail = buildClientPaymentDecisionEmail({
+    decision: 'approved',
+    invoiceNumber: 'INV-2026-4010',
+    caseNumber: 'FR-2026-4010',
+    reference: 'ZC-88412',
+    method: 'zaincash',
+    amountUsd: 75,
+    remainingBalanceUsd: 75,
+    paymentType: 'deposit',
+    appBaseUrl: 'https://fremove.com',
+  });
+  assert.ok(approvedMail.html.includes('Your workspace is unlocked—track your case live'));
+  assert.ok(approvedMail.html.includes('$75.00 USD remaining on your payment plan'));
+  assert.ok(approvedMail.html.includes('https://fremove.com/workspace'));
+
+  // Client decision: Rejected with reason + Stage 3 link
+  const rejectedMail = buildClientPaymentDecisionEmail({
+    decision: 'rejected',
+    invoiceNumber: 'INV-2026-4010',
+    reference: 'ZC-88412',
+    method: 'zaincash',
+    amountUsd: 75,
+    adminNote: 'Receipt cropped out transaction ID. Upload full screenshot.',
+    appBaseUrl: 'https://fremove.com',
+  });
+  assert.ok(rejectedMail.html.includes('Receipt cropped out transaction ID. Upload full screenshot.'));
+  assert.ok(rejectedMail.html.includes('https://fremove.com/workspace?stage=payment'));
+
+  // Client staff reply email
+  const replyMail = buildClientStaffReplyEmail({
+    caseNumber: 'FR-2026-4010',
+    title: 'Impostor Account',
+    platform: 'Instagram',
+    senderEmail: 'fullremove2026@gmail.com',
+    message: 'We filed escalation <Ref#99> directly with Meta Trust & Safety.',
+    appBaseUrl: 'https://fremove.com',
+  });
+  assert.ok(replyMail.html.includes('&lt;Ref#99&gt;'));
+  assert.ok(replyMail.html.includes('https://fremove.com/workspace'));
+
+  // Client content removed / case resolved / certificate issued emails
+  const removedMail = buildClientCaseResolutionOrCertificateEmail({
+    eventKind: 'content_removed',
+    caseNumber: 'FR-2026-4010',
+    title: 'Impostor Account',
+    platform: 'Instagram',
+    sourceUrl: 'https://instagram.com/fake-zaid',
+    status: 'action_taken',
+    diagnosticNote: 'HTTP 404 confirmed on target URL.',
+    appBaseUrl: 'https://fremove.com',
+  });
+  const expectedSeal = computeVerificationSealCode('FR-2026-4010');
+  assert.ok(removedMail.html.includes(expectedSeal));
+  assert.ok(removedMail.html.includes(`https://fremove.com/verify?code=${expectedSeal}`));
+
+  const certMail = buildClientCaseResolutionOrCertificateEmail({
+    eventKind: 'certificate_issued',
+    caseNumber: 'FR-2026-4010',
+    title: 'Impostor Account',
+    platform: 'Instagram',
+    sourceUrl: 'https://instagram.com/fake-zaid',
+    status: 'resolved',
+    appBaseUrl: 'https://fremove.com',
+  });
+  assert.ok(certMail.subject.includes(expectedSeal));
+  assert.ok(certMail.html.includes('Official Final Removal Certificate'));
+});
+
 

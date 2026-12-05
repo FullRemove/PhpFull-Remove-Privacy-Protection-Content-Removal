@@ -15,6 +15,7 @@ import {
   QrCode,
   RefreshCw,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Users,
@@ -1520,11 +1521,11 @@ export function StaffPage({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
                 <div className="text-xs font-semibold text-[#081121]">
                   {t.staff.caseModal.actionsTitle}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
                   <label className="text-xs text-slate-500" htmlFor="staff-assignee">
                     {t.staff.caseModal.assignedTo}
                   </label>
@@ -1532,7 +1533,7 @@ export function StaffPage({
                     id="staff-assignee"
                     value={selectedCase.assigned_to || ''}
                     onChange={(e) => runCaseAction('assign', undefined, { assignee: e.target.value })}
-                    className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
+                    className="w-full sm:w-auto min-w-0 max-w-full rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs text-[#081121] outline-none focus:border-[#0B4EA2]"
                   >
                     <option value="">{t.staff.caseModal.unassignedPool}</option>
                     {data?.staff
@@ -1569,6 +1570,21 @@ export function StaffPage({
                   >
                     <FileText className="h-3.5 w-3.5" />
                     <span>{t.enhancements.certificate.downloadBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isReadOnly || !selectedCaseWorkflow?.paymentCleared}
+                    title={
+                      !selectedCaseWorkflow?.paymentCleared
+                        ? t.workflowPipeline.staffGateBlockedTitle
+                        : undefined
+                    }
+                    data-testid="staff-issue-cert-btn"
+                    onClick={() => runCaseAction('issue_certificate', actionNote)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{t.enhancements.certificate.issueEmailBtn}</span>
                   </button>
                   <button
                     type="button"

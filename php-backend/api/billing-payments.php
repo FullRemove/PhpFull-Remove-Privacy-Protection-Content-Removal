@@ -73,6 +73,7 @@ if ($method === 'GET') {
             'pendingUsd' => round($pendingTotal, 2),
         ],
         'invoices' => $invoicesOut,
+        'system_controls' => fetch_system_controls($pdo),
     ]);
 }
 
@@ -84,6 +85,24 @@ $invoiceId = trim((string) ($body['invoice_id'] ?? ''));
 $methodRaw = strtolower(trim((string) ($body['method'] ?? 'bank_transfer')));
 $allowedMethods = ['zaincash', 'qicard', 'fib', 'bank_transfer', 'cash', 'card_transfer', 'manual'];
 $payMethod = in_array($methodRaw, $allowedMethods, true) ? $methodRaw : 'bank_transfer';
+
+$controls = fetch_system_controls($pdo);
+if (!is_payment_method_enabled($controls, $payMethod)) {
+    write_audit_log(
+        $user['email'],
+        'payment_method_disabled_blocked',
+        'payment',
+        $invoiceId ?: 'payment',
+        get_customer_workspace_name($user['email']),
+        ['attempted_method' => $payMethod],
+        ['actor_role' => (string) ($user['role'] ?? 'customer'), 'category' => 'payment_billing', 'severity' => 'warning', 'outcome' => 'denied']
+    );
+    json_response([
+        'error' => 'Selected payment method is currently disabled by Core Administration. Please choose another available payment method.',
+        'code' => 'PAYMENT_METHOD_DISABLED',
+    ], 403);
+}
+
 $reference = strip_safe_text($body['reference'] ?? '', 120);
 $payerName = strip_safe_text($body['payer_name'] ?? '', 80);
 $proofNotes = strip_safe_text($body['notes'] ?? '', 240);
@@ -230,6 +249,22 @@ record_audit(
         'has_encrypted_receipt' => $receiptVaultId !== null,
     ]
 );
+
+notify_core_admin_pending_payment([
+    'payment_id' => $payId,
+    'invoice_number' => $invoice['invoice_number'],
+    'case_number' => $invoice['case_number'] ?? '',
+    'customer_name' => $user['name'] ?: $user['email'],
+    'customer_email' => $user['email'],
+    'method' => $payMethod,
+    'payment_type' => $allocation['payment_type'],
+    'reference' => $reference,
+    'amount_usd' => (float) $allocation['amount_usd'],
+    'admin_note' => $proofSummary,
+    'has_encrypted_receipt' => $receiptVaultId !== null,
+    'receipt_file_name' => $receiptFileName ?? '',
+    'submitted_at' => $now,
+]);
 
 $pOutStmt = $pdo->prepare('SELECT * FROM payments WHERE id = ? LIMIT 1');
 $pOutStmt->execute([$payId]);

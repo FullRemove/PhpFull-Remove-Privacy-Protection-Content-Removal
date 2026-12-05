@@ -11,6 +11,11 @@ import multer from 'multer';
 import nodemailer from 'nodemailer';
 import {
   applyCaseTransition,
+  buildAdminNewCaseAlertEmail,
+  buildAdminPendingPaymentAlertEmail,
+  buildClientCaseResolutionOrCertificateEmail,
+  buildClientPaymentDecisionEmail,
+  buildClientStaffReplyEmail,
   buildReappearanceAlertEmail,
   buildThirtyDayAuditSeries,
   canCustomerRequestRecheck,
@@ -44,10 +49,12 @@ import {
   MAX_RECEIPT_FILE_BYTES,
   normalizeGuidedPaymentMethod,
   normalizeKycStatus,
+  normalizePublicAppBaseUrl,
   normalizeTrackingCode,
   parseRdapDomainResponse,
   parseRdapIpResponse,
   resolveAuditEventCategoryKey,
+  resolveCoreAdminAlertRecipients,
   resolveDefaultAccountRoleForEmail,
   resolveServicePackageForCase,
   resolveSmtpPassCandidates,
@@ -79,6 +86,7 @@ import {
   type PlatformRoleName,
   type PlatformRoleRecord,
   type ProtectionCase,
+  type TransactionalEmailPayload,
   type VerificationCheckItem,
   type VisitorSessionRecord,
   type WatchlistSweepItemResult,
@@ -100,16 +108,21 @@ import {
   calculatePaymentLinkAmount,
   canCreatePaymentLinks,
   canManageClinicWallets,
+  canManageSystemControls,
   computeInvoiceBalanceSummary,
   DEFAULT_CLINIC_WALLETS,
+  DEFAULT_SYSTEM_CONTROLS,
   evaluatePayLinkSettlement,
   filterAndSortPaymentHistory,
   getProviderDisplayName,
+  isPaymentMethodEnabledForCustomers,
+  normalizeSystemControls,
   normalizeWhatsAppPhone,
   sanitizeWalletConfigInput,
   type ClinicWalletConfig,
   type PaymentLinkRecord,
   type PaymentLinkType,
+  type SystemControlsConfig,
   type WalletProvider,
 } from './src/lib/paymentLinks.ts';
 
@@ -222,6 +235,7 @@ interface StoreData {
   auditLog: AuditEventRecord[];
   visitorSessions: VisitorSessionRecord[];
   clinicWallets?: ClinicWalletConfig;
+  systemControls?: SystemControlsConfig;
   paymentLinks?: PaymentLinkRecord[];
 }
 
@@ -352,6 +366,60 @@ async function sendOtpEmailIfConfigured(recipientEmail: string, code: string): P
     </div>`,
     `Your one-time Full Remove verification code is: ${safeCode}\n\nThis code expires in 15 minutes. If you did not request this sign-in, please ignore this email.`
   );
+}
+
+function detectAppBaseUrl(req?: Request): string {
+  const configured = cleanEnv('APP_URL');
+  if (configured) {
+    return normalizePublicAppBaseUrl(configured);
+  }
+  if (req) {
+    const origin = String(req.headers.origin || '').trim();
+    if (origin) {
+      return normalizePublicAppBaseUrl(origin);
+    }
+    const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'http')
+      .split(',')[0]
+      .trim();
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim();
+    if (hostHeader) {
+      const scheme =
+        !hostHeader.startsWith('localhost') && !hostHeader.startsWith('127.0.0.1')
+          ? 'https'
+          : protoHeader || 'http';
+      return normalizePublicAppBaseUrl(`${scheme}://${hostHeader}`);
+    }
+  }
+  return 'https://fremove.com';
+}
+
+function dispatchTransactionalEmail(
+  recipients: string[],
+  payload: TransactionalEmailPayload
+): void {
+  if (!isSmtpConfigured()) return;
+  const unique = Array.from(
+    new Set(
+      recipients
+        .map((r) => String(r || '').replace(/[\r\n\0]+/g, '').trim().toLowerCase())
+        .filter((r) => validateEmail(r))
+    )
+  );
+  if (unique.length === 0) return;
+  void Promise.allSettled(
+    unique.map((recipient) =>
+      sendEmailIfConfigured(recipient, payload.subject, payload.html, payload.text)
+    )
+  ).then((results) => {
+    for (let i = 0; i < results.length; i++) {
+      const result = results[i];
+      if (result.status === 'rejected') {
+        console.error(`[Transactional Mail] Failed sending to ${unique[i]}:`, result.reason);
+      }
+    }
+  });
 }
 
 const rateBuckets = new Map<string, number[]>();
@@ -881,7 +949,24 @@ function createSeedStore(): StoreData {
     auditLog: [],
     visitorSessions: [],
     clinicWallets: { ...DEFAULT_CLINIC_WALLETS },
+    systemControls: {
+      ...DEFAULT_SYSTEM_CONTROLS,
+      payment_methods: { ...DEFAULT_SYSTEM_CONTROLS.payment_methods },
+    },
     paymentLinks: [],
+  };
+}
+
+function getStoreSystemControls(store: StoreData): SystemControlsConfig {
+  return normalizeSystemControls(store.systemControls, DEFAULT_SYSTEM_CONTROLS);
+}
+
+function getPublicSystemControlsPayload(store: StoreData) {
+  const full = getStoreSystemControls(store);
+  return {
+    payment_methods: full.payment_methods,
+    case_submissions_paused: full.case_submissions_paused,
+    case_pause_message: full.case_pause_message,
   };
 }
 
@@ -910,6 +995,7 @@ function loadStore(): StoreData {
         fib_label: parsed.clinicWallets.fib_label ?? DEFAULT_CLINIC_WALLETS.fib_label,
       };
     }
+    parsed.systemControls = normalizeSystemControls(parsed.systemControls, DEFAULT_SYSTEM_CONTROLS);
     if (!Array.isArray(parsed.paymentLinks)) parsed.paymentLinks = [];
     for (const c of parsed.cases || []) {
       if (!Array.isArray(c.evidence)) c.evidence = [];
@@ -1342,6 +1428,7 @@ async function startServer() {
       verified_checks: verifiedChecks,
       archived_evidence: archivedEvidence,
       supported_platforms: 6,
+      system_controls: getPublicSystemControlsPayload(store),
     });
   });
 
@@ -1798,6 +1885,7 @@ async function startServer() {
       payments,
       supportTickets,
       dataRequests,
+      system_controls: getStoreSystemControls(store),
     });
   });
 
@@ -1805,6 +1893,26 @@ async function startServer() {
     const store = loadStore();
     const user = requireActiveUser(req, res, store);
     if (!user) return;
+
+    const controls = getStoreSystemControls(store);
+    if (controls.case_submissions_paused) {
+      const pauseErr =
+        controls.case_pause_message ||
+        'New case submissions are temporarily paused by administration. Existing active cases and billing continue normally.';
+      recordAudit(
+        store,
+        user.email,
+        'case_submission_paused_blocked',
+        'case',
+        'new_case',
+        getCustomerWorkspaceName(store, user.email),
+        { paused_by_admin: true },
+        { actorRole: user.role, category: 'system_modification', severity: 'info', outcome: 'denied' }
+      );
+      saveStore(store);
+      res.status(403).json({ error: pauseErr, code: 'CASE_SUBMISSIONS_PAUSED' });
+      return;
+    }
 
     const {
       title = '',
@@ -2020,6 +2128,25 @@ async function startServer() {
       { case_number: newCase.case_number, service_code: pkg.code, amount_usd: pkg.priceUsd }
     );
     saveStore(store);
+    dispatchTransactionalEmail(
+      resolveCoreAdminAlertRecipients(cleanEnv('ALERT_STAFF_EMAILS')),
+      buildAdminNewCaseAlertEmail({
+        caseNumber: newCase.case_number,
+        title: newCase.title,
+        customerName: newCase.customer_name,
+        customerEmail: newCase.customer_email,
+        platform: newCase.platform,
+        complaintType: newCase.complaint_type,
+        sourceUrl: newCase.source_url,
+        serviceName: pkg.name,
+        invoiceNumber: invoice.invoice_number,
+        amountUsd: pkg.priceUsd,
+        signerName: newCase.authorization_signer_name,
+        hasInitialProof: Boolean(proofBuffer),
+        submittedAt: newCase.submitted_at,
+        appBaseUrl: detectAppBaseUrl(req),
+      })
+    );
     const safeNewCase = sanitizeCaseForCustomer(newCase);
     pushCustomerEvent(user.email, { type: 'case:updated', case: safeNewCase });
     res.json({ ok: true, case: safeNewCase, invoice });
@@ -2258,7 +2385,32 @@ async function startServer() {
       target.case_number,
       getCustomerWorkspaceName(store, target.customer_email)
     );
+    if (user.role !== 'customer') {
+      addAndPushNotification(store, {
+        id: 'not-' + crypto.randomUUID().slice(0, 8),
+        user_email: target.customer_email,
+        title: `New team reply on ${target.case_number}`,
+        body: text.slice(0, 140),
+        read: false,
+        created_at: now,
+      });
+      pushCustomerEvent(target.customer_email, { type: 'workspace:refresh' });
+    }
     saveStore(store);
+    if (user.role !== 'customer') {
+      dispatchTransactionalEmail(
+        [target.customer_email],
+        buildClientStaffReplyEmail({
+          caseNumber: target.case_number,
+          title: target.title,
+          platform: target.platform,
+          senderEmail: user.email,
+          message: text,
+          sentAt: now,
+          appBaseUrl: detectAppBaseUrl(req),
+        })
+      );
+    }
     pushCustomerEvent(target.customer_email, {
       type: 'case:updated',
       case: sanitizeCaseForCustomer(target),
@@ -2752,6 +2904,7 @@ async function startServer() {
       payments: result.items,
       summary: result.summary,
       invoices: userInvoices,
+      system_controls: getStoreSystemControls(store),
     });
   });
 
@@ -2791,6 +2944,34 @@ async function startServer() {
       }
 
       const cleanMethod = normalizeGuidedPaymentMethod(String(method));
+      const controls = getStoreSystemControls(store);
+      const anyManualEnabled = ['zaincash', 'qicard', 'fib', 'bank_transfer', 'card_transfer', 'cash'].some(
+        (m) => controls.payment_methods[m as keyof typeof controls.payment_methods]
+      );
+      const methodAllowed =
+        cleanMethod === 'manual'
+          ? anyManualEnabled
+          : isPaymentMethodEnabledForCustomers(controls, cleanMethod);
+      if (!methodAllowed) {
+        recordAudit(
+          store,
+          user.email,
+          'payment_method_disabled_blocked',
+          'payment',
+          invoice.id,
+          getCustomerWorkspaceName(store, user.email),
+          { attempted_method: cleanMethod },
+          { actorRole: user.role, category: 'payment_billing', severity: 'warning', outcome: 'denied' }
+        );
+        saveStore(store);
+        res.status(403).json({
+          error:
+            'Selected payment method is currently disabled by Core Administration. Please choose another available payment method.',
+          code: 'PAYMENT_METHOD_DISABLED',
+        });
+        return;
+      }
+
       const cleanPayer = String(payer_name || '').trim().slice(0, 80);
       const cleanNotes = String(notes || '').trim().slice(0, 240);
       const cleanPlan = String(payment_plan || 'full').trim().toLowerCase();
@@ -2945,6 +3126,26 @@ async function startServer() {
         }
       );
       saveStore(store);
+      const linkedCasePay = store.cases.find((c) => c.id === invoice.case_id);
+      dispatchTransactionalEmail(
+        resolveCoreAdminAlertRecipients(cleanEnv('ALERT_STAFF_EMAILS')),
+        buildAdminPendingPaymentAlertEmail({
+          paymentId: payment.id,
+          invoiceNumber: invoice.invoice_number,
+          caseNumber: linkedCasePay?.case_number || invoice.case_number,
+          customerName: user.name || user.email,
+          customerEmail: user.email,
+          method: payment.method,
+          paymentType: payment.payment_type || 'full',
+          reference: payment.reference,
+          amountUsd: payment.amount_usd,
+          adminNote: payment.admin_note,
+          hasEncryptedReceipt: Boolean(receiptVaultId),
+          receiptFileName: receiptName || undefined,
+          submittedAt: now,
+          appBaseUrl: detectAppBaseUrl(req),
+        })
+      );
       res.json({ ok: true, payment: formatPaymentForClient(payment) });
     };
 
@@ -3020,6 +3221,25 @@ async function startServer() {
     const user = requireActiveUser(req, res, store);
     if (!user) return;
     const { invoice_id, cardholder_name = '', card_last4 = '' } = req.body || {};
+    const controls = getStoreSystemControls(store);
+    if (!isPaymentMethodEnabledForCustomers(controls, 'card_transfer')) {
+      recordAudit(
+        store,
+        user.email,
+        'payment_method_disabled_blocked',
+        'payment',
+        String(invoice_id || 'card_gateway'),
+        getCustomerWorkspaceName(store, user.email),
+        { attempted_method: 'card_transfer' },
+        { actorRole: user.role, category: 'payment_billing', severity: 'warning', outcome: 'denied' }
+      );
+      saveStore(store);
+      res.status(403).json({
+        error: 'Direct card checkout is currently disabled by Core Administration.',
+        code: 'PAYMENT_METHOD_DISABLED',
+      });
+      return;
+    }
     const invoice = store.invoices.find(
       (i) => i.id === invoice_id && i.customer_email === user.email
     );
@@ -3093,6 +3313,20 @@ async function startServer() {
       }
     );
     saveStore(store);
+    dispatchTransactionalEmail(
+      [user.email],
+      buildClientPaymentDecisionEmail({
+        decision: 'approved',
+        invoiceNumber: invoice.invoice_number,
+        caseNumber: linkedCaseInstant?.case_number || invoice.case_number,
+        reference: payment.reference,
+        method: payment.method,
+        paymentType: 'full',
+        amountUsd: payment.amount_usd,
+        remainingBalanceUsd: 0,
+        appBaseUrl: detectAppBaseUrl(req),
+      })
+    );
     res.json({ ok: true, payment, invoice });
   });
 
@@ -3105,7 +3339,9 @@ async function startServer() {
     res.json({
       ok: true,
       wallets,
+      system_controls: getStoreSystemControls(store),
       can_manage: canManageClinicWallets(user.role),
+      can_manage_system_controls: canManageSystemControls(user.role, resolvePlatformRole(store, user)),
     });
   });
 
@@ -3211,6 +3447,7 @@ async function startServer() {
     res.json({
       ok: true,
       wallets: store.clinicWallets || { ...DEFAULT_CLINIC_WALLETS },
+      system_controls: getStoreSystemControls(store),
       can_manage_wallets: canManageClinicWallets(user.role),
       can_create_links: canCreatePaymentLinks(user.role),
       links: scopedLinks,
@@ -3334,6 +3571,13 @@ async function startServer() {
     const rawProvider = String(req.body?.provider || 'zaincash').trim().toLowerCase();
     const provider: WalletProvider =
       rawProvider === 'qicard' ? 'qicard' : rawProvider === 'fib' ? 'fib' : 'zaincash';
+    const controls = getStoreSystemControls(store);
+    if (!isPaymentMethodEnabledForCustomers(controls, provider)) {
+      res.status(403).json({
+        error: `${getProviderDisplayName(provider)} payment method is currently disabled by Core Administration. Activate it or pick another active method.`,
+      });
+      return;
+    }
     const wallets = { ...DEFAULT_CLINIC_WALLETS, ...(store.clinicWallets || {}) };
     const walletAddress =
       provider === 'zaincash'
@@ -3513,6 +3757,7 @@ async function startServer() {
         payment_id: link.payment_id,
         transaction_ref: link.transaction_ref,
         instructions: wallets.instructions || '',
+        provider_enabled: isPaymentMethodEnabledForCustomers(getStoreSystemControls(store), link.provider),
       },
       invoice_summary: {
         invoice_number: invoice.invoice_number,
@@ -3550,6 +3795,12 @@ async function startServer() {
     const invoice = store.invoices.find((i) => i.id === link.invoice_id);
     if (!invoice) {
       res.status(404).json({ error: 'Invoice not found.' });
+      return;
+    }
+    if (!isPaymentMethodEnabledForCustomers(getStoreSystemControls(store), link.provider)) {
+      res.status(403).json({
+        error: `${getProviderDisplayName(link.provider)} payments are currently disabled by Core Administration.`,
+      });
       return;
     }
 
@@ -3658,6 +3909,20 @@ async function startServer() {
       { category: 'payment_billing' }
     );
     saveStore(store);
+    dispatchTransactionalEmail(
+      [invoice.customer_email],
+      buildClientPaymentDecisionEmail({
+        decision: 'approved',
+        invoiceNumber: invoice.invoice_number,
+        caseNumber: linkedCaseQr?.case_number || invoice.case_number,
+        reference: payment.reference,
+        method: payment.method,
+        paymentType: link.payment_type,
+        amountUsd: payment.amount_usd,
+        remainingBalanceUsd: evalRes.newRemainingUsd,
+        appBaseUrl: detectAppBaseUrl(req),
+      })
+    );
 
     res.json({
       ok: true,
@@ -3777,7 +4042,8 @@ async function startServer() {
     invoice: InvoiceRecord,
     payload: GammalVerifiedTokenPayload,
     reviewedBy: string,
-    auditAction: string
+    auditAction: string,
+    req?: Request
   ):
     | { ok: true; already_processed: boolean; payment: PaymentSubmission; invoice: InvoiceRecord }
     | { ok: false; statusCode: number; error: string } {
@@ -3888,6 +4154,20 @@ async function startServer() {
       }
     );
     saveStore(store);
+    dispatchTransactionalEmail(
+      [invoice.customer_email],
+      buildClientPaymentDecisionEmail({
+        decision: 'approved',
+        invoiceNumber: invoice.invoice_number,
+        caseNumber: linkedCaseGammal?.case_number || invoice.case_number,
+        reference: payment.reference,
+        method: payment.method,
+        paymentType: 'full',
+        amountUsd: payment.amount_usd,
+        remainingBalanceUsd: 0,
+        appBaseUrl: detectAppBaseUrl(req),
+      })
+    );
     return { ok: true, already_processed: false, payment, invoice };
   }
 
@@ -3906,9 +4186,12 @@ async function startServer() {
     const publicKeyPem = projectId ? (await fetchGammalPublicKeyPem(2000)) || '' : '';
     const origin = resolveOriginFromRequest(req);
     const setup = buildGammalDashboardSetupValues(origin);
+    const store = loadStore();
+    const controls = getStoreSystemControls(store);
     res.json({
       ok: true,
       configured: projectId !== '',
+      enabled: controls.payment_methods.gammal_tech,
       project_id: projectId,
       currency,
       no_fees: noFees,
@@ -3939,6 +4222,26 @@ async function startServer() {
       res.status(503).json({
         error:
           'Gammal Tech payment gateway is not configured yet. Set GAMMAL_PROJECT_ID in environment or config.local.php.',
+      });
+      return;
+    }
+
+    const controls = getStoreSystemControls(store);
+    if (!controls.payment_methods.gammal_tech) {
+      recordAudit(
+        store,
+        user.email,
+        'payment_method_disabled_blocked',
+        'payment',
+        String(req.body?.invoice_id || 'gammal_tech'),
+        getCustomerWorkspaceName(store, user.email),
+        { attempted_method: 'gammal_tech' },
+        { actorRole: user.role, category: 'payment_billing', severity: 'warning', outcome: 'denied' }
+      );
+      saveStore(store);
+      res.status(403).json({
+        error: 'Gammal Tech payment gateway is currently disabled by Core Administration.',
+        code: 'PAYMENT_METHOD_DISABLED',
       });
       return;
     }
@@ -4058,7 +4361,8 @@ async function startServer() {
       invoice,
       verifiedPayload,
       'gammal-tech',
-      'payment_gammal_settled'
+      'payment_gammal_settled',
+      req
     );
     if (!settled.ok) {
       res.status(settled.statusCode).json({ error: settled.error });
@@ -4139,7 +4443,8 @@ async function startServer() {
       invoice,
       payload,
       'gammal-webhook',
-      'payment_gammal_webhook_settled'
+      'payment_gammal_webhook_settled',
+      req
     );
     if (!settled.ok) {
       res.status(settled.statusCode).json({ ok: false, error: settled.error });
@@ -4687,7 +4992,81 @@ async function startServer() {
         getCustomerWorkspaceName(store, target.customer_email)
       );
       saveStore(store);
+      dispatchTransactionalEmail(
+        [target.customer_email],
+        buildClientStaffReplyEmail({
+          caseNumber: target.case_number,
+          title: target.title,
+          platform: target.platform,
+          senderEmail: user.email,
+          message: String(message).trim(),
+          sentAt: now,
+          appBaseUrl: detectAppBaseUrl(req),
+        })
+      );
       res.json({ ok: true, case: target, message: 'Reply sent to customer.' });
+      return;
+    }
+
+    if (action === 'issue_certificate') {
+      const wf = evaluateCaseWorkflowPipeline(target, store.invoices, store.payments);
+      if (!wf.paymentCleared) {
+        res.status(409).json({
+          error: 'Client invoice payment is required before issuing a Final Removal Certificate.',
+          code: 'PAYMENT_REQUIRED',
+          invoice_number: wf.invoiceNumber,
+        });
+        return;
+      }
+      const sealCode = computeVerificationSealCode(target.case_number);
+      const cleanNote = String(message).trim();
+      const certMsg = cleanNote
+        ? `Final Removal Certificate issued (${sealCode}): ${cleanNote}`
+        : `Official Final Removal Certificate issued and emailed (${sealCode}).`;
+      target.activity.push({
+        id: 'act-' + crypto.randomUUID().slice(0, 8),
+        activity_type: 'certificate_issued',
+        message: certMsg,
+        visibility: 'customer',
+        created_at: now,
+      });
+      target.updated_at = now;
+      addAndPushNotification(store, {
+        id: 'not-' + crypto.randomUUID().slice(0, 8),
+        user_email: target.customer_email,
+        title: `Final Removal Certificate issued · ${target.case_number}`,
+        body: certMsg,
+        read: false,
+        created_at: now,
+      });
+      recordAudit(
+        store,
+        user.email,
+        'final_certificate_issued',
+        'case',
+        target.case_number,
+        getCustomerWorkspaceName(store, target.customer_email),
+        { seal_code: sealCode, note: cleanNote }
+      );
+      saveStore(store);
+      pushCustomerEvent(target.customer_email, { type: 'case:updated', case: sanitizeCaseForCustomer(target) });
+      pushCustomerEvent(target.customer_email, { type: 'workspace:refresh' });
+      dispatchTransactionalEmail(
+        [target.customer_email],
+        buildClientCaseResolutionOrCertificateEmail({
+          eventKind: 'certificate_issued',
+          caseNumber: target.case_number,
+          title: target.title,
+          platform: target.platform,
+          sourceUrl: target.source_url,
+          status: target.status,
+          diagnosticNote: certMsg,
+          verificationSealCode: sealCode,
+          updatedAt: now,
+          appBaseUrl: detectAppBaseUrl(req),
+        })
+      );
+      res.json({ ok: true, case: target, message: certMsg, seal_code: sealCode });
       return;
     }
 
@@ -4752,6 +5131,23 @@ async function startServer() {
       { status: nextStatus, action }
     );
     saveStore(store);
+    if (nextStatus === 'action_taken' || nextStatus === 'resolved' || nextStatus === 'closed') {
+      dispatchTransactionalEmail(
+        [target.customer_email],
+        buildClientCaseResolutionOrCertificateEmail({
+          eventKind: nextStatus === 'action_taken' ? 'content_removed' : 'case_resolved',
+          caseNumber: target.case_number,
+          title: target.title,
+          platform: target.platform,
+          sourceUrl: target.source_url,
+          status: target.status,
+          diagnosticNote: summary,
+          verificationSealCode: computeVerificationSealCode(target.case_number),
+          updatedAt: now,
+          appBaseUrl: detectAppBaseUrl(req),
+        })
+      );
+    }
     res.json({ ok: true, case: target, message: summary });
   });
 
@@ -4833,9 +5229,40 @@ async function startServer() {
       getCustomerWorkspaceName(store, target.customer_email),
       { result, checked_url }
     );
+    const checkedClean = String(checked_url).trim();
+    const notesClean = String(notes).trim();
+    const verSummary =
+      notesClean || `Live verification confirmed content removal on ${checkedClean}.`;
+    if (result === 'confirmed_removed') {
+      addAndPushNotification(store, {
+        id: 'not-' + crypto.randomUUID().slice(0, 8),
+        user_email: target.customer_email,
+        title: `Removal verified on ${target.case_number}`,
+        body: verSummary,
+        read: false,
+        created_at: now,
+      });
+    }
     saveStore(store);
     pushCustomerEvent(target.customer_email, { type: 'case:updated', case: sanitizeCaseForCustomer(target) });
     pushCustomerEvent(target.customer_email, { type: 'workspace:refresh' });
+    if (result === 'confirmed_removed') {
+      dispatchTransactionalEmail(
+        [target.customer_email],
+        buildClientCaseResolutionOrCertificateEmail({
+          eventKind: 'content_removed',
+          caseNumber: target.case_number,
+          title: target.title,
+          platform: target.platform,
+          sourceUrl: checkedClean || target.source_url,
+          status: target.status,
+          diagnosticNote: verSummary,
+          verificationSealCode: computeVerificationSealCode(target.case_number),
+          updatedAt: now,
+          appBaseUrl: detectAppBaseUrl(req),
+        })
+      );
+    }
     res.json({ ok: true, case: target });
   });
 
@@ -4888,6 +5315,23 @@ async function startServer() {
     pushCustomerEvent(target.customer_email, { type: 'case:updated', case: sanitizeCaseForCustomer(target) });
     if (probe.result !== 'confirmed_removed') {
       pushCustomerEvent(target.customer_email, { type: 'workspace:refresh' });
+    }
+    if (probe.result === 'confirmed_removed') {
+      dispatchTransactionalEmail(
+        [target.customer_email],
+        buildClientCaseResolutionOrCertificateEmail({
+          eventKind: 'content_removed',
+          caseNumber: target.case_number,
+          title: target.title,
+          platform: target.platform,
+          sourceUrl: checkedUrl || target.source_url,
+          status: target.status,
+          diagnosticNote: probe.diagnostic_note,
+          verificationSealCode: computeVerificationSealCode(target.case_number),
+          updatedAt: now,
+          appBaseUrl: detectAppBaseUrl(req),
+        })
+      );
     }
     res.json({
       ok: true,
@@ -5463,6 +5907,9 @@ async function startServer() {
           inquiries_new: inquiriesNew,
         },
         security_posture: securityPosture,
+        system_controls: getStoreSystemControls(store),
+        can_manage_system_controls: canManageSystemControls(user.role, current_role),
+        gammal_configured: Boolean(normalizeGammalProjectId(String(process.env.GAMMAL_PROJECT_ID || ''))),
         inquiries: store.inquiries,
         events: store.auditLog.slice(0, 50),
       });
@@ -5550,7 +5997,10 @@ async function startServer() {
         actor,
         account_role: user.role,
         can_manage_wallets: canManageClinicWallets(user.role),
+        can_manage_system_controls: canManageSystemControls(user.role, current_role),
         wallets: store.clinicWallets || { ...DEFAULT_CLINIC_WALLETS },
+        system_controls: getStoreSystemControls(store),
+        gammal_configured: Boolean(normalizeGammalProjectId(String(process.env.GAMMAL_PROJECT_ID || ''))),
         sections,
         payments,
       });
@@ -5609,7 +6059,14 @@ async function startServer() {
           last_activity_at: c.updated_at,
         };
       });
-      res.json({ current_role, actor, sections, cases });
+      res.json({
+        current_role,
+        actor,
+        sections,
+        system_controls: getStoreSystemControls(store),
+        can_manage_system_controls: canManageSystemControls(user.role, current_role),
+        cases,
+      });
       return;
     }
 
@@ -5838,11 +6295,13 @@ async function startServer() {
     payment_review: 'write_payments',
     payment_whatsapp_status: 'write_payments',
     wallet_update: 'write_payments',
+    system_controls_update: 'write_payments',
     case_note: 'write_cases',
     case_reply: 'write_cases',
     case_status: 'write_cases',
     case_assign: 'write_cases',
     case_toggle_monitor: 'write_cases',
+    case_issue_certificate: 'write_cases',
     case_submission: 'write_cases',
     case_verification: 'write_cases',
     check_url: 'write_cases',
@@ -5903,26 +6362,32 @@ async function startServer() {
         }
       }
 
+      let remainingBalanceAfter = 0;
+      let linkedCaseNumber = invoice?.case_number || '';
       if (invoice) {
         const bal = computeInvoiceBalanceSummary(
           { ...invoice, status: invoice.status === 'paid' ? 'unpaid' : invoice.status },
           store.payments
         );
+        remainingBalanceAfter = bal.remainingUsd;
         invoice.status = bal.remainingUsd <= 0.01 ? 'paid' : bal.pendingUsd > 0 ? 'pending_review' : 'unpaid';
+        const linkedCase = store.cases.find((c) => c.id === invoice.case_id);
+        if (linkedCase) {
+          linkedCaseNumber = linkedCase.case_number;
+        }
         if (decision === 'approved') {
-          const linkedCaseApproved = store.cases.find((c) => c.id === invoice.case_id);
-          if (linkedCaseApproved) {
-            linkedCaseApproved.updated_at = now;
-            linkedCaseApproved.activity.push({
+          if (linkedCase) {
+            linkedCase.updated_at = now;
+            linkedCase.activity.push({
               id: 'act-' + crypto.randomUUID().slice(0, 8),
               activity_type: 'payment_confirmed',
               message: `Payment approved for ${invoice.invoice_number} (${payment.reference} · $${payment.amount_usd}) — case unlocked for staff processing.`,
               visibility: 'customer',
               created_at: now,
             });
-            pushCustomerEvent(linkedCaseApproved.customer_email, {
+            pushCustomerEvent(linkedCase.customer_email, {
               type: 'case:updated',
-              case: sanitizeCaseForCustomer(linkedCaseApproved),
+              case: sanitizeCaseForCustomer(linkedCase),
             });
           }
         }
@@ -5948,6 +6413,21 @@ async function startServer() {
         note,
       });
       saveStore(store);
+      dispatchTransactionalEmail(
+        [payment.customer_email],
+        buildClientPaymentDecisionEmail({
+          decision,
+          invoiceNumber: payment.invoice_number,
+          caseNumber: linkedCaseNumber,
+          reference: payment.reference,
+          method: payment.method,
+          paymentType: payment.payment_type || 'full',
+          amountUsd: payment.amount_usd,
+          remainingBalanceUsd: remainingBalanceAfter,
+          adminNote: note || undefined,
+          appBaseUrl: detectAppBaseUrl(req),
+        })
+      );
       res.json({ ok: true, payment: formatPaymentForClient(payment) });
       return;
     }
@@ -6011,6 +6491,59 @@ async function startServer() {
       return;
     }
 
+    if (action === 'system_controls_update') {
+      if (!canManageSystemControls(user.role, current_role)) {
+        recordAudit(
+          store,
+          user.email,
+          'system_controls_denied',
+          'system_controls',
+          'default',
+          'Central Operations',
+          { account_role: user.role, platform_role: current_role },
+          { actorRole: current_role, category: 'security_role', severity: 'warning', outcome: 'denied' }
+        );
+        saveStore(store);
+        res.status(403).json({
+          error:
+            'Only Core Administrators may activate or deactivate payment methods or pause new case submissions.',
+        });
+        return;
+      }
+
+      const existingControls = getStoreSystemControls(store);
+      const nextControls = normalizeSystemControls(
+        {
+          ...(req.body || {}),
+          updated_by: user.email,
+          updated_at: now,
+        },
+        existingControls
+      );
+      store.systemControls = {
+        ...nextControls,
+        updated_by: user.email,
+        updated_at: now,
+      };
+      recordAudit(
+        store,
+        user.email,
+        'system_controls_updated',
+        'system_controls',
+        'default',
+        'Central Operations',
+        {
+          payment_methods: store.systemControls.payment_methods,
+          case_submissions_paused: store.systemControls.case_submissions_paused,
+          has_pause_message: Boolean(store.systemControls.case_pause_message),
+        },
+        { actorRole: current_role, category: 'system_modification', severity: 'warning', outcome: 'success' }
+      );
+      saveStore(store);
+      res.json({ ok: true, system_controls: store.systemControls });
+      return;
+    }
+
     if (action === 'case_note' || action === 'case_reply' || action === 'case_status') {
       const target = store.cases.find((c) => c.id === id);
       if (!target) {
@@ -6019,6 +6552,7 @@ async function startServer() {
       }
       const orgName = getCustomerWorkspaceName(store, target.customer_email);
       const msg = String(req.body?.message || '').trim();
+      let statusSummary = '';
       if (action === 'case_note') {
         if (!msg) {
           res.status(400).json({ error: 'Internal note text is required.' });
@@ -6072,11 +6606,11 @@ async function startServer() {
           return;
         }
         target.status = status;
-        const summary = msg || `Central Admin updated case status to ${status.replaceAll('_', ' ')}.`;
+        statusSummary = msg || `Central Admin updated case status to ${status.replaceAll('_', ' ')}.`;
         target.activity.push({
           id: 'act-' + crypto.randomUUID().slice(0, 8),
           activity_type: status,
-          message: summary,
+          message: statusSummary,
           visibility: 'customer',
           created_at: now,
         });
@@ -6084,7 +6618,7 @@ async function startServer() {
           id: 'not-' + crypto.randomUUID().slice(0, 8),
           user_email: target.customer_email,
           title: `Case ${target.case_number} updated`,
-          body: summary,
+          body: statusSummary,
           read: false,
           created_at: now,
         });
@@ -6095,10 +6629,112 @@ async function startServer() {
       }
       target.updated_at = now;
       saveStore(store);
-      if (action === 'case_reply' || action === 'case_status') {
+      if (action === 'case_reply') {
         pushCustomerEvent(target.customer_email, { type: 'case:updated', case: sanitizeCaseForCustomer(target) });
+        dispatchTransactionalEmail(
+          [target.customer_email],
+          buildClientStaffReplyEmail({
+            caseNumber: target.case_number,
+            title: target.title,
+            platform: target.platform,
+            senderEmail: user.email,
+            message: msg,
+            sentAt: now,
+            appBaseUrl: detectAppBaseUrl(req),
+          })
+        );
+      } else if (action === 'case_status') {
+        pushCustomerEvent(target.customer_email, { type: 'case:updated', case: sanitizeCaseForCustomer(target) });
+        if (
+          target.status === 'action_taken' ||
+          target.status === 'resolved' ||
+          target.status === 'closed'
+        ) {
+          dispatchTransactionalEmail(
+            [target.customer_email],
+            buildClientCaseResolutionOrCertificateEmail({
+              eventKind: target.status === 'action_taken' ? 'content_removed' : 'case_resolved',
+              caseNumber: target.case_number,
+              title: target.title,
+              platform: target.platform,
+              sourceUrl: target.source_url,
+              status: target.status,
+              diagnosticNote: statusSummary,
+              verificationSealCode: computeVerificationSealCode(target.case_number),
+              updatedAt: now,
+              appBaseUrl: detectAppBaseUrl(req),
+            })
+          );
+        }
       }
       res.json({ ok: true, case: target });
+      return;
+    }
+
+    if (action === 'case_issue_certificate') {
+      const target = store.cases.find((c) => c.id === id);
+      if (!target) {
+        res.status(404).json({ error: 'Case not found.' });
+        return;
+      }
+      const wf = evaluateCaseWorkflowPipeline(target, store.invoices, store.payments);
+      if (!wf.paymentCleared) {
+        res.status(409).json({
+          error: 'Client invoice payment is required before issuing a Final Removal Certificate.',
+          code: 'PAYMENT_REQUIRED',
+          invoice_number: wf.invoiceNumber,
+        });
+        return;
+      }
+      const msg = String(req.body?.message || '').trim();
+      const sealCode = computeVerificationSealCode(target.case_number);
+      const certMsg = msg
+        ? `Final Removal Certificate issued (${sealCode}): ${msg}`
+        : `Official Final Removal Certificate issued and emailed (${sealCode}).`;
+      target.activity.push({
+        id: 'act-' + crypto.randomUUID().slice(0, 8),
+        activity_type: 'certificate_issued',
+        message: certMsg,
+        visibility: 'customer',
+        created_at: now,
+      });
+      target.updated_at = now;
+      addAndPushNotification(store, {
+        id: 'not-' + crypto.randomUUID().slice(0, 8),
+        user_email: target.customer_email,
+        title: `Final Removal Certificate issued · ${target.case_number}`,
+        body: certMsg,
+        read: false,
+        created_at: now,
+      });
+      recordAudit(
+        store,
+        user.email,
+        'final_certificate_issued',
+        'case',
+        target.case_number,
+        getCustomerWorkspaceName(store, target.customer_email),
+        { seal_code: sealCode, note: msg }
+      );
+      saveStore(store);
+      pushCustomerEvent(target.customer_email, { type: 'case:updated', case: sanitizeCaseForCustomer(target) });
+      pushCustomerEvent(target.customer_email, { type: 'workspace:refresh' });
+      dispatchTransactionalEmail(
+        [target.customer_email],
+        buildClientCaseResolutionOrCertificateEmail({
+          eventKind: 'certificate_issued',
+          caseNumber: target.case_number,
+          title: target.title,
+          platform: target.platform,
+          sourceUrl: target.source_url,
+          status: target.status,
+          diagnosticNote: certMsg,
+          verificationSealCode: sealCode,
+          updatedAt: now,
+          appBaseUrl: detectAppBaseUrl(req),
+        })
+      );
+      res.json({ ok: true, case: target, seal_code: sealCode, message: certMsg });
       return;
     }
 
@@ -6215,6 +6851,23 @@ async function startServer() {
       pushCustomerEvent(target.customer_email, { type: 'case:updated', case: sanitizeCaseForCustomer(target) });
       if (probe.result !== 'confirmed_removed') {
         pushCustomerEvent(target.customer_email, { type: 'workspace:refresh' });
+      }
+      if (probe.result === 'confirmed_removed') {
+        dispatchTransactionalEmail(
+          [target.customer_email],
+          buildClientCaseResolutionOrCertificateEmail({
+            eventKind: 'content_removed',
+            caseNumber: target.case_number,
+            title: target.title,
+            platform: target.platform,
+            sourceUrl: checkedUrl || target.source_url,
+            status: target.status,
+            diagnosticNote: probe.diagnostic_note,
+            verificationSealCode: computeVerificationSealCode(target.case_number),
+            updatedAt: now,
+            appBaseUrl: detectAppBaseUrl(req),
+          })
+        );
       }
       res.json({
         ok: true,
@@ -6553,9 +7206,39 @@ async function startServer() {
         getCustomerWorkspaceName(store, target.customer_email),
         { result, checked_url }
       );
+      const checkedClean = String(checked_url).trim() || target.source_url;
+      const notesClean = String(notes).trim();
+      const verSummary = notesClean || `Removal verified at ${checkedClean}.`;
+      if (result === 'confirmed_removed') {
+        addAndPushNotification(store, {
+          id: 'not-' + crypto.randomUUID().slice(0, 8),
+          user_email: target.customer_email,
+          title: `Removal verified on ${target.case_number}`,
+          body: verSummary,
+          read: false,
+          created_at: now,
+        });
+      }
       saveStore(store);
       pushCustomerEvent(target.customer_email, { type: 'case:updated', case: sanitizeCaseForCustomer(target) });
       pushCustomerEvent(target.customer_email, { type: 'workspace:refresh' });
+      if (result === 'confirmed_removed') {
+        dispatchTransactionalEmail(
+          [target.customer_email],
+          buildClientCaseResolutionOrCertificateEmail({
+            eventKind: 'content_removed',
+            caseNumber: target.case_number,
+            title: target.title,
+            platform: target.platform,
+            sourceUrl: checkedClean,
+            status: target.status,
+            diagnosticNote: verSummary,
+            verificationSealCode: computeVerificationSealCode(target.case_number),
+            updatedAt: now,
+            appBaseUrl: detectAppBaseUrl(req),
+          })
+        );
+      }
       res.json({ ok: true, case: target });
       return;
     }

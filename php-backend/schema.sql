@@ -227,6 +227,22 @@ CREATE TABLE IF NOT EXISTS `clinic_wallets` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `system_controls` (
+  `id` VARCHAR(32) NOT NULL,
+  `zaincash_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `qicard_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `fib_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `gammal_tech_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `bank_transfer_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `card_transfer_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `cash_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `case_submissions_paused` TINYINT(1) NOT NULL DEFAULT 0,
+  `case_pause_message` VARCHAR(400) NOT NULL DEFAULT '',
+  `updated_by` VARCHAR(191) NOT NULL DEFAULT 'system',
+  `updated_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `payment_links` (
   `id` VARCHAR(64) NOT NULL,
   `token` VARCHAR(96) NOT NULL,
@@ -392,3 +408,6 @@ INSERT IGNORE INTO `platform_roles` (`id`, `email`, `role`, `status`, `granted_b
 
 INSERT IGNORE INTO `clinic_wallets` (`id`, `zaincash_wallet`, `zaincash_label`, `qicard_wallet`, `qicard_label`, `fib_wallet`, `fib_label`, `default_currency`, `instructions`, `updated_by`, `updated_at`) VALUES
 ('default', '0780 558 6584', 'Full Remove ZainCash Merchant', '6218 0041 9204 8812', 'Full Remove QiCard Settlement', '4490 1280 0031 7742', 'Full Remove FIB (First Iraqi Bank)', 'USD', 'Transfer the exact USD deposit or installment amount to the wallet shown above, then enter the wallet transaction reference to auto-post your receipt.', 'system', DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%dT%H:%i:%s.000Z'));
+
+INSERT IGNORE INTO `system_controls` (`id`, `zaincash_enabled`, `qicard_enabled`, `fib_enabled`, `gammal_tech_enabled`, `bank_transfer_enabled`, `card_transfer_enabled`, `cash_enabled`, `case_submissions_paused`, `case_pause_message`, `updated_by`, `updated_at`) VALUES
+('default', 1, 1, 1, 1, 1, 1, 1, 0, '', 'system', DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%dT%H:%i:%s.000Z'));

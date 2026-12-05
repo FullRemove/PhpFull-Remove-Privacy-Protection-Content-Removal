@@ -989,6 +989,8 @@ export interface PortalCopy {
     };
     certificate: {
       downloadBtn: string;
+      issueEmailBtn: string;
+      issueEmailSent: (caseNumber: string) => string;
       printableBtn: string;
       copySealBtn: string;
       sealCopied: string;
@@ -1302,6 +1304,36 @@ export interface PortalCopy {
       autoApprovedTag: string;
       cancelledBanner: string;
       expiredBanner: string;
+    };
+    systemControls: {
+      heading: string;
+      subtitle: string;
+      roleLockedNotice: string;
+      paymentMethodsTitle: string;
+      paymentMethodsHint: string;
+      otherMethodsTitle: string;
+      methodActiveBadge: string;
+      methodPausedBadge: string;
+      activateBtn: string;
+      deactivateBtn: string;
+      gammalReadyBadge: string;
+      gammalNeedsConfigBadge: string;
+      caseIntakeTitle: string;
+      caseIntakeHint: string;
+      intakeOpenBadge: string;
+      intakePausedBadge: string;
+      pauseIntakeBtn: string;
+      resumeIntakeBtn: string;
+      pauseMessageLabel: string;
+      pauseMessagePlaceholder: string;
+      savePauseNoteBtn: string;
+      savedMethodToast: (label: string, enabled: boolean) => string;
+      savedIntakeToast: (paused: boolean) => string;
+      clientNoMethodsTitle: string;
+      clientNoMethodsBody: string;
+      clientPausedTitle: string;
+      clientPausedDefaultBody: string;
+      clientPausedBadge: string;
     };
   };
 }
@@ -2334,6 +2366,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       },
       certificate: {
         downloadBtn: 'Closure certificate (PDF)',
+        issueEmailBtn: 'Issue & Email Certificate',
+        issueEmailSent: (caseNumber) => `Final Removal Certificate issued & emailed for ${caseNumber}.`,
         printableBtn: 'Official Verification Certificate',
         copySealBtn: 'Copy seal code',
         sealCopied: 'Seal copied',
@@ -2584,6 +2618,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           qicard: 'QiCard',
           fib: 'FIB (First Iraqi Bank)',
           gammal_pay: 'Gammal Tech',
+          gammal_tech: 'Gammal Tech',
           card_gateway: 'Instant Card',
           card_transfer: 'Card Checkout Proof',
           bank_transfer: 'Bank transfer / Wire',
@@ -2721,6 +2756,47 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         autoApprovedTag: 'Auto-Approved',
         cancelledBanner: 'This payment link has been cancelled and can no longer accept payments.',
         expiredBanner: 'This payment link has expired. Please request an updated WhatsApp bill link.',
+      },
+      systemControls: {
+        heading: 'Core Admin · Payment Methods & Case Intake',
+        subtitle:
+          'Activate or deactivate ZainCash, QiCard, FIB, and Gammal Tech individually for customers, or temporarily pause new case submissions.',
+        roleLockedNotice:
+          'Only core administrators (Owner / Operations Admin) can modify active payment methods or pause new case submissions.',
+        paymentMethodsTitle: 'Customer-Facing Payment Gateways & Wallets',
+        paymentMethodsHint:
+          'Toggle each method independently. Deactivated methods are immediately hidden from customers and blocked on submission.',
+        otherMethodsTitle: 'Additional Manual Options',
+        methodActiveBadge: 'Active · Visible to clients',
+        methodPausedBadge: 'Deactivated · Hidden from clients',
+        activateBtn: 'Activate',
+        deactivateBtn: 'Deactivate',
+        gammalReadyBadge: 'Gateway Configured',
+        gammalNeedsConfigBadge: 'Requires GAMMAL_PROJECT_ID',
+        caseIntakeTitle: 'New Case Submissions',
+        caseIntakeHint:
+          'Temporarily pause new case submissions without affecting active cases, client messages, or pending invoice payments.',
+        intakeOpenBadge: 'Accepting New Cases',
+        intakePausedBadge: 'Temporarily Paused',
+        pauseIntakeBtn: 'Pause New Cases',
+        resumeIntakeBtn: 'Resume New Cases',
+        pauseMessageLabel: 'Temporary pause notice shown to clients (optional)',
+        pauseMessagePlaceholder:
+          'e.g. New case intake is paused temporarily for capacity balancing. Existing cases continue normally.',
+        savePauseNoteBtn: 'Save Notice',
+        savedMethodToast: (label, enabled) =>
+          `${label} ${enabled ? 'activated and visible to customers' : 'deactivated and hidden from customers'}.`,
+        savedIntakeToast: (paused) =>
+          paused
+            ? 'New case submissions paused temporarily.'
+            : 'New case submissions resumed for customers.',
+        clientNoMethodsTitle: 'Payment methods are temporarily unavailable',
+        clientNoMethodsBody:
+          'An administrator has temporarily paused online and manual payment channels. Please message Support for assistance.',
+        clientPausedTitle: 'New Case Submissions Temporarily Paused',
+        clientPausedDefaultBody:
+          'New case submissions are temporarily paused by Core Administration. Existing active cases and pending invoice payments continue normally.',
+        clientPausedBadge: 'Intake Paused',
       },
     },
     workflowPipeline: {
@@ -3918,6 +3994,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       },
       certificate: {
         downloadBtn: 'شهادة الإغلاق (PDF)',
+        issueEmailBtn: 'إصدار وإرسال الشهادة بالبريد',
+        issueEmailSent: (caseNumber) => `تم إصدار شهادة الإزالة النهائية وإرسالها بالبريد للحالة ${caseNumber}.`,
         printableBtn: 'شهادة التحقق الرسمية',
         copySealBtn: 'نسخ رمز التحقق',
         sealCopied: 'تم النسخ',
@@ -4168,6 +4246,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           qicard: 'كي كارد (QiCard)',
           fib: 'مصرف العراق الأول (FIB)',
           gammal_pay: 'Gammal Tech',
+          gammal_tech: 'بوابة Gammal Tech',
           card_gateway: 'دفع فوري بالبطاقة',
           card_transfer: 'إثبات دفع بالبطاقة',
           bank_transfer: 'حوالة بنكية',
@@ -4304,6 +4383,47 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         autoApprovedTag: 'اعتماد تلقائي',
         cancelledBanner: 'تم إلغاء رابط الدفع هذا ولا يمكن استخدامه بعد الآن.',
         expiredBanner: 'انتهت صلاحية رابط الدفع. يرجى طلب رابط واتساب محدث.',
+      },
+      systemControls: {
+        heading: 'إعدادات المشرف الأساسي · وسائل الدفع واستقبال الحالات',
+        subtitle:
+          'تفعيل أو إيقاف زين كاش وكي كارد و FIB وبوابة Gammal Tech بشكل فردي أمام العملاء، أو إيقاف استقبال الحالات الجديدة مؤقتاً.',
+        roleLockedNotice:
+          'فقط المشرفون الأساسيون (Owner أو Admin) يمكنهم تفعيل أو إيقاف وسائل الدفع أو إيقاف استقبال الحالات الجديدة.',
+        paymentMethodsTitle: 'وسائل الدفع المعروضة للعملاء',
+        paymentMethodsHint:
+          'تحكم بكل وسيلة دفع بشكل منفصل. الوسائل المعطّلة تختفي فوراً عن العملاء وتُمنع عبر الخادم.',
+        otherMethodsTitle: 'خيارات التحويل الإضافية',
+        methodActiveBadge: 'مفعّل · ظاهر للعملاء',
+        methodPausedBadge: 'معطّل · مخفي عن العملاء',
+        activateBtn: 'تفعيل',
+        deactivateBtn: 'إيقاف',
+        gammalReadyBadge: 'البوابة مهيأة',
+        gammalNeedsConfigBadge: 'يتطلب GAMMAL_PROJECT_ID',
+        caseIntakeTitle: 'استقبال الحالات الجديدة',
+        caseIntakeHint:
+          'إيقاف استقبال الحالات الجديدة مؤقتاً مع استمرار متابعة الحالات القائمة وسداد فواتيرها بشكل طبيعي.',
+        intakeOpenBadge: 'يستقبل حالات جديدة',
+        intakePausedBadge: 'متوقف مؤقتاً',
+        pauseIntakeBtn: 'إيقاف استقبال الحالات',
+        resumeIntakeBtn: 'استئناف استقبال الحالات',
+        pauseMessageLabel: 'رسالة الإيقاف المؤقت الظاهرة للعملاء (اختياري)',
+        pauseMessagePlaceholder:
+          'مثال: تم إيقاف تقديم الحالات الجديدة مؤقتاً للمراجعة التشغيلية، الحالات الحالية مستمرة كالمعتاد.',
+        savePauseNoteBtn: 'حفظ الرسالة',
+        savedMethodToast: (label, enabled) =>
+          `تم ${enabled ? 'تفعيل' : 'إيقاف'} ${label} ${enabled ? 'وإظهاره للعملاء' : 'وإخفاؤه عن العملاء'}.`,
+        savedIntakeToast: (paused) =>
+          paused
+            ? 'تم إيقاف استقبال الحالات الجديدة مؤقتاً.'
+            : 'تم إعادة تفعيل استقبال الحالات الجديدة.',
+        clientNoMethodsTitle: 'وسائل الدفع غير متاحة مؤقتاً',
+        clientNoMethodsBody:
+          'قامت الإدارة بإيقاف قنوات الدفع مؤقتاً. يرجى التواصل مع الدعم للمساعدة.',
+        clientPausedTitle: 'تقديم الحالات الجديدة متوقف مؤقتاً',
+        clientPausedDefaultBody:
+          'تم إيقاف استقبال الحالات الجديدة مؤقتاً من قبل الإدارة. يمكنك الاستمرار في متابعة حالاتك الحالية وسداد الفواتير القائمة.',
+        clientPausedBadge: 'الاستقبال متوقف',
       },
     },
     workflowPipeline: {
@@ -5499,6 +5619,8 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
       },
       certificate: {
         downloadBtn: 'بڕوانامەی داخستن (PDF)',
+        issueEmailBtn: 'دەرکردن و ناردنی بڕوانامە بە ئیمەیڵ',
+        issueEmailSent: (caseNumber) => `بڕوانامەی فەرمی لابردن بۆ ${caseNumber} دەرکرا و بە ئیمەیڵ نێردرا.`,
         printableBtn: 'بڕوانامەی فەرمی پشتڕاستکردنەوە',
         copySealBtn: 'کۆپیکردنی کۆدی مۆر',
         sealCopied: 'کۆپی کرا',
@@ -5749,6 +5871,7 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
           qicard: 'QiCard',
           fib: 'بانکی عێراقی یەکەم (FIB)',
           gammal_pay: 'Gammal Tech',
+          gammal_tech: 'دەروازەی Gammal Tech',
           card_gateway: 'کارتی خێرا',
           card_transfer: 'بەڵگەی پارەدان بە کارت',
           bank_transfer: 'حەواڵەی بانکی',
@@ -5885,6 +6008,47 @@ export const PORTAL_TRANSLATIONS: Record<LangCode, PortalCopy> = {
         autoApprovedTag: 'پەسەندکراوی خۆکار',
         cancelledBanner: 'ئەم لینکە هەڵوەشێنراوەتەوە و چیتر پارەدانی پێ ناکرێت.',
         expiredBanner: 'ئەم لینکە بەسەرچووە. تکایە داوای لینکی نوێی واتساپ بکە.',
+      },
+      systemControls: {
+        heading: 'بەڕێوەبەری سەرەکی · ڕێگاکانی پارەدان و وەرگرتنی کەیس',
+        subtitle:
+          'چالاککردن یان ناچالاککردنی ZainCash، QiCard، FIB و Gammal Tech یەک بە یەک بۆ کڕیاران، یان وەستاندنی ناردنی کەیسی نوێ بە کاتی.',
+        roleLockedNotice:
+          'تەنها بەڕێوەبەرە سەرەکییەکان دەتوانن ڕێگاکانی پارەدان بگۆڕن یان ناردنی کەیسی نوێ بوەستێنن.',
+        paymentMethodsTitle: 'ڕێگا چالاکەکانی پارەدان لەبەردەم کڕیاراندا',
+        paymentMethodsHint:
+          'هەر ڕێگایەک بە جیا کۆنتڕۆڵ بکە. ڕێگا ناچالاککراوەکان یەکسەر لە لای کڕیاران دەشاردرێنەوە.',
+        otherMethodsTitle: 'بژاردە دەستییە زیاترەکان',
+        methodActiveBadge: 'چالاکە · پیشان دەدرێت',
+        methodPausedBadge: 'ناچالاکە · شاردراوەتەوە',
+        activateBtn: 'چالاککردن',
+        deactivateBtn: 'ناچالاککردن',
+        gammalReadyBadge: 'دەروازە ئامادەیە',
+        gammalNeedsConfigBadge: 'پێویستی بە GAMMAL_PROJECT_ID هەیە',
+        caseIntakeTitle: 'وەرگرتنی کەیسی نوێ',
+        caseIntakeHint:
+          'وەستاندنی ناردنی کەیسی نوێ بە شێوەیەکی کاتی بێ ئەوەی کاربکاتە سەر کەیسە چالاکەکان یان پارەدانی پسوولەکان.',
+        intakeOpenBadge: 'کەیسی نوێ وەردەگیرێت',
+        intakePausedBadge: 'بە کاتی وەستێنراوە',
+        pauseIntakeBtn: 'وەستاندنی کەیسی نوێ',
+        resumeIntakeBtn: 'دەستپێکردنەوەی کەیسی نوێ',
+        pauseMessageLabel: 'ئاگاداری وەستاندنی کاتی بۆ کڕیاران (دڵخوازانە)',
+        pauseMessagePlaceholder:
+          'نموونە: ناردنی کەیسی نوێ بە کاتی وەستێنراوە؛ کەیسە بەردەوامەکان وەک خۆیان دەڕۆن.',
+        savePauseNoteBtn: 'پاشەکەوتکردنی ئاگاداری',
+        savedMethodToast: (label, enabled) =>
+          `${label} ${enabled ? 'چالاککرا و پیشان دەدرێت' : 'ناچالاککرا و شاردرایەوە'}.`,
+        savedIntakeToast: (paused) =>
+          paused
+            ? 'ناردنی کەیسی نوێ بە کاتی وەستێنرا.'
+            : 'ناردنی کەیسی نوێ دەستی پێکردەوە.',
+        clientNoMethodsTitle: 'ڕێگاکانی پارەدان بە کاتی بەردەست نین',
+        clientNoMethodsBody:
+          'بەڕێوەبەر بە کاتی کەناڵەکانی پارەدانی وەستاندووە. تکایە پەیوەندی بە پاڵپشتییەوە بکە.',
+        clientPausedTitle: 'ناردنی کەیسی نوێ بە کاتی وەستێنراوە',
+        clientPausedDefaultBody:
+          'وەرگرتنی کەیسی نوێ بە کاتی لەلایەن بەڕێوەبەرایەتی سەرەکییەوە وەستێنراوە. کەیسە چالاکەکان و پسوولەکان وەک خۆیان بەردەوامن.',
+        clientPausedBadge: 'وەستێنراوە',
       },
     },
     workflowPipeline: {

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/_lib/bootstrap.php';
+require_once __DIR__ . '/_lib/domain.php';
 require_method('GET');
 
 $pdo = db();
@@ -21,4 +22,5 @@ json_response([
     'verified_checks' => $verifiedChecks,
     'archived_evidence' => $archivedEvidence,
     'supported_platforms' => 6,
+    'system_controls' => get_public_system_controls($pdo),
 ]);

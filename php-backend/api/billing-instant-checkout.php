@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/_lib/bootstrap.php';
+require_once __DIR__ . '/_lib/domain.php';
 require_method('POST');
 
 $user = require_active_user();
@@ -12,6 +13,23 @@ $digits = preg_replace('/\D/', '', (string) ($body['card_last4'] ?? ''));
 $cleanLast4 = substr((string) $digits, -4);
 
 $pdo = db();
+$controls = fetch_system_controls($pdo);
+if (!is_payment_method_enabled($controls, 'card_transfer')) {
+    write_audit_log(
+        $user['email'],
+        'payment_method_disabled_blocked',
+        'payment',
+        $invoiceId ?: 'card_gateway',
+        get_customer_workspace_name($user['email']),
+        ['attempted_method' => 'card_transfer'],
+        ['actor_role' => (string) ($user['role'] ?? 'customer'), 'category' => 'payment_billing', 'severity' => 'warning', 'outcome' => 'denied']
+    );
+    json_response([
+        'error' => 'Direct card checkout is currently disabled by Core Administration.',
+        'code' => 'PAYMENT_METHOD_DISABLED',
+    ], 403);
+}
+
 $iStmt = $pdo->prepare('SELECT * FROM invoices WHERE id = ? AND LOWER(customer_email) = ? LIMIT 1');
 $iStmt->execute([$invoiceId, strtolower($user['email'])]);
 $invoice = $iStmt->fetch();
@@ -73,6 +91,17 @@ record_audit(
         'cardholder_name' => $cleanName,
     ]
 );
+
+notify_client_payment_decision($user['email'], [
+    'decision' => 'approved',
+    'invoice_number' => $invoice['invoice_number'],
+    'case_number' => $invoice['case_number'] ?? '',
+    'reference' => $txRef,
+    'method' => 'card_gateway',
+    'payment_type' => 'full',
+    'amount_usd' => (float) $invoice['amount_usd'],
+    'remaining_balance_usd' => 0.0,
+]);
 
 $iStmt->execute([$invoice['id'], strtolower($user['email'])]);
 $updatedInv = format_invoice_row($iStmt->fetch());

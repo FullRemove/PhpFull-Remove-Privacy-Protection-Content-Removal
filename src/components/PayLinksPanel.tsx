@@ -18,11 +18,15 @@ import {
   buildPayLinkUrl,
   buildWhatsAppBillReminderUrl,
   calculatePaymentLinkAmount,
+  DEFAULT_SYSTEM_CONTROLS,
   getProviderDisplayName,
+  isPaymentMethodEnabledForCustomers,
+  normalizeSystemControls,
   type ClinicWalletConfig,
   type InvoiceBalanceSummary,
   type PaymentLinkRecord,
   type PaymentLinkType,
+  type SystemControlsConfig,
   type WalletProvider,
 } from '../lib/paymentLinks';
 import { QrCodeImage } from './QrCodeImage';
@@ -37,6 +41,7 @@ interface PayLinksPanelProps {
   mode: 'customer' | 'staff';
   lang?: LangCode;
   externalWallets?: ClinicWalletConfig | null;
+  externalSystemControls?: SystemControlsConfig | null;
   selectedInvoiceId?: string;
   readOnly?: boolean;
   onLinkActivity?: () => void;
@@ -53,6 +58,7 @@ export function PayLinksPanel({
   mode,
   lang = 'en',
   externalWallets,
+  externalSystemControls,
   selectedInvoiceId,
   readOnly = false,
   onLinkActivity,
@@ -64,6 +70,9 @@ export function PayLinksPanel({
   const copy = t.paymentsModule.payLinks;
 
   const [wallets, setWallets] = useState<ClinicWalletConfig | null>(externalWallets || null);
+  const [systemControls, setSystemControls] = useState<SystemControlsConfig>(() =>
+    normalizeSystemControls(externalSystemControls || DEFAULT_SYSTEM_CONTROLS)
+  );
   const [links, setLinks] = useState<PaymentLinkRecord[]>([]);
   const [invoices, setInvoices] = useState<EnrichedInvoice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -91,6 +100,12 @@ export function PayLinksPanel({
   }, [externalWallets]);
 
   useEffect(() => {
+    if (externalSystemControls) {
+      setSystemControls(normalizeSystemControls(externalSystemControls));
+    }
+  }, [externalSystemControls]);
+
+  useEffect(() => {
     if (selectedInvoiceId) {
       setInvoiceId(selectedInvoiceId);
     }
@@ -105,6 +120,9 @@ export function PayLinksPanel({
       if (json.wallets) {
         setWallets(json.wallets);
         onWalletsLoaded?.(json.wallets);
+      }
+      if (json.system_controls) {
+        setSystemControls(normalizeSystemControls(json.system_controls));
       }
       if (typeof json.can_create_links === 'boolean') {
         setCanCreateLinks(mode === 'staff' && !readOnly && json.can_create_links);
@@ -153,6 +171,23 @@ export function PayLinksPanel({
     () => payableInvoices.find((i) => i.id === invoiceId) || payableInvoices[0] || null,
     [payableInvoices, invoiceId]
   );
+
+  const enabledWalletProviders = useMemo(
+    () =>
+      (['zaincash', 'qicard', 'fib'] as const).filter((p) =>
+        isPaymentMethodEnabledForCustomers(systemControls, p)
+      ),
+    [systemControls]
+  );
+
+  useEffect(() => {
+    if (
+      enabledWalletProviders.length > 0 &&
+      !enabledWalletProviders.includes(provider)
+    ) {
+      setProvider(enabledWalletProviders[0]);
+    }
+  }, [enabledWalletProviders, provider]);
 
   useEffect(() => {
     if (activeInvoice?.customer_phone && !whatsappPhone) {
@@ -336,37 +371,59 @@ export function PayLinksPanel({
       </div>
 
       {/* Active clinic settlement wallets: ZainCash · QiCard · FIB */}
-      {wallets && (
-        <div className="grid gap-px border-b border-slate-200/80 bg-slate-200/80 md:grid-cols-3">
-          {[
-            {
-              key: 'zaincash' as const,
-              title: copy.zaincashTitle,
-              label: wallets.zaincash_label,
-              address: wallets.zaincash_wallet,
-              tone: 'text-emerald-700',
-              testId: 'active-zaincash-wallet',
-            },
-            {
-              key: 'qicard' as const,
-              title: copy.qicardTitle,
-              label: wallets.qicard_label,
-              address: wallets.qicard_wallet,
-              tone: 'text-[#0B4EA2]',
-              testId: 'active-qicard-wallet',
-            },
-            {
-              key: 'fib' as const,
-              title: copy.fibTitle,
-              label: wallets.fib_label,
-              address: wallets.fib_wallet,
-              tone: 'text-[#0E7490]',
-              testId: 'active-fib-wallet',
-            },
-          ].map((w) => (
+      {wallets && (() => {
+        const walletCards = [
+          {
+            key: 'zaincash' as const,
+            title: copy.zaincashTitle,
+            label: wallets.zaincash_label,
+            address: wallets.zaincash_wallet,
+            tone: 'text-emerald-700',
+            testId: 'active-zaincash-wallet',
+          },
+          {
+            key: 'qicard' as const,
+            title: copy.qicardTitle,
+            label: wallets.qicard_label,
+            address: wallets.qicard_wallet,
+            tone: 'text-[#0B4EA2]',
+            testId: 'active-qicard-wallet',
+          },
+          {
+            key: 'fib' as const,
+            title: copy.fibTitle,
+            label: wallets.fib_label,
+            address: wallets.fib_wallet,
+            tone: 'text-[#0E7490]',
+            testId: 'active-fib-wallet',
+          },
+        ].filter((w) =>
+          mode === 'staff'
+            ? true
+            : isPaymentMethodEnabledForCustomers(systemControls, w.key)
+        );
+        if (walletCards.length === 0) return null;
+        const gridColsClass =
+          walletCards.length === 1
+            ? 'md:grid-cols-1'
+            : walletCards.length === 2
+              ? 'md:grid-cols-2'
+              : 'md:grid-cols-3';
+        return (
+        <div className={`grid gap-px border-b border-slate-200/80 bg-slate-200/80 ${gridColsClass}`}>
+          {walletCards.map((w) => {
+            const isMethodEnabled = isPaymentMethodEnabledForCustomers(systemControls, w.key);
+            return (
             <div key={w.key} className="flex min-w-0 flex-col justify-between gap-2 bg-[#F7F9FC] px-5 py-4">
               <div className="flex items-center justify-between gap-2">
-                <span className={`text-xs font-bold ${w.tone}`}>{w.title}</span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`text-xs font-bold ${w.tone}`}>{w.title}</span>
+                  {mode === 'staff' && !isMethodEnabled && (
+                    <span className="text-[10px] font-semibold text-rose-700">
+                      ({t.paymentsModule.systemControls.methodPausedBadge})
+                    </span>
+                  )}
+                </div>
                 {w.address && (
                   <button
                     type="button"
@@ -395,9 +452,11 @@ export function PayLinksPanel({
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
-      )}
+        );
+      })()}
 
       {/* Generator form: ONLY Central Admin and Staff Console operators */}
       {mode === 'customer' ? (
@@ -454,12 +513,25 @@ export function PayLinksPanel({
                 <select
                   data-testid="paylink-provider-select"
                   value={provider}
+                  disabled={enabledWalletProviders.length === 0}
                   onChange={(e) => setProvider(e.target.value as WalletProvider)}
                   className="w-full rounded-xl border border-slate-200/90 bg-[#F7F9FC] px-3 py-2 text-xs text-[#081121] outline-none focus:border-[#0B4EA2] focus:bg-white transition"
                 >
-                  <option value="zaincash">{copy.zaincashTitle}</option>
-                  <option value="qicard">{copy.qicardTitle}</option>
-                  <option value="fib">{copy.fibTitle}</option>
+                  {(['zaincash', 'qicard', 'fib'] as const).map((provKey) => {
+                    const active = isPaymentMethodEnabledForCustomers(systemControls, provKey);
+                    const provTitle =
+                      provKey === 'zaincash'
+                        ? copy.zaincashTitle
+                        : provKey === 'qicard'
+                          ? copy.qicardTitle
+                          : copy.fibTitle;
+                    return (
+                      <option key={provKey} value={provKey} disabled={!active}>
+                        {provTitle}
+                        {!active ? ` (${t.paymentsModule.systemControls.methodPausedBadge})` : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
